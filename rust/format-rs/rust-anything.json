@@ -1,0 +1,133 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "D:\\portfolio-project-2026\\kosku simulator",
+  "unit": "src/ui/",
+  "language": "ts",
+  "kind": "napi",
+  "crate_name": "format-rs",
+  "exports": [
+    {
+      "name": "formatRp",
+      "file": "src/ui/format.ts",
+      "line": 1,
+      "params": [
+        {
+          "name": "amount",
+          "ts_type": "number",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "compact",
+          "ts_type": "boolean",
+          "optional": true,
+          "rest": false
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "formatHour",
+      "file": "src/ui/format.ts",
+      "line": 25,
+      "params": [
+        {
+          "name": "hourFloat",
+          "ts_type": "number",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "formatSignedRp",
+      "file": "src/ui/format.ts",
+      "line": 31,
+      "params": [
+        {
+          "name": "amount",
+          "ts_type": "number",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "compact",
+          "ts_type": "boolean",
+          "optional": true,
+          "rest": false
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "formatPct",
+      "file": "src/ui/format.ts",
+      "line": 36,
+      "params": [
+        {
+          "name": "val",
+          "ts_type": "number",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "escapeHtml",
+      "file": "src/ui/format.ts",
+      "line": 41,
+      "params": [
+        {
+          "name": "text",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": [
+    {
+      "name": "HudController",
+      "file": "src/ui/hud.ts",
+      "line": 15,
+      "reason": "class: kept on request"
+    },
+    {
+      "name": "getPanelMeta",
+      "file": "src/ui/panels.ts",
+      "line": 30,
+      "reason": "kept on request"
+    },
+    {
+      "name": "renderPanelBody",
+      "file": "src/ui/panels.ts",
+      "line": 142,
+      "reason": "kept on request"
+    }
+  ]
+}

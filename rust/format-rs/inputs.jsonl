@@ -1,0 +1,19 @@
+{"fn":"formatRp","args":[0,false]}
+{"fn":"formatRp","args":[18500000,true]}
+{"fn":"formatRp","args":[18500000,false]}
+{"fn":"formatRp","args":[12500,true]}
+{"fn":"formatRp","args":[145000000,true]}
+{"fn":"formatRp","args":[1850000000,true]}
+{"fn":"formatRp","args":[-900000,true]}
+{"fn":"formatRp","args":[-900000,false]}
+{"fn":"formatHour","args":[7.0]}
+{"fn":"formatHour","args":[6.5]}
+{"fn":"formatHour","args":[12.75]}
+{"fn":"formatHour","args":[23.99]}
+{"fn":"formatSignedRp","args":[1650000,true]}
+{"fn":"formatSignedRp","args":[-500000,true]}
+{"fn":"formatSignedRp","args":[0,true]}
+{"fn":"formatPct","args":[12.34]}
+{"fn":"formatPct","args":[-4.56]}
+{"fn":"formatPct","args":[0]}
+{"fn":"escapeHtml","args":["Warkop & Kopi <Susu> \"Gula Aren\" 'Asli'"]}

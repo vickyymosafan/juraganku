@@ -1,0 +1,158 @@
+/* tslint:disable */
+/* eslint-disable */
+
+export class WasmGameStore {
+    free(): void;
+    [Symbol.dispose](): void;
+    add_xp(amount: number): void;
+    assign_partner(partner_id: string, stall_id?: string | null): void;
+    buy_decor_feature(feature: string): boolean;
+    buy_facility(facility_id: string): boolean;
+    buy_land_plot(plot_id: string): boolean;
+    buy_or_apply_theme(theme_id: string): boolean;
+    buyout_cart(): boolean;
+    can_take_consignment(): boolean;
+    claim_mission(mission_id: string): boolean;
+    export_state_json(): string;
+    get_claimable_missions_count(): number;
+    get_combo_multiplier(): number;
+    get_daily_dividend_income(): number;
+    get_daily_loan_due(): number;
+    get_daily_upkeep(): number;
+    get_estimated_daily_net(): number;
+    get_investment_portfolio_value(): number;
+    get_leaderboard_json(): string;
+    get_low_stock_product_ids_json(): string;
+    get_max_stock(product_id: string): number;
+    get_mission_progress(metric: string): number;
+    get_price_demand_factor_json(product_id: string, sell_price: number): string;
+    get_stall_upgrade_cost(stall_id: string): number;
+    get_total_assets(): number;
+    get_traffic_multiplier(): number;
+    get_unresolved_events_count(): number;
+    hire_partner(partner_id: string): boolean;
+    mark_chapter_seen(chapter: number): void;
+    constructor(saved_json?: string | null);
+    rename_business(name: string): void;
+    repay_loan(loan_id: string): boolean;
+    reset_game(): void;
+    resolve_drama_event(uid: string, choice_index: number): void;
+    restock_all_low(): number;
+    restock_product(product_id: string, amount: number, silent: boolean): boolean;
+    serve_order(order_id: string): boolean;
+    serve_quick_order_json(kind: string): string;
+    set_graphics_quality(quality: string): void;
+    set_product_price(product_id: string, price: number): void;
+    set_session_paused(paused: boolean): void;
+    take_consignment_pack(): boolean;
+    take_loan(offer_id: string): boolean;
+    take_sync_json(force_state: boolean): string;
+    toggle_auto_restock(product_id: string): void;
+    toggle_sound(): void;
+    trade_market(asset_id: string, qty: number): boolean;
+    trigger_flash_sale(): boolean;
+    unlock_stall(stall_id: string): boolean;
+    update_and_sync(dt: number): string;
+    upgrade_property_stage(): boolean;
+    upgrade_stall(stall_id: string): boolean;
+}
+
+export function wasm_escape_html(text: string): string;
+
+export function wasm_format_hour(hour_float: number): string;
+
+export function wasm_format_pct(val: number): string;
+
+export function wasm_format_rp(amount: number, compact: boolean): string;
+
+export function wasm_format_signed_rp(amount: number, compact: boolean): string;
+
+export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
+
+export interface InitOutput {
+    readonly memory: WebAssembly.Memory;
+    readonly __wbg_wasmgamestore_free: (a: number, b: number) => void;
+    readonly wasm_escape_html: (a: number, b: number) => [number, number];
+    readonly wasm_format_hour: (a: number) => [number, number];
+    readonly wasm_format_pct: (a: number) => [number, number];
+    readonly wasm_format_rp: (a: number, b: number) => [number, number];
+    readonly wasm_format_signed_rp: (a: number, b: number) => [number, number];
+    readonly wasmgamestore_add_xp: (a: number, b: number) => void;
+    readonly wasmgamestore_assign_partner: (a: number, b: number, c: number, d: number, e: number) => void;
+    readonly wasmgamestore_buy_decor_feature: (a: number, b: number, c: number) => number;
+    readonly wasmgamestore_buy_facility: (a: number, b: number, c: number) => number;
+    readonly wasmgamestore_buy_land_plot: (a: number, b: number, c: number) => number;
+    readonly wasmgamestore_buy_or_apply_theme: (a: number, b: number, c: number) => number;
+    readonly wasmgamestore_buyout_cart: (a: number) => number;
+    readonly wasmgamestore_can_take_consignment: (a: number) => number;
+    readonly wasmgamestore_claim_mission: (a: number, b: number, c: number) => number;
+    readonly wasmgamestore_export_state_json: (a: number) => [number, number];
+    readonly wasmgamestore_get_claimable_missions_count: (a: number) => number;
+    readonly wasmgamestore_get_combo_multiplier: (a: number) => number;
+    readonly wasmgamestore_get_daily_dividend_income: (a: number) => number;
+    readonly wasmgamestore_get_daily_loan_due: (a: number) => number;
+    readonly wasmgamestore_get_daily_upkeep: (a: number) => number;
+    readonly wasmgamestore_get_estimated_daily_net: (a: number) => number;
+    readonly wasmgamestore_get_investment_portfolio_value: (a: number) => number;
+    readonly wasmgamestore_get_leaderboard_json: (a: number) => [number, number];
+    readonly wasmgamestore_get_low_stock_product_ids_json: (a: number) => [number, number];
+    readonly wasmgamestore_get_max_stock: (a: number, b: number, c: number) => number;
+    readonly wasmgamestore_get_mission_progress: (a: number, b: number, c: number) => number;
+    readonly wasmgamestore_get_price_demand_factor_json: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly wasmgamestore_get_stall_upgrade_cost: (a: number, b: number, c: number) => number;
+    readonly wasmgamestore_get_total_assets: (a: number) => number;
+    readonly wasmgamestore_get_traffic_multiplier: (a: number) => number;
+    readonly wasmgamestore_get_unresolved_events_count: (a: number) => number;
+    readonly wasmgamestore_hire_partner: (a: number, b: number, c: number) => number;
+    readonly wasmgamestore_mark_chapter_seen: (a: number, b: number) => void;
+    readonly wasmgamestore_new: (a: number, b: number) => number;
+    readonly wasmgamestore_rename_business: (a: number, b: number, c: number) => void;
+    readonly wasmgamestore_repay_loan: (a: number, b: number, c: number) => number;
+    readonly wasmgamestore_reset_game: (a: number) => void;
+    readonly wasmgamestore_resolve_drama_event: (a: number, b: number, c: number, d: number) => void;
+    readonly wasmgamestore_restock_all_low: (a: number) => number;
+    readonly wasmgamestore_restock_product: (a: number, b: number, c: number, d: number, e: number) => number;
+    readonly wasmgamestore_serve_order: (a: number, b: number, c: number) => number;
+    readonly wasmgamestore_serve_quick_order_json: (a: number, b: number, c: number) => [number, number];
+    readonly wasmgamestore_set_graphics_quality: (a: number, b: number, c: number) => void;
+    readonly wasmgamestore_set_product_price: (a: number, b: number, c: number, d: number) => void;
+    readonly wasmgamestore_set_session_paused: (a: number, b: number) => void;
+    readonly wasmgamestore_take_consignment_pack: (a: number) => number;
+    readonly wasmgamestore_take_loan: (a: number, b: number, c: number) => number;
+    readonly wasmgamestore_take_sync_json: (a: number, b: number) => [number, number];
+    readonly wasmgamestore_toggle_auto_restock: (a: number, b: number, c: number) => void;
+    readonly wasmgamestore_toggle_sound: (a: number) => void;
+    readonly wasmgamestore_trade_market: (a: number, b: number, c: number, d: number) => number;
+    readonly wasmgamestore_trigger_flash_sale: (a: number) => number;
+    readonly wasmgamestore_unlock_stall: (a: number, b: number, c: number) => number;
+    readonly wasmgamestore_update_and_sync: (a: number, b: number) => [number, number];
+    readonly wasmgamestore_upgrade_property_stage: (a: number) => number;
+    readonly wasmgamestore_upgrade_stall: (a: number, b: number, c: number) => number;
+    readonly __wbindgen_externrefs: WebAssembly.Table;
+    readonly __wbindgen_malloc: (a: number, b: number) => number;
+    readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
+    readonly __wbindgen_free: (a: number, b: number, c: number) => void;
+    readonly __wbindgen_start: () => void;
+}
+
+export type SyncInitInput = BufferSource | WebAssembly.Module;
+
+/**
+ * Instantiates the given `module`, which can either be bytes or
+ * a precompiled `WebAssembly.Module`.
+ *
+ * @param {{ module: SyncInitInput }} module - Passing `SyncInitInput` directly is deprecated.
+ *
+ * @returns {InitOutput}
+ */
+export function initSync(module: { module: SyncInitInput } | SyncInitInput): InitOutput;
+
+/**
+ * If `module_or_path` is {RequestInfo} or {URL}, makes a request and
+ * for everything else, calls `WebAssembly.instantiate` directly.
+ *
+ * @param {{ module_or_path: InitInput | Promise<InitInput> }} module_or_path - Passing `InitInput` directly is deprecated.
+ *
+ * @returns {Promise<InitOutput>}
+ */
+export default function __wbg_init (module_or_path?: { module_or_path: InitInput | Promise<InitInput> } | InitInput | Promise<InitInput>): Promise<InitOutput>;

@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Juragan Kawasan 3D — Merintis dari Rp 0 di Distrik Kalibaru</title>
+    <meta
+      name="description"
+      content="Simulator bisnis 3D Nusantara adil mulai dari Rp 0: layani pelanggan langsung di Gerobak Pak Harjo, kembangkan Warung Tenda, Ruko 3 Lantai, hingga 7 Kavling Distrik Kalibaru."
+    />
+    <meta name="theme-color" content="#1B5E4B" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%231B5E4B'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='38'%3E%F0%9F%8F%AA%3C/text%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app" class="app">
+      <!-- 3D Viewport Container -->
+      <main class="scene-shell" aria-label="Area permainan 3D Distrik Kalibaru">
+        <div id="canvas-wrap" class="canvas-wrap">
+          <canvas
+            id="game-canvas"
+            tabindex="0"
+            aria-label="Dunia 3D Distrik Kalibaru. Seret untuk memutar kamera, gulir untuk zoom, klik pelanggan antrean untuk melayani jualan, atau klik gerobak, gerai, dan kavling tanah."
+          ></canvas>
+          <div id="world-labels" class="world-labels"></div>
+          <div id="floating-fx" class="floating-fx" aria-hidden="true"></div>
+          <div id="hover-tooltip" class="hover-tooltip" hidden></div>
+        </div>
+
+        <!-- Boot Loading Overlay -->
+        <div id="boot-splash" class="boot-splash" role="status" aria-live="polite">
+          <div class="boot-card">
+            <div class="boot-badge">🛒</div>
+            <p class="boot-title">JURAGAN KAWASAN 3D</p>
+            <p class="boot-sub">Menyiapkan Distrik Kalibaru &amp; Gerobak Pak Harjo…</p>
+            <div class="boot-bar">
+              <div id="boot-bar-fill" class="boot-bar-fill"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Offline Pause Banner -->
+        <div id="offline-banner" class="offline-banner" role="alert" hidden>
+          <span>📡 Koneksi Terputus — Penjualan &amp; Waktu Dijeda (Uang +Rp 0 sampai kembali online)</span>
+        </div>
+
+        <!-- Top Command Header (NO Speed Multiplier Button — Fair 1x Real-Time!) -->
+        <header id="hud-top" class="hud-top">
+          <div class="topbar">
+            <div class="topbar-brand">
+              <button type="button" id="btn-signboard" class="signboard" aria-label="Info Usaha, Bab Cerita dan Level">
+                <span id="hud-biz-name" class="signboard-name">Gerobak Kalibaru</span>
+                <span id="hud-biz-title" class="signboard-owner">Perintis Gerobak</span>
+                <span class="signboard-level">
+                  <span id="hud-level" class="signboard-lv">Lv 1</span>
+                  <span class="xp-bar"><span id="hud-xp-fill" class="xp-bar-fill" style="width: 0%"></span></span>
+                </span>
+              </button>
+              <button type="button" id="btn-story-guide" class="guide-pill" title="Buka Jurnal Cerita 6 Bab &amp; Misi">
+                📖 Cerita 6 Bab
+              </button>
+            </div>
+
+            <div class="topbar-metrics">
+              <div class="metric-cluster">
+                <span id="hud-date" class="hud-date">Bulan 1, Hari 1</span>
+                <span class="day-clock" id="hud-clock-wrap" title="Waktu real-time adil (1 jam = 30 detik nyata, tanpa speed)">
+                  <span id="hud-weather-icon" class="weather-icon">☀️</span>
+                  <span id="hud-clock" class="day-clock-time">07:00</span>
+                </span>
+                <span id="hud-presence-pill" class="presence-pill" title="Uang hanya bertambah saat online &amp; tab dibuka aktif">
+                  <span class="presence-dot" aria-hidden="true"></span>
+                  <span id="hud-presence-label">Online Aktif</span>
+                </span>
+              </div>
+
+              <span class="topbar-divider" aria-hidden="true"></span>
+
+              <div class="metric-cluster">
+                <button type="button" id="btn-finance-chip" class="hud-money-btn" aria-label="Rincian Kas, Aset dan Omzet">
+                  <span class="money-main">💰 <span id="hud-cash">Rp 0</span></span>
+                  <span class="money-sub">🏦 Aset <span id="hud-assets">Rp 0</span></span>
+                  <span id="hud-netflow" class="money-flow is-up">🧾 Omzet Rp 0</span>
+                </button>
+              </div>
+
+              <span class="topbar-divider" aria-hidden="true"></span>
+
+              <div class="metric-cluster metric-status">
+                <button type="button" id="btn-rep" class="chip-pill" title="Reputasi &amp; Peringkat Distrik">
+                  ⭐ <span id="hud-rep">50</span>
+                </button>
+                <button type="button" id="btn-combo-chip" class="chip-pill chip-combo" title="Combo Order Kilat Ojol &amp; VIP">
+                  🔥 <span id="hud-combo">x1.0</span>
+                </button>
+                <button type="button" id="btn-fps-chip" class="chip-pill chip-fps" title="Performa 3D &amp; Pengaturan Grafis">
+                  ⚡ <span id="hud-fps">60 FPS</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="topbar-right">
+              <button type="button" id="btn-camera-reset" class="icon-pill" title="Reset Sudut Kamera 3D" aria-label="Reset Kamera">🎥</button>
+              <button type="button" id="btn-sound" class="icon-pill" title="Suara Efek (SFX)" aria-label="Toggle Suara">🔊</button>
+              <button type="button" id="btn-notif" class="icon-pill bell-btn" title="Drama Warga &amp; Kejadian" aria-label="Drama Warga">
+                🔔<span id="hud-notif-badge" class="pill-badge" hidden>0</span>
+              </button>
+              <button type="button" id="btn-menu-top" class="icon-pill" data-panel="menu" title="Pengaturan Grafis, Kamera &amp; Save" aria-label="Pengaturan">⚙️</button>
+            </div>
+          </div>
+
+          <!-- Slim Contextual Actions & Live Ticker -->
+          <div id="hud-banner-row" class="hud-banner-row">
+            <button type="button" id="btn-flash-sale" class="promo-pill" title="Nyalakan Promo Jam Ramai 2x Pengunjung">
+              ⚡ <span id="flash-sale-label">Promo Ramai 2x</span>
+            </button>
+            <button type="button" id="btn-restock-all" class="promo-pill promo-restock" title="Kulakan cepat produk yang menipis">
+              📦 <span id="restock-all-label">Kulakan Cepat</span>
+            </button>
+            <div id="hud-ticker" class="hud-ticker" aria-live="polite">
+              <span>🛒 Mulai dari Rp 0! Klik pelanggan yang mengantre di depan Gerobak 3D untuk melayani &amp; meraih rupiah pertama!</span>
+            </div>
+          </div>
+        </header>
+
+        <!-- Compact Story & Next-Step Quest Tracker (Top-Left) -->
+        <aside id="quest-guide" class="quest-guide" aria-label="Panduan Cerita dan Misi Aktif">
+          <div class="quest-head">
+            <div class="quest-chapter-meta">
+              <span id="quest-chapter-pill" class="quest-chapter-pill">Bab 0/5</span>
+              <strong id="quest-chapter-title" class="quest-chapter-title">Titik Nol &amp; Rupiah Pertama</strong>
+            </div>
+            <button type="button" id="btn-quest-toggle" class="quest-toggle" aria-expanded="true" aria-controls="quest-guide-body" title="Perkecil atau tampilkan panduan">▾</button>
+          </div>
+          <div id="quest-guide-body" class="quest-body">
+            <div class="quest-arc-bar"><span id="quest-arc-fill" class="quest-arc-fill" style="width: 5%"></span></div>
+            <div class="quest-next-card">
+              <span id="quest-next-kicker" class="quest-kicker">Misi Aktif</span>
+              <strong id="quest-next-title" class="quest-next-title">Rupiah Pertama</strong>
+              <p id="quest-next-desc" class="quest-next-desc">Layani 5 pelanggan secara langsung di Gerobak 3D.</p>
+              <div class="quest-progress-row">
+                <div class="quest-mini-bar"><span id="quest-next-fill" class="quest-mini-fill" style="width: 0%"></span></div>
+                <span id="quest-next-stat" class="quest-mini-stat">0 / 5</span>
+              </div>
+              <div class="quest-actions">
+                <button type="button" id="btn-quest-cta" class="btn btn-primary btn-xs">Fokus Antrean 3D</button>
+                <button type="button" class="btn btn-xs" data-panel="missions">Jurnal 6 Bab</button>
+              </div>
+            </div>
+            <p class="quest-3d-hint">🖱️ Drag putar • Scroll zoom • Klik pembeli 3D untuk jualan</p>
+          </div>
+        </aside>
+
+        <!-- Active Customer Serving Queue Strip (Top-Right, synced with 3D queued customers!) -->
+        <aside id="queue-strip" class="queue-strip" aria-label="Antrean Pelanggan Aktif">
+          <div class="queue-strip-head">
+            <strong class="queue-strip-title">🧾 Antrean Pembeli</strong>
+            <span id="queue-count-pill" class="queue-count-pill">0 antre</span>
+          </div>
+          <div id="queue-list" class="queue-list"></div>
+          <div id="queue-consign-slot"></div>
+        </aside>
+
+        <!-- Cutscene Story Dialogue Bar (Bottom-Center) -->
+        <section id="cutscene-overlay" class="cutscene-overlay" aria-label="Dialog Cerita Bab" hidden>
+          <div class="cutscene-head">
+            <div id="cutscene-avatar" class="cutscene-avatar" aria-hidden="true">👴</div>
+            <div class="cutscene-meta">
+              <span id="cutscene-badge" class="cutscene-badge">Bab 0 / 5 • Titik Nol</span>
+              <strong id="cutscene-speaker" class="cutscene-speaker">Pak Harjo</strong>
+              <span id="cutscene-role" class="cutscene-role">Pensiunan Pedagang Kalibaru</span>
+            </div>
+            <button type="button" id="btn-cutscene-skip" class="btn btn-xs">Lewati</button>
+          </div>
+          <p id="cutscene-text" class="cutscene-text"></p>
+          <div class="cutscene-footer">
+            <span id="cutscene-step" class="cutscene-step">Dialog 1 / 3</span>
+            <button type="button" id="btn-cutscene-next" class="btn btn-primary btn-sm">Lanjut ▸</button>
+          </div>
+        </section>
+
+        <!-- Progressive Bottom Command Dock (Buttons unlock naturally from Bab 0 -> Bab 5) -->
+        <nav class="dock" aria-label="Navigasi Utama Kawasan">
+          <div class="dock-group">
+            <span class="dock-group-label">Jualan &amp; Lapak</span>
+            <div class="dock-group-btns">
+              <button type="button" class="dock-btn dock-btn-primary" data-panel="pos">
+                <span class="dock-icon">🧾</span>
+                <span class="dock-label">Kasir &amp; Harga</span>
+                <span id="badge-lowstock" class="dock-badge" hidden>!</span>
+              </button>
+              <button type="button" class="dock-btn" data-panel="shop">
+                <span class="dock-icon">🛒</span>
+                <span class="dock-label">Grosir</span>
+              </button>
+              <button type="button" class="dock-btn" data-panel="stalls">
+                <span class="dock-icon">⛺</span>
+                <span class="dock-label">Evolusi &amp; Gerai</span>
+              </button>
+              <button type="button" class="dock-btn" data-panel="partners" data-min-chapter="2" hidden>
+                <span class="dock-icon">👨‍🍳</span>
+                <span class="dock-label">Kru 3D</span>
+                <span id="badge-partners" class="dock-badge" hidden>0</span>
+              </button>
+              <button type="button" class="dock-btn" data-panel="facilities" data-min-chapter="2" hidden>
+                <span class="dock-icon">🛠️</span>
+                <span class="dock-label">Fasilitas</span>
+              </button>
+              <button type="button" class="dock-btn" data-panel="decor" data-min-chapter="2" hidden>
+                <span class="dock-icon">✨</span>
+                <span class="dock-label">Hias 3D</span>
+              </button>
+            </div>
+          </div>
+
+          <span class="dock-divider" aria-hidden="true"></span>
+
+          <div class="dock-group">
+            <span class="dock-group-label">Cerita &amp; Strategi</span>
+            <div class="dock-group-btns">
+              <button type="button" class="dock-btn" data-panel="missions">
+                <span class="dock-icon">📖</span>
+                <span class="dock-label">Misi 6 Bab</span>
+                <span id="badge-missions" class="dock-badge" hidden>0</span>
+              </button>
+              <button type="button" class="dock-btn" data-panel="events" data-min-chapter="1" hidden>
+                <span class="dock-icon">💬</span>
+                <span class="dock-label">Drama</span>
+                <span id="badge-events" class="dock-badge" hidden>0</span>
+              </button>
+              <button type="button" class="dock-btn" data-panel="finance">
+                <span class="dock-icon">💵</span>
+                <span class="dock-label">Keuangan</span>
+              </button>
+              <button type="button" class="dock-btn" data-panel="loans" data-min-chapter="2" hidden>
+                <span class="dock-icon">💳</span>
+                <span class="dock-label">Pinjaman</span>
+              </button>
+              <button type="button" class="dock-btn" data-panel="invest" data-min-chapter="4" hidden>
+                <span class="dock-icon">📈</span>
+                <span class="dock-label">Pasar Modal</span>
+              </button>
+              <button type="button" class="dock-btn dock-btn-rank" data-panel="leaderboard">
+                <span class="dock-icon">🏆</span>
+                <span class="dock-label">Peringkat</span>
+              </button>
+            </div>
+          </div>
+        </nav>
+      </main>
+
+      <!-- Mandatory Anti-AFK Away Report Modal (closedby="none" + cancel guard: cannot bypass without confirming online return) -->
+      <dialog id="away-report-dialog" class="away-dialog" closedby="none" aria-labelledby="away-modal-title">
+        <div class="away-header">
+          <span class="away-header-icon" aria-hidden="true">⏱️</span>
+          <div>
+            <h1 id="away-modal-title">Lapak Dijeda Selama Kamu Tidak Aktif</h1>
+            <p id="away-modal-reason">Tab website tidak dibuka — sistem fair-play anti-AFK aktif</p>
+          </div>
+        </div>
+        <div class="away-body">
+          <div class="away-timer-box">
+            <span class="away-timer-label">Durasi Tidak Membuka Tab / Offline</span>
+            <strong id="away-duration-value" class="away-timer-value">30 menit 00 detik</strong>
+          </div>
+          <div class="away-fairplay-grid">
+            <div class="away-stat is-zero">
+              <span>Uang Bertambah Saat Ditinggal</span>
+              <strong>+Rp 0</strong>
+            </div>
+            <div class="away-stat">
+              <span>Saldo Kas Tetap Aman</span>
+              <strong id="away-cash-value">Rp 0</strong>
+            </div>
+          </div>
+          <p class="away-note">
+            Semua pemain berjuang adil dari nol tanpa percepatan waktu dan tanpa penghasilan AFK. Penjualan serta waktu operasional baru berjalan kembali setelah kamu online, membuka tab ini, dan menekan tombol di bawah.
+          </p>
+          <button type="button" id="btn-away-resume" class="btn btn-amber away-resume-btn" autofocus>
+            Saya Kembali Online — Buka Lapak &amp; Lanjut Jualan 🚀
+          </button>
+        </div>
+      </dialog>
+
+      <!-- Native Modal Dialog for Panels -->
+      <dialog id="panel-dialog" class="panel-dialog" closedby="any" aria-labelledby="panel-title">
+        <div class="panel-header">
+          <div class="panel-title-group">
+            <span id="panel-icon" class="panel-icon" aria-hidden="true">🧾</span>
+            <div>
+              <h1 id="panel-title" class="panel-title">Panel</h1>
+              <p id="panel-subtitle" class="panel-subtitle"></p>
+            </div>
+          </div>
+          <button type="button" id="panel-close" class="panel-close" aria-label="Tutup panel">✕</button>
+        </div>
+        <div id="panel-body" class="panel-body"></div>
+      </dialog>
+
+      <!-- Native Modal Dialog for Drama Events -->
+      <dialog id="event-dialog" class="event-dialog" closedby="closerequest" aria-labelledby="event-title">
+        <div id="event-dialog-inner" class="event-dialog-inner"></div>
+      </dialog>
+
+      <!-- Toast Notifications Region -->
+      <div id="toast-region" class="toast-region" role="region" aria-label="Notifikasi permainan"></div>
+      <div id="sr-announcer" class="sr-only" aria-live="polite"></div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

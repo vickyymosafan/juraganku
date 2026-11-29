@@ -1,0 +1,20 @@
+{
+  "name": "juragan-kawasan-3d",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5173 --host 127.0.0.1",
+    "build:wasm": "cd rust/web-wasm && cargo build --target wasm32-unknown-unknown --release && cd ../.. && wasm-bindgen --target web --out-dir src/wasm_pkg rust/web-wasm/target/wasm32-unknown-unknown/release/juragan_web_wasm.wasm",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 4173 --host 127.0.0.1"
+  },
+  "dependencies": {
+    "three": "^0.174.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.174.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.2.0"
+  }
+}

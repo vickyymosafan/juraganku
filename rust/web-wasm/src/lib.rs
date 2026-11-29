@@ -1,0 +1,321 @@
+//! Thin `wasm-bindgen` adapter over `juragan_core` for the browser Three.js frontend.
+
+#![forbid(unsafe_code)]
+
+use juragan_core::catalog::PRODUCTS;
+use juragan_core::{
+    ActiveCustomerOrder, DecorFeature, GameState, GameStore, GraphicsQuality, MissionMetric,
+    OutboxEvent, RushOrderKind,
+};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use wasm_bindgen::prelude::*;
+
+fn parse_enum<T: DeserializeOwned>(raw: &str) -> Option<T> {
+    serde_json::from_value(serde_json::Value::String(raw.to_string())).ok()
+}
+
+fn to_json<T: Serialize>(val: &T) -> String {
+    serde_json::to_string(val).unwrap_or_else(|_| "null".to_string())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SyncFrame<'a> {
+    has_state: bool,
+    state: Option<&'a GameState>,
+    events: Vec<OutboxEvent>,
+    hour: f64,
+    combo_count: u32,
+    combo_timer: f64,
+    flash_sale_timer: f64,
+    flash_sale_cooldown: f64,
+    viral_boost_timer: f64,
+    session_paused: bool,
+    sound_enabled: bool,
+    active_orders: &'a [ActiveCustomerOrder],
+}
+
+#[wasm_bindgen]
+pub fn wasm_format_rp(amount: f64, compact: bool) -> String {
+    juragan_core::format_rp(amount, Some(compact)).unwrap_or_else(|_| format!("Rp {amount:.0}"))
+}
+
+#[wasm_bindgen]
+pub fn wasm_format_hour(hour_float: f64) -> String {
+    juragan_core::format_hour(hour_float).unwrap_or_else(|_| "07:00".to_string())
+}
+
+#[wasm_bindgen]
+pub fn wasm_format_signed_rp(amount: f64, compact: bool) -> String {
+    juragan_core::format_signed_rp(amount, Some(compact))
+        .unwrap_or_else(|_| format!("Rp {amount:.0}"))
+}
+
+#[wasm_bindgen]
+pub fn wasm_format_pct(val: f64) -> String {
+    juragan_core::format_pct(val).unwrap_or_else(|_| format!("{val:.1}%"))
+}
+
+#[wasm_bindgen]
+pub fn wasm_escape_html(text: &str) -> String {
+    juragan_core::escape_html(text.to_string()).unwrap_or_default()
+}
+
+#[wasm_bindgen]
+pub struct WasmGameStore {
+    inner: GameStore,
+}
+
+#[wasm_bindgen]
+impl WasmGameStore {
+    #[wasm_bindgen(constructor)]
+    pub fn new(saved_json: Option<String>) -> Self {
+        Self {
+            inner: GameStore::load_from_json_str(saved_json.as_deref()),
+        }
+    }
+
+    pub fn export_state_json(&self) -> String {
+        self.inner
+            .to_json_string()
+            .unwrap_or_else(|| "{}".to_string())
+    }
+
+    pub fn take_sync_json(&mut self, force_state: bool) -> String {
+        let include_state = force_state || self.inner.needs_ui_sync;
+        let events = std::mem::take(&mut self.inner.outbox);
+        if include_state {
+            self.inner.needs_ui_sync = false;
+        }
+        let s = &self.inner.state;
+        let frame = SyncFrame {
+            has_state: include_state,
+            state: include_state.then_some(s),
+            events,
+            hour: s.hour,
+            combo_count: s.combo_count,
+            combo_timer: s.combo_timer,
+            flash_sale_timer: s.flash_sale_timer,
+            flash_sale_cooldown: s.flash_sale_cooldown,
+            viral_boost_timer: s.viral_boost_timer,
+            session_paused: s.session_paused,
+            sound_enabled: s.sound_enabled,
+            active_orders: &s.active_orders,
+        };
+        to_json(&frame)
+    }
+
+    pub fn update_and_sync(&mut self, dt: f64) -> String {
+        self.inner.update(dt);
+        self.take_sync_json(false)
+    }
+
+    pub fn set_session_paused(&mut self, paused: bool) {
+        self.inner.set_session_paused(paused);
+    }
+
+    pub fn mark_chapter_seen(&mut self, chapter: u8) {
+        self.inner.mark_chapter_seen(chapter);
+    }
+
+    pub fn reset_game(&mut self) {
+        self.inner.reset_game();
+    }
+
+    pub fn add_xp(&mut self, amount: u32) {
+        self.inner.add_xp(amount);
+    }
+
+    pub fn can_take_consignment(&self) -> bool {
+        self.inner.can_take_consignment()
+    }
+
+    pub fn take_consignment_pack(&mut self) -> bool {
+        self.inner.take_consignment_pack()
+    }
+
+    pub fn serve_order(&mut self, order_id: &str) -> bool {
+        self.inner.serve_order(order_id)
+    }
+
+    pub fn buyout_cart(&mut self) -> bool {
+        self.inner.buyout_cart()
+    }
+
+    pub fn upgrade_property_stage(&mut self) -> bool {
+        self.inner.upgrade_property_stage()
+    }
+
+    pub fn get_max_stock(&self, product_id: &str) -> u32 {
+        PRODUCTS
+            .iter()
+            .find(|p| p.id == product_id)
+            .map(|p| self.inner.get_max_stock(p))
+            .unwrap_or(0)
+    }
+
+    pub fn get_price_demand_factor_json(&self, product_id: &str, sell_price: f64) -> String {
+        let Some(def) = PRODUCTS.iter().find(|p| p.id == product_id) else {
+            return r#"{"mult":1.0,"tag":"Normal","tone":"ok"}"#.to_string();
+        };
+        to_json(&self.inner.get_price_demand_factor(def, sell_price))
+    }
+
+    pub fn get_traffic_multiplier(&self) -> f64 {
+        self.inner.get_traffic_multiplier()
+    }
+
+    pub fn get_combo_multiplier(&self) -> f64 {
+        self.inner.get_combo_multiplier()
+    }
+
+    pub fn get_daily_upkeep(&self) -> f64 {
+        self.inner.get_daily_upkeep()
+    }
+
+    pub fn get_daily_dividend_income(&self) -> f64 {
+        self.inner.get_daily_dividend_income()
+    }
+
+    pub fn get_daily_loan_due(&self) -> f64 {
+        self.inner.get_daily_loan_due()
+    }
+
+    pub fn get_investment_portfolio_value(&self) -> f64 {
+        self.inner.get_investment_portfolio_value()
+    }
+
+    pub fn get_total_assets(&self) -> f64 {
+        self.inner.get_total_assets()
+    }
+
+    pub fn get_estimated_daily_net(&self) -> f64 {
+        self.inner.get_estimated_daily_net()
+    }
+
+    pub fn get_low_stock_product_ids_json(&self) -> String {
+        let ids: Vec<&'static str> = self
+            .inner
+            .get_low_stock_products()
+            .into_iter()
+            .map(|p| p.id)
+            .collect();
+        to_json(&ids)
+    }
+
+    pub fn get_unresolved_events_count(&self) -> u32 {
+        self.inner.get_unresolved_events_count() as u32
+    }
+
+    pub fn get_claimable_missions_count(&self) -> u32 {
+        self.inner.get_claimable_missions_count() as u32
+    }
+
+    pub fn get_mission_progress(&self, metric: &str) -> f64 {
+        parse_enum::<MissionMetric>(metric)
+            .map(|m| self.inner.get_mission_progress(m))
+            .unwrap_or(0.0)
+    }
+
+    pub fn get_leaderboard_json(&self) -> String {
+        to_json(&self.inner.get_leaderboard())
+    }
+
+    pub fn get_stall_upgrade_cost(&self, stall_id: &str) -> f64 {
+        self.inner.get_stall_upgrade_cost(stall_id)
+    }
+
+    pub fn serve_quick_order_json(&mut self, kind: &str) -> String {
+        let k = parse_enum::<RushOrderKind>(kind).unwrap_or(RushOrderKind::Ojol);
+        to_json(&self.inner.serve_quick_order(k))
+    }
+
+    pub fn toggle_sound(&mut self) {
+        self.inner.toggle_sound();
+    }
+
+    pub fn set_graphics_quality(&mut self, quality: &str) {
+        if let Some(q) = parse_enum::<GraphicsQuality>(quality) {
+            self.inner.set_graphics_quality(q);
+        }
+    }
+
+    pub fn rename_business(&mut self, name: &str) {
+        self.inner.rename_business(name);
+    }
+
+    pub fn set_product_price(&mut self, product_id: &str, price: f64) {
+        self.inner.set_product_price(product_id, price);
+    }
+
+    pub fn toggle_auto_restock(&mut self, product_id: &str) {
+        self.inner.toggle_auto_restock(product_id);
+    }
+
+    pub fn restock_product(&mut self, product_id: &str, amount: u32, silent: bool) -> bool {
+        self.inner.restock_product(product_id, amount, silent)
+    }
+
+    pub fn restock_all_low(&mut self) -> u32 {
+        self.inner.restock_all_low()
+    }
+
+    pub fn trigger_flash_sale(&mut self) -> bool {
+        self.inner.trigger_flash_sale()
+    }
+
+    pub fn unlock_stall(&mut self, stall_id: &str) -> bool {
+        self.inner.unlock_stall(stall_id)
+    }
+
+    pub fn upgrade_stall(&mut self, stall_id: &str) -> bool {
+        self.inner.upgrade_stall(stall_id)
+    }
+
+    pub fn buy_land_plot(&mut self, plot_id: &str) -> bool {
+        self.inner.buy_land_plot(plot_id)
+    }
+
+    pub fn hire_partner(&mut self, partner_id: &str) -> bool {
+        self.inner.hire_partner(partner_id)
+    }
+
+    pub fn assign_partner(&mut self, partner_id: &str, stall_id: Option<String>) {
+        self.inner.assign_partner(partner_id, stall_id.as_deref());
+    }
+
+    pub fn buy_facility(&mut self, facility_id: &str) -> bool {
+        self.inner.buy_facility(facility_id)
+    }
+
+    pub fn buy_or_apply_theme(&mut self, theme_id: &str) -> bool {
+        self.inner.buy_or_apply_theme(theme_id)
+    }
+
+    pub fn buy_decor_feature(&mut self, feature: &str) -> bool {
+        parse_enum::<DecorFeature>(feature)
+            .map(|f| self.inner.buy_decor_feature(f))
+            .unwrap_or(false)
+    }
+
+    pub fn trade_market(&mut self, asset_id: &str, qty: i32) -> bool {
+        self.inner.trade_market(asset_id, qty)
+    }
+
+    pub fn take_loan(&mut self, offer_id: &str) -> bool {
+        self.inner.take_loan(offer_id)
+    }
+
+    pub fn repay_loan(&mut self, loan_id: &str) -> bool {
+        self.inner.repay_loan(loan_id)
+    }
+
+    pub fn claim_mission(&mut self, mission_id: &str) -> bool {
+        self.inner.claim_mission(mission_id)
+    }
+
+    pub fn resolve_drama_event(&mut self, uid: &str, choice_index: usize) {
+        self.inner.resolve_drama_event(uid, choice_index);
+    }
+}

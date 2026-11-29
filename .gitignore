@@ -1,0 +1,20 @@
+# Dependencies & build output
+node_modules/
+dist/
+
+# Rust build artifacts (src/wasm_pkg MUST stay committed: Vercel has no Rust toolchain)
+rust/**/target/
+target/
+
+# CraftRig local state & evidence
+.craftrig/
+
+# Env, logs, OS/editor
+.env
+.env.*
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.vercel/
