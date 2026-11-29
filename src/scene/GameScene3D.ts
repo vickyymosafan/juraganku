@@ -299,7 +299,7 @@ export class GameScene3D {
 
     if (stageChanged) {
       this.camDir.resetForStage(s.propertyStage);
-      this.spawnFloatingText(new THREE.Vector3(0, 3.2, 1.0), '🏗️ EVOLUSI 3D BERHASIL!', 'is-vip');
+      this.spawnFloatingText(new THREE.Vector3(0, 3.2, 1.0), '🏗️ NAIK KELAS BERHASIL!', 'is-vip');
       this.characters.spawnCoinBurst(new THREE.Vector3(0, 2.0, 1.5), 28);
     }
 

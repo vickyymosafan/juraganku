@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Juragan Kawasan 3D — Merintis dari Rp 0 di Distrik Kalibaru</title>
+    <title>Juragan Kawasan — Merintis dari Rp 0 di Distrik Kalibaru</title>
     <meta
       name="description"
-      content="Simulator bisnis 3D Nusantara adil mulai dari Rp 0: layani pelanggan langsung di Gerobak Pak Harjo, kembangkan Warung Tenda, Ruko 3 Lantai, hingga 7 Kavling Distrik Kalibaru."
+      content="Simulator bisnis Nusantara adil mulai dari Rp 0: layani pelanggan langsung di Gerobak Pak Harjo, kembangkan Warung Tenda, Ruko 3 Lantai, hingga 7 Kavling Distrik Kalibaru."
     />
     <meta name="theme-color" content="#1B5E4B" />
     <link
@@ -24,12 +24,12 @@
   <body>
     <div id="app" class="app">
       <!-- 3D Viewport Container -->
-      <main class="scene-shell" aria-label="Area permainan 3D Distrik Kalibaru">
+      <main class="scene-shell" aria-label="Area permainan Distrik Kalibaru">
         <div id="canvas-wrap" class="canvas-wrap">
           <canvas
             id="game-canvas"
             tabindex="0"
-            aria-label="Dunia 3D Distrik Kalibaru. Seret untuk memutar kamera, gulir untuk zoom, klik pelanggan antrean untuk melayani jualan, atau klik gerobak, gerai, dan kavling tanah."
+            aria-label="Peta Distrik Kalibaru. Seret untuk memutar kamera, gulir untuk zoom, klik pelanggan antrean untuk melayani jualan, atau klik gerobak, gerai, dan kavling tanah."
           ></canvas>
           <div id="world-labels" class="world-labels"></div>
           <div id="floating-fx" class="floating-fx" aria-hidden="true"></div>
@@ -40,7 +40,7 @@
         <div id="boot-splash" class="boot-splash" role="status" aria-live="polite">
           <div class="boot-card">
             <div class="boot-badge">🛒</div>
-            <p class="boot-title">JURAGAN KAWASAN 3D</p>
+            <p class="boot-title">JURAGAN KAWASAN</p>
             <p class="boot-sub">Menyiapkan Distrik Kalibaru &amp; Gerobak Pak Harjo…</p>
             <div class="boot-bar">
               <div id="boot-bar-fill" class="boot-bar-fill"></div>
@@ -99,17 +99,17 @@
                 <button type="button" id="btn-rep" class="chip-pill" title="Reputasi &amp; Peringkat Distrik">
                   ⭐ <span id="hud-rep">50</span>
                 </button>
-                <button type="button" id="btn-combo-chip" class="chip-pill chip-combo" title="Combo Order Kilat Ojol &amp; VIP">
+                <button type="button" id="btn-combo-chip" class="chip-pill chip-combo" title="Kombo Order Kilat Ojol &amp; VIP">
                   🔥 <span id="hud-combo">x1.0</span>
                 </button>
-                <button type="button" id="btn-fps-chip" class="chip-pill chip-fps" title="Performa 3D &amp; Pengaturan Grafis">
+                <button type="button" id="btn-fps-chip" class="chip-pill chip-fps" title="Performa &amp; Pengaturan Grafis">
                   ⚡ <span id="hud-fps">60 FPS</span>
                 </button>
               </div>
             </div>
 
             <div class="topbar-right">
-              <button type="button" id="btn-camera-reset" class="icon-pill" title="Reset Sudut Kamera 3D" aria-label="Reset Kamera">🎥</button>
+              <button type="button" id="btn-camera-reset" class="icon-pill" title="Reset Sudut Kamera" aria-label="Reset Kamera">🎥</button>
               <button type="button" id="btn-sound" class="icon-pill" title="Suara Efek (SFX)" aria-label="Toggle Suara">🔊</button>
               <button type="button" id="btn-notif" class="icon-pill bell-btn" title="Drama Warga &amp; Kejadian" aria-label="Drama Warga">
                 🔔<span id="hud-notif-badge" class="pill-badge" hidden>0</span>
@@ -127,7 +127,7 @@
               📦 <span id="restock-all-label">Kulakan Cepat</span>
             </button>
             <div id="hud-ticker" class="hud-ticker" aria-live="polite">
-              <span>🛒 Mulai dari Rp 0! Klik pelanggan yang mengantre di depan Gerobak 3D untuk melayani &amp; meraih rupiah pertama!</span>
+              <span>🛒 Mulai dari Rp 0! Klik pelanggan yang mengantre di depan gerobak untuk melayani &amp; meraih rupiah pertama!</span>
             </div>
           </div>
         </header>
@@ -146,17 +146,17 @@
             <div class="quest-next-card">
               <span id="quest-next-kicker" class="quest-kicker">Misi Aktif</span>
               <strong id="quest-next-title" class="quest-next-title">Rupiah Pertama</strong>
-              <p id="quest-next-desc" class="quest-next-desc">Layani 5 pelanggan secara langsung di Gerobak 3D.</p>
+              <p id="quest-next-desc" class="quest-next-desc">Layani 5 pelanggan secara langsung di gerobak.</p>
               <div class="quest-progress-row">
                 <div class="quest-mini-bar"><span id="quest-next-fill" class="quest-mini-fill" style="width: 0%"></span></div>
                 <span id="quest-next-stat" class="quest-mini-stat">0 / 5</span>
               </div>
               <div class="quest-actions">
-                <button type="button" id="btn-quest-cta" class="btn btn-primary btn-xs">Fokus Antrean 3D</button>
+                <button type="button" id="btn-quest-cta" class="btn btn-primary btn-xs">Lihat Antrean</button>
                 <button type="button" class="btn btn-xs" data-panel="missions">Jurnal 6 Bab</button>
               </div>
             </div>
-            <p class="quest-3d-hint">🖱️ Drag putar • Scroll zoom • Klik pembeli 3D untuk jualan</p>
+            <p class="quest-3d-hint">🖱️ Drag putar • Scroll zoom • Klik pembeli untuk jualan</p>
           </div>
         </aside>
 
@@ -208,7 +208,7 @@
               </button>
               <button type="button" class="dock-btn" data-panel="partners" data-min-chapter="2" hidden>
                 <span class="dock-icon">👨‍🍳</span>
-                <span class="dock-label">Kru 3D</span>
+                <span class="dock-label">Kru</span>
                 <span id="badge-partners" class="dock-badge" hidden>0</span>
               </button>
               <button type="button" class="dock-btn" data-panel="facilities" data-min-chapter="2" hidden>
@@ -217,7 +217,7 @@
               </button>
               <button type="button" class="dock-btn" data-panel="decor" data-min-chapter="2" hidden>
                 <span class="dock-icon">✨</span>
-                <span class="dock-label">Hias 3D</span>
+                <span class="dock-label">Hias Kawasan</span>
               </button>
             </div>
           </div>

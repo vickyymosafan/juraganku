@@ -1447,7 +1447,7 @@ impl GameStore {
 
         self.push_sfx(SfxKind::CashRegister);
         self.push_ticker(format!(
-            "{} {} +{} (Combo x{:.1})",
+            "{} {} +{} (Kombo x{:.1})",
             if kind == RushOrderKind::Vip {
                 "VIP Terlayani!"
             } else {
@@ -1667,7 +1667,7 @@ impl GameStore {
         self.outbox
             .push(OutboxEvent::WorldMutated(WorldMutationReason::Decor));
         self.push_toast(
-            format!("Papan nama 3D diubah menjadi \"{clean}\"!"),
+            format!("Papan nama diubah menjadi \"{clean}\"!"),
             ToastTone::Good,
         );
         self.outbox.push(OutboxEvent::RequestSave);
@@ -1893,7 +1893,7 @@ impl GameStore {
         self.add_xp(90 + u32::from(next_stage) * 45);
         self.push_sfx(SfxKind::Build);
         self.push_toast(
-            format!("EVOLUSI 3D! {} berhasil dibangun!", def.title),
+            format!("NAIK KELAS! {} berhasil dibangun!", def.title),
             ToastTone::Good,
         );
         self.push_ticker(format!("{} kini berdiri megah di Distrik Kalibaru!", def.title));
@@ -2012,7 +2012,7 @@ impl GameStore {
             self.push_sfx(SfxKind::Error);
             self.push_toast(
                 format!(
-                    "Kavling 3D terbuka di Bab {} (bangun Menara 3 Lantai dulu)!",
+                    "Kavling terbuka di Bab {} (bangun Menara 3 Lantai dulu)!",
                     plot.min_chapter
                 ),
                 ToastTone::Warn,
@@ -2033,7 +2033,7 @@ impl GameStore {
         self.add_xp(120);
         self.push_sfx(SfxKind::Build);
         self.push_toast(
-            format!("KAVLING DIBANGUN: {} kini hidup di 3D!", plot.building_name),
+            format!("KAVLING DIBANGUN: {} kini berdiri megah!", plot.building_name),
             ToastTone::Good,
         );
         self.outbox
@@ -2182,7 +2182,7 @@ impl GameStore {
         self.push_sfx(SfxKind::Build);
         self.outbox
             .push(OutboxEvent::WorldMutated(WorldMutationReason::Decor));
-        self.push_toast(format!("Tema 3D \"{}\" diterapkan!", theme.name), ToastTone::Good);
+        self.push_toast(format!("Tema \"{}\" diterapkan!", theme.name), ToastTone::Good);
         self.outbox.push(OutboxEvent::RequestSave);
         self.emit();
         true
@@ -2190,8 +2190,8 @@ impl GameStore {
 
     pub fn buy_decor_feature(&mut self, feature: DecorFeature) -> bool {
         let (cost, label) = match feature {
-            DecorFeature::Cat => (900_000.0, "Kucing Oren Maskot 3D"),
-            DecorFeature::Lights => (1_200_000.0, "Lampu Taman Gantung 3D"),
+            DecorFeature::Cat => (900_000.0, "Kucing Oren Maskot"),
+            DecorFeature::Lights => (1_200_000.0, "Lampu Taman Gantung"),
             DecorFeature::Neon => (2_400_000.0, "Neon Sign Atap Glowing"),
         };
         let already = match feature {
@@ -2222,7 +2222,7 @@ impl GameStore {
         self.push_sfx(SfxKind::Build);
         self.outbox
             .push(OutboxEvent::WorldMutated(WorldMutationReason::Decor));
-        self.push_toast(format!("{label} kini hadir di dunia 3D!"), ToastTone::Good);
+        self.push_toast(format!("{label} kini hadir di kawasanmu!"), ToastTone::Good);
         self.outbox.push(OutboxEvent::RequestSave);
         self.emit();
         true

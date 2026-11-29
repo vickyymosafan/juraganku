@@ -613,7 +613,7 @@ export class DistrictCharacters {
       kind: 'ojol',
       id: 'rush_order',
       label: '🛵 Order Kilat Ojol!',
-      sublabel: 'KLIK SEKARANG untuk bonus tunai + Combo!',
+      sublabel: 'KLIK SEKARANG untuk bonus tunai + Kombo!',
     } satisfies Interactive3DPick;
     this.interactivePicks.push(hitbox);
 
@@ -770,7 +770,7 @@ export class DistrictCharacters {
             kind: ro.kind,
             id: 'rush_order',
             label: isVip ? '🌟 VIP Food Vlogger Datang!' : '🛵 Order Kilat Ojol!',
-            sublabel: isVip ? 'KLIK SEKARANG — Bonus VIP + Reputasi!' : 'KLIK SEKARANG untuk bonus tunai + Combo!',
+            sublabel: isVip ? 'KLIK SEKARANG — Bonus VIP + Reputasi!' : 'KLIK SEKARANG untuk bonus tunai + Kombo!',
           } satisfies Interactive3DPick;
         }
         ro.active = true;

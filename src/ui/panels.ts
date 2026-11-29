@@ -42,7 +42,7 @@ export function getPanelMeta(ctx: PanelRenderContext): PanelHeaderMeta {
     case 'stalls':
       return {
         icon: stageDef.emoji,
-        title: 'Evolusi Lapak 3D & Gerai',
+        title: 'Evolusi Lapak & Gerai',
         subtitle: `Tahap sekarang: ${stageDef.title} • Kembangkan dari Gerobak hingga Menara 3 Lantai`,
       };
     case 'stall-detail': {
@@ -64,7 +64,7 @@ export function getPanelMeta(ctx: PanelRenderContext): PanelHeaderMeta {
     case 'partners':
       return {
         icon: '👨‍🍳',
-        title: 'Kru 3D & Mitra Gerai',
+        title: 'Kru & Mitra Gerai',
         subtitle: 'Kru berdiri di balik konter & membantu melayani antrean saat kamu aktif online',
       };
     case 'facilities':
@@ -94,8 +94,8 @@ export function getPanelMeta(ctx: PanelRenderContext): PanelHeaderMeta {
     case 'decor':
       return {
         icon: '✨',
-        title: 'Hias Kawasan 3D & Papan Nama',
-        subtitle: 'Ubah warna bangunan, lampu gantung, neon atap & maskot kucing 3D',
+        title: 'Hias Kawasan & Papan Nama',
+        subtitle: 'Ubah warna bangunan, lampu gantung, neon atap & maskot kucing',
       };
     case 'missions':
       return {
@@ -130,7 +130,7 @@ export function getPanelMeta(ctx: PanelRenderContext): PanelHeaderMeta {
     case 'menu':
       return {
         icon: '⚙️',
-        title: 'Pengaturan Grafis 3D, Kamera & Save',
+        title: 'Pengaturan Grafis, Kamera & Save',
         subtitle: 'Optimalkan FPS, atur sudut kamera, dan kelola data permainan',
       };
   }
@@ -261,7 +261,7 @@ function renderPosPanel(ctx: PanelRenderContext): string {
 
   if (posFilter === 'log') {
     if (s.salesLog.length === 0) {
-      return `${kpiHtml}<div class="empty-box">Belum ada transaksi tercatat. Klik pelanggan yang mengantre di 3D atau di panel Antrean Pembeli sebelah kanan!</div>`;
+      return `${kpiHtml}<div class="empty-box">Belum ada transaksi tercatat. Klik pelanggan yang mengantre di depan lapak atau di panel Antrean Pembeli sebelah kanan!</div>`;
     }
     return `
       ${kpiHtml}
@@ -362,9 +362,9 @@ function renderStallsPanel(store: GameStore): string {
     const cashOk = s.cash >= nextStage.cost;
     evolutionHero = `
       <div class="menu-section" style="border-color:#16a34a;background:#f0fdf4;">
-        <h3>${nextStage.emoji} Evolusi 3D Berikutnya: ${escapeHtml(nextStage.title)}</h3>
+        <h3>${nextStage.emoji} Naik Kelas Berikutnya: ${escapeHtml(nextStage.title)}</h3>
         <p class="muted-note">${escapeHtml(nextStage.description)}</p>
-        <p class="muted-note" style="margin-top:4px;"><b>Perubahan Visual 3D:</b> ${escapeHtml(nextStage.visualSummary)}</p>
+        <p class="muted-note" style="margin-top:4px;"><b>Perubahan Tampilan:</b> ${escapeHtml(nextStage.visualSummary)}</p>
         <div class="card-actions" style="margin-top:10px;">
           <button type="button" class="btn btn-primary" data-action="upgrade-stage" ${chapterOk && cashOk ? '' : 'disabled'}>
             ${
@@ -382,7 +382,7 @@ function renderStallsPanel(store: GameStore): string {
     evolutionHero = `
       <div class="menu-section" style="border-color:#16a34a;background:#ecfdf5;">
         <h3>🏙️ Menara Komersial 3 Lantai Berdiri Megah!</h3>
-        <p class="muted-note">Gedung utamamu sudah mencapai tahap puncak (${curStage.title}). Fokus kuasai 7 kavling 3D di sekeliling Distrik Kalibaru!</p>
+        <p class="muted-note">Gedung utamamu sudah mencapai tahap puncak (${curStage.title}). Fokus kuasai 7 kavling di sekeliling Distrik Kalibaru!</p>
       </div>
     `;
   }
@@ -414,7 +414,7 @@ function renderStallsPanel(store: GameStore): string {
               ${
                 unlocked
                   ? `
-                    <button type="button" class="btn btn-sm" data-action="focus-stall" data-id="${def.id}">🎥 Fokus 3D</button>
+                    <button type="button" class="btn btn-sm" data-action="focus-stall" data-id="${def.id}">🎥 Lihat Lokasi</button>
                     <button type="button" class="btn btn-primary btn-sm" data-action="upgrade-stall" data-id="${def.id}" ${st.level >= 5 ? 'disabled' : ''}>
                       ${st.level >= 5 ? 'MAX' : `Upgrade (${formatRp(upCost, true)})`}
                     </button>
@@ -483,7 +483,7 @@ function renderPlotDetailPanel(store: GameStore, plotId: string): string {
       </div>
       ${
         owned
-          ? `<div class="event-resolution">✅ Kavling ini sudah aktif berdiri di dunia 3D dan menarik pengunjung!</div>`
+          ? `<div class="event-resolution">✅ Kavling ini sudah aktif berdiri di kawasanmu dan menarik pengunjung!</div>`
           : `
             <button type="button" class="btn btn-amber" data-action="buy-plot" data-id="${plot.id}" ${locked || store.state.cash < plot.cost ? 'disabled' : ''}>
               ${
@@ -544,7 +544,7 @@ function renderShopPanel(store: GameStore): string {
       </div>
     </div>
     <div class="menu-section">
-      <h3>🗺️ Daftar 7 Kavling Ekspansi 3D (Terbuka Mulai Bab 4)</h3>
+      <h3>🗺️ Daftar 7 Kavling Ekspansi (Terbuka Mulai Bab 4)</h3>
       <div class="card-grid" style="margin-top:10px;">
         ${LAND_PLOTS.map((plot) => {
           const owned = s.unlockedPlots.includes(plot.id);
@@ -556,7 +556,7 @@ function renderShopPanel(store: GameStore): string {
               </div>
               <small class="muted-note">${escapeHtml(plot.description)}</small>
               <div class="card-actions">
-                <button type="button" class="btn btn-sm" data-action="focus-plot" data-id="${plot.id}">🎥 Lihat di 3D</button>
+                <button type="button" class="btn btn-sm" data-action="focus-plot" data-id="${plot.id}">🎥 Lihat di Peta</button>
                 ${
                   owned
                     ? ''
@@ -576,7 +576,7 @@ function renderPartnersPanel(store: GameStore): string {
   const unlockedStalls = STALLS.filter((def) => s.stalls[def.id]?.unlocked);
   return `
     <div class="menu-section">
-      <p class="muted-note">Kru yang direkrut akan berdiri <b>secara fisik di 3D</b> di balik konter dan membantu melayani antrean pelanggan reguler <b>hanya selama kamu aktif online &amp; membuka tab</b>. Pastikan stok selalu terisi!</p>
+      <p class="muted-note">Kru yang direkrut akan berdiri <b>langsung</b> di balik konter dan membantu melayani antrean pelanggan reguler <b>hanya selama kamu aktif online &amp; membuka tab</b>. Pastikan stok selalu terisi!</p>
     </div>
     <div class="card-grid">
       ${PARTNERS.map((p) => {
@@ -656,22 +656,22 @@ function renderDecorPanel(store: GameStore): string {
   const s = store.state;
   return `
     <div class="menu-section">
-      <h3>🪧 Nama Usaha di Papan 3D</h3>
+      <h3>🪧 Nama Usaha di Papan</h3>
       <div class="rename-row">
         <input type="text" id="input-biz-name" class="text-input" maxlength="22" value="${escapeHtml(s.businessName)}" />
         <button type="button" class="btn btn-primary" data-action="rename-biz">Simpan</button>
       </div>
     </div>
     <div class="menu-section">
-      <h3>✨ Ornamen &amp; Maskot 3D</h3>
+      <h3>✨ Ornamen &amp; Maskot</h3>
       <div class="card-grid">
         <div class="info-card">
-          <strong>🐈 Kucing Oren Maskot 3D</strong>
+          <strong>🐈 Kucing Oren Maskot</strong>
           <small class="muted-note">Jalan-jalan lucu di teras &amp; Reputasi +3</small>
           <button type="button" class="btn btn-sm ${s.hasMascotCat ? '' : 'btn-amber'}" data-action="buy-decor" data-id="cat" ${s.hasMascotCat ? 'disabled' : ''}>${s.hasMascotCat ? 'Sudah Hadir' : 'Adopsi (Rp 900rb)'}</button>
         </div>
         <div class="info-card">
-          <strong>🏮 Lampu Gantung Taman 3D</strong>
+          <strong>🏮 Lampu Gantung Taman</strong>
           <small class="muted-note">Menyala hangat saat senja &amp; malam hari</small>
           <button type="button" class="btn btn-sm ${s.hasFairyLights ? '' : 'btn-amber'}" data-action="buy-decor" data-id="lights" ${s.hasFairyLights ? 'disabled' : ''}>${s.hasFairyLights ? 'Terpasang' : 'Pasang (Rp 1,2jt)'}</button>
         </div>
@@ -683,7 +683,7 @@ function renderDecorPanel(store: GameStore): string {
       </div>
     </div>
     <div class="menu-section">
-      <h3>🎨 Palet Warna Arsitektur Ruko 3D</h3>
+      <h3>🎨 Palet Warna Arsitektur Ruko</h3>
       <div class="theme-grid">
         ${DECOR_THEMES.map((t) => {
           const owned = s.ownedThemes.includes(t.id);
@@ -962,7 +962,7 @@ function renderInfoPanel(store: GameStore): string {
       <h3>📖 Ringkasan Perjuanganmu</h3>
       <p class="muted-note"><b>${chDef.badge}: ${escapeHtml(chDef.title)}</b> — ${escapeHtml(chDef.premise)}</p>
       <div class="finance-summary" style="margin-top:10px;">
-        <div><span>Tahap Properti 3D</span><strong>${stageDef.emoji} ${escapeHtml(stageDef.title)}</strong></div>
+        <div><span>Tahap Properti</span><strong>${stageDef.emoji} ${escapeHtml(stageDef.title)}</strong></div>
         <div><span>Aturan Waktu</span><strong>Real-Time Adil 1x (Tanpa Speed)</strong></div>
         <div><span>Anti-AFK Fair Play</span><strong>Dijeda Otomatis Saat Tab Tidak Dibuka</strong></div>
         <div><span>Total Waktu Aktif Berjualan</span><strong class="mono">${Math.floor(s.totalActiveSeconds / 60)} menit ${Math.floor(s.totalActiveSeconds % 60)} detik</strong></div>
@@ -979,7 +979,7 @@ function renderMenuPanel(store: GameStore): string {
   const q = store.state.graphicsQuality;
   return `
     <div class="menu-section">
-      <h3>🖥️ Kualitas Grafis 3D &amp; Bayangan</h3>
+      <h3>🖥️ Kualitas Grafis &amp; Bayangan</h3>
       <p class="muted-note">Sesuaikan performa WebGL dengan perangkatmu (tidak mengubah kecepatan waktu permainan).</p>
       <div class="card-actions" style="margin-top:8px;">
         <button type="button" class="btn ${q === 'low' ? 'btn-primary' : ''}" data-action="set-quality" data-id="low">Hemat (Max FPS)</button>
@@ -988,7 +988,7 @@ function renderMenuPanel(store: GameStore): string {
       </div>
     </div>
     <div class="menu-section">
-      <h3>🎥 Sudut Kamera 3D</h3>
+      <h3>🎥 Sudut Kamera</h3>
       <div class="card-actions" style="margin-top:8px;">
         <button type="button" class="btn btn-sm" data-action="cam-preset" data-id="isometric">Isometrik</button>
         <button type="button" class="btn btn-sm" data-action="cam-preset" data-id="front">Depan</button>

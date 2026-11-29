@@ -229,7 +229,7 @@ export class HudController {
     document.getElementById('btn-fps-chip')?.addEventListener('click', () => this.openPanel('menu'));
     document.getElementById('btn-notif')?.addEventListener('click', () => this.openPanel('events'));
     document.getElementById('btn-combo-chip')?.addEventListener('click', () => {
-      this.showToast('Klik kurir Ojol 🛵 atau VIP 🌟 di jalan 3D untuk menaikkan Combo Omzet!', 'info');
+      this.showToast('Klik kurir Ojol 🛵 atau VIP 🌟 di jalan depan lapak untuk menaikkan Kombo Omzet!', 'info');
     });
 
     document.getElementById('btn-camera-reset')?.addEventListener('click', () => {
@@ -265,7 +265,7 @@ export class HudController {
         break;
       case 'queue':
         this.scene3d.focusOnQueue();
-        this.showToast('Klik pembeli dengan gelembung pesanan di 3D atau tombol Layani di kanan!', 'info');
+        this.showToast('Klik pembeli dengan gelembung pesanan di depan lapak atau tombol Layani di kanan!', 'info');
         break;
       case 'grosir':
         this.openPanel('shop');
