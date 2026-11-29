@@ -60,6 +60,7 @@ export class StoryUIController {
     this.scene3d.focusChapter(def.cameraFocus);
     this.renderLine();
     this.overlayEl.hidden = false;
+    document.querySelector('.scene-shell')?.classList.add('is-cutscene-open');
   }
 
   private renderLine() {
@@ -102,5 +103,6 @@ export class StoryUIController {
     }
     this.activeChapter = null;
     this.overlayEl.hidden = true;
+    document.querySelector('.scene-shell')?.classList.remove('is-cutscene-open');
   }
 }

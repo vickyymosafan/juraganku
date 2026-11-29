@@ -656,7 +656,10 @@ export class GameScene3D {
       }
       const sx = (this.scratchVec.x * 0.5 + 0.5) * w;
       const sy = (-this.scratchVec.y * 0.5 + 0.5) * h;
-      if (sx < 74 || sx > w - 74 || sy < 110 || sy > h - 104) {
+      const padX = w < 520 ? 52 : 74;
+      const padTop = w < 520 ? 94 : 110;
+      const padBot = w < 520 ? 84 : 104;
+      if (sx < padX || sx > w - padX || sy < padTop || sy > h - padBot) {
         btn.style.display = 'none';
         continue;
       }

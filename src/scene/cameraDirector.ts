@@ -19,7 +19,9 @@ export class CameraDirector {
   constructor(canvas: HTMLCanvasElement, scene: THREE.Scene) {
     const w = canvas.clientWidth || window.innerWidth;
     const h = canvas.clientHeight || window.innerHeight;
-    this.camera = new THREE.PerspectiveCamera(40, w / h, 0.5, 240);
+    const aspect = w / Math.max(1, h);
+    const initialFov = aspect < 0.72 ? 52 : aspect < 1.0 ? 45 : 40;
+    this.camera = new THREE.PerspectiveCamera(initialFov, aspect, 0.5, 240);
     // Start intimate & crystal-clear on Pak Harjo's Gerobak & queue!
     this.camera.position.set(10.5, 9.8, 15.2);
 
@@ -155,7 +157,9 @@ export class CameraDirector {
   }
 
   public handleResize(w: number, h: number) {
-    this.camera.aspect = w / Math.max(1, h);
+    const aspect = w / Math.max(1, h);
+    this.camera.aspect = aspect;
+    this.camera.fov = aspect < 0.72 ? 52 : aspect < 1.0 ? 45 : 40;
     this.camera.updateProjectionMatrix();
   }
 

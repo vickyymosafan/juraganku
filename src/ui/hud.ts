@@ -33,6 +33,7 @@ export class HudController {
   private panelDialog: HTMLDialogElement;
   private eventDialog: HTMLDialogElement;
   private awayDialog: HTMLDialogElement;
+  private moreDialog: HTMLDialogElement;
   private panelBody: HTMLDivElement;
   private panelTitle: HTMLElement;
   private panelSubtitle: HTMLElement;
@@ -65,6 +66,7 @@ export class HudController {
     this.panelDialog = document.getElementById('panel-dialog') as HTMLDialogElement;
     this.eventDialog = document.getElementById('event-dialog') as HTMLDialogElement;
     this.awayDialog = document.getElementById('away-report-dialog') as HTMLDialogElement;
+    this.moreDialog = document.getElementById('mobile-more-dialog') as HTMLDialogElement;
     this.panelBody = document.getElementById('panel-body') as HTMLDivElement;
     this.panelTitle = document.getElementById('panel-title') as HTMLElement;
     this.panelSubtitle = document.getElementById('panel-subtitle') as HTMLElement;
@@ -99,12 +101,17 @@ export class HudController {
 
   private installDialogLifecycle() {
     this.bindLightDismiss(this.panelDialog);
+    this.bindLightDismiss(this.moreDialog);
 
     this.panelDialog.addEventListener('close', () => {
       this.panelDialog.returnValue = '';
       this.activePanel = null;
       this.selectedId = undefined;
       this.syncActiveNavHighlight();
+    });
+
+    this.moreDialog.addEventListener('close', () => {
+      this.moreDialog.returnValue = '';
     });
 
     this.eventDialog.addEventListener('close', () => {
@@ -145,6 +152,7 @@ export class HudController {
   public showAwayReportModal(payload: AwayReportPayload) {
     if (this.panelDialog.open) this.panelDialog.close();
     if (this.eventDialog.open) this.eventDialog.close();
+    if (this.moreDialog.open) this.moreDialog.close();
 
     const reasonText =
       payload.reason === 'offline'
@@ -185,15 +193,108 @@ export class HudController {
 
     const questAside = document.getElementById('quest-guide');
     const questToggle = document.getElementById('btn-quest-toggle');
+    const queueAside = document.getElementById('queue-strip');
+    const queueToggle = document.getElementById('btn-queue-toggle');
+    const mobileQuestBtn = document.getElementById('btn-mobile-quest');
+    const mobileQueueBtn = document.getElementById('btn-mobile-queue');
+
+    const setMobileDrawer = (target: 'quest' | 'queue' | null) => {
+      const questOpen = target === 'quest';
+      const queueOpen = target === 'queue';
+      questAside?.classList.toggle('is-mobile-open', questOpen);
+      queueAside?.classList.toggle('is-mobile-open', queueOpen);
+      mobileQuestBtn?.setAttribute('aria-expanded', String(questOpen));
+      mobileQuestBtn?.classList.toggle('is-active', questOpen);
+      mobileQueueBtn?.setAttribute('aria-expanded', String(queueOpen));
+      mobileQueueBtn?.classList.toggle('is-active', queueOpen);
+      if (questOpen) {
+        questAside?.classList.remove('is-collapsed');
+        questToggle?.setAttribute('aria-expanded', 'true');
+        if (questToggle) questToggle.textContent = '▾';
+      }
+      if (queueOpen) {
+        queueAside?.classList.remove('is-collapsed');
+        queueToggle?.setAttribute('aria-expanded', 'true');
+        if (queueToggle) queueToggle.textContent = '▾';
+      }
+    };
+
     questToggle?.addEventListener('click', () => {
       if (!questAside) return;
-      const collapsed = questAside.classList.toggle('is-collapsed');
-      questToggle.setAttribute('aria-expanded', String(!collapsed));
-      questToggle.textContent = collapsed ? '▸' : '▾';
+      if (window.innerWidth <= 680) {
+        setMobileDrawer(null);
+      } else {
+        const collapsed = questAside.classList.toggle('is-collapsed');
+        questToggle.setAttribute('aria-expanded', String(!collapsed));
+        questToggle.textContent = collapsed ? '▸' : '▾';
+      }
       sfx.click();
     });
 
+    queueToggle?.addEventListener('click', () => {
+      if (!queueAside) return;
+      if (window.innerWidth <= 680) {
+        setMobileDrawer(null);
+      } else {
+        const collapsed = queueAside.classList.toggle('is-collapsed');
+        queueToggle.setAttribute('aria-expanded', String(!collapsed));
+        queueToggle.textContent = collapsed ? '▸' : '▾';
+      }
+      sfx.click();
+    });
+
+    mobileQuestBtn?.addEventListener('click', () => {
+      const alreadyOpen = questAside?.classList.contains('is-mobile-open');
+      setMobileDrawer(alreadyOpen ? null : 'quest');
+      sfx.click();
+    });
+
+    mobileQueueBtn?.addEventListener('click', () => {
+      const alreadyOpen = queueAside?.classList.contains('is-mobile-open');
+      setMobileDrawer(alreadyOpen ? null : 'queue');
+      sfx.click();
+    });
+
+    // Mobile Quick Menu Bottom Sheet ("Menu")
+    document.getElementById('btn-mobile-more')?.addEventListener('click', () => {
+      if (this.awayDialog.open) return;
+      sfx.click();
+      setMobileDrawer(null);
+      if (!this.moreDialog.open) this.moreDialog.showModal();
+    });
+
+    document.getElementById('mobile-more-close')?.addEventListener('click', () => {
+      sfx.click();
+      this.moreDialog.close();
+    });
+
+    this.moreDialog.addEventListener('click', (e) => {
+      const panelBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-more-panel]');
+      if (panelBtn?.dataset.morePanel) {
+        this.moreDialog.close();
+        this.openPanel(panelBtn.dataset.morePanel as PanelId);
+        return;
+      }
+      const actionBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-mobile-action]');
+      if (!actionBtn?.dataset.mobileAction) return;
+      sfx.click();
+      const act = actionBtn.dataset.mobileAction;
+      if (act === 'flash-sale') {
+        this.store.triggerFlashSale();
+      } else if (act === 'restock-all') {
+        if (this.store.canTakeConsignment()) this.store.takeConsignmentPack();
+        else this.store.restockAllLow();
+      } else if (act === 'camera-reset') {
+        this.scene3d.resetCamera();
+      } else if (act === 'toggle-sound') {
+        this.store.toggleSound();
+      }
+      this.moreDialog.close();
+      this.syncHud();
+    });
+
     document.getElementById('btn-quest-cta')?.addEventListener('click', () => {
+      if (window.innerWidth <= 680) setMobileDrawer(null);
       this.executeMissionFocus(this.questCtaFocus);
     });
 
@@ -466,6 +567,7 @@ export class HudController {
 
   public openPanel(panelId: PanelId, selectedId?: string) {
     if (this.awayDialog.open) return;
+    if (this.moreDialog.open) this.moreDialog.close();
     sfx.click();
     this.activePanel = panelId;
     this.selectedId = selectedId;
@@ -500,7 +602,7 @@ export class HudController {
   }
 
   public handle3DHover(pick: Interactive3DPick | null, x: number, y: number) {
-    if (!pick || this.panelDialog.open || this.eventDialog.open || this.awayDialog.open) {
+    if (!pick || this.panelDialog.open || this.eventDialog.open || this.awayDialog.open || this.moreDialog.open) {
       this.tooltipEl.hidden = true;
       return;
     }
@@ -569,7 +671,7 @@ export class HudController {
 
   public showToast(message: string, tone: 'info' | 'good' | 'warn' | 'bad' = 'info') {
     // modern-web-guidance: suppress background toasts while a modal dialog is open
-    if (this.eventDialog.open || this.awayDialog.open) return;
+    if (this.eventDialog.open || this.awayDialog.open || this.moreDialog.open) return;
 
     const toast = document.createElement('div');
     toast.className = `toast-item tone-${tone}`;
@@ -645,8 +747,8 @@ export class HudController {
     const soundBtn = document.getElementById('btn-sound');
     if (soundBtn) soundBtn.textContent = s.soundEnabled ? '🔊' : '🔇';
 
-    // Progressive Disclosure on Bottom Dock based on Story Chapter!
-    document.querySelectorAll<HTMLButtonElement>('.dock-btn[data-min-chapter]').forEach((btn) => {
+    // Progressive Disclosure on Bottom Dock & Mobile More Sheet based on Story Chapter!
+    document.querySelectorAll<HTMLButtonElement>('.dock-btn[data-min-chapter], .more-nav-item[data-min-chapter]').forEach((btn) => {
       const req = Number(btn.dataset.minChapter || 0);
       btn.hidden = s.storyChapter < req;
     });
@@ -654,33 +756,43 @@ export class HudController {
     // Flash sale pill
     const flashBtn = document.getElementById('btn-flash-sale');
     const flashLabel = document.getElementById('flash-sale-label');
+    let flashText = 'Promo Ramai 2x';
     if (flashBtn && flashLabel) {
       if (s.flashSaleTimer > 0) {
-        flashLabel.textContent = `PROMO 2x! ${Math.ceil(s.flashSaleTimer)}d`;
+        flashText = `PROMO 2x! ${Math.ceil(s.flashSaleTimer)}d`;
+        flashLabel.textContent = flashText;
         flashBtn.classList.add('is-live');
       } else if (s.flashSaleCooldown > 0) {
-        flashLabel.textContent = `Promo (${Math.ceil(s.flashSaleCooldown)}d)`;
+        flashText = `Promo (${Math.ceil(s.flashSaleCooldown)}d)`;
+        flashLabel.textContent = flashText;
         flashBtn.classList.remove('is-live');
       } else {
-        flashLabel.textContent = 'Promo Ramai 2x';
+        flashLabel.textContent = flashText;
         flashBtn.classList.remove('is-live');
       }
     }
+    this.setText('mobile-more-flash-label', flashText);
 
     const lowCount = this.store.getLowStockProducts().length;
-    this.setText(
-      'restock-all-label',
-      this.store.canTakeConsignment()
-        ? 'Ambil Titipan Agen'
-        : lowCount > 0
-          ? `Kulakan (${lowCount} Tipis!)`
-          : 'Kulakan Cepat',
-    );
+    const restockText = this.store.canTakeConsignment()
+      ? 'Ambil Titipan Agen'
+      : lowCount > 0
+        ? `Kulakan (${lowCount} Tipis!)`
+        : 'Kulakan Cepat';
+    this.setText('restock-all-label', restockText);
+    this.setText('mobile-more-restock-label', restockText);
+    this.setText('mobile-more-sound-label', s.soundEnabled ? '🔊 Suara: Aktif' : '🔇 Suara: Mati');
+
+    const unresolvedEvents = this.store.getUnresolvedEventsCount();
+    const partnerHint = s.storyChapter >= 2 && s.hiredPartners.length === 0 ? 1 : 0;
     this.setBadge('badge-lowstock', lowCount);
     this.setBadge('badge-missions', this.store.getClaimableMissionsCount());
-    this.setBadge('badge-events', this.store.getUnresolvedEventsCount());
-    this.setBadge('hud-notif-badge', this.store.getUnresolvedEventsCount());
-    this.setBadge('badge-partners', s.storyChapter >= 2 && s.hiredPartners.length === 0 ? 1 : 0);
+    this.setBadge('badge-events', unresolvedEvents);
+    this.setBadge('badge-more-events', unresolvedEvents);
+    this.setBadge('hud-notif-badge', unresolvedEvents);
+    this.setBadge('badge-partners', partnerHint);
+    this.setBadge('badge-more-partners', partnerHint);
+    this.setBadge('badge-mobile-more', unresolvedEvents + partnerHint);
 
     this.syncQueueStrip();
     this.updateQuestGuide();
@@ -700,6 +812,11 @@ export class HudController {
     const s = this.store.state;
     const orders = s.activeOrders;
     this.setText('queue-count-pill', `${orders.length} antre`);
+    const mobQueueBadge = document.getElementById('mobile-queue-badge');
+    if (mobQueueBadge) {
+      mobQueueBadge.textContent = String(orders.length);
+      mobQueueBadge.classList.toggle('has-orders', orders.length > 0);
+    }
 
     const canConsign = this.store.canTakeConsignment();
     const hasAnyStock = Object.values(s.products).some((p) => p.stock + p.consignedStock > 0);
@@ -869,6 +986,8 @@ export class HudController {
     this.setText('quest-next-title', title);
     this.setText('quest-next-desc', desc);
     this.setText('quest-next-stat', stat);
+    this.setText('mobile-quest-label', `Bab ${s.storyChapter} • ${stat}`);
+    document.getElementById('btn-mobile-quest')?.classList.toggle('is-urgent', urgent);
     if (fillEl) fillEl.style.width = `${pct}%`;
     if (ctaBtn) ctaBtn.textContent = ctaLabel;
   }
