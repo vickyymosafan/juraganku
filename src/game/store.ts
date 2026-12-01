@@ -12,6 +12,7 @@ import type {
 } from './types';
 
 export const SAVE_KEY = 'juragan_kawasan_3d_save_v2';
+export const SAVE_BACKUP_KEY = 'juragan_kawasan_3d_save_v2_backup';
 
 export interface StoreCallbacks {
   onStateChange?: () => void;
@@ -21,6 +22,7 @@ export interface StoreCallbacks {
   onDramaSpawned?: (ev: ActiveDramaEvent) => void;
   onChapterUnlocked?: (chapter: StoryChapter) => void;
   onTicker?: (msg: string) => void;
+  onAutoSaved?: (savedAt: number) => void;
 }
 
 type OutboxEvent =
@@ -48,18 +50,35 @@ interface SyncFrame {
   activeOrders: ActiveCustomerOrder[];
 }
 
+function readValidSaveString(): string | null {
+  for (const key of [SAVE_KEY, SAVE_BACKUP_KEY]) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw || raw.length < 20) continue;
+      const parsed = JSON.parse(raw) as Partial<GameState>;
+      if (parsed && typeof parsed.cash === 'number' && typeof parsed.day === 'number') {
+        return raw;
+      }
+    } catch {
+      // Try backup key if primary save is corrupted
+    }
+  }
+  return null;
+}
+
 export class GameStore {
   public state: GameState;
+  public restoredFromSave = false;
+  public lastSavedAt = 0;
+
   private wasm: WasmGameStore;
   private cb: StoreCallbacks = {};
+  private saveDebounceId = 0;
+  private autoSaveIntervalId = 0;
 
   constructor() {
-    let raw: string | null = null;
-    try {
-      raw = localStorage.getItem(SAVE_KEY);
-    } catch {
-      raw = null;
-    }
+    const raw = readValidSaveString();
+    this.restoredFromSave = raw !== null;
     this.wasm = new WasmGameStore(raw ?? undefined);
     const initial = JSON.parse(this.wasm.take_sync_json(true)) as SyncFrame;
     if (!initial.state) {
@@ -67,10 +86,48 @@ export class GameStore {
     }
     this.state = initial.state;
     sfx.enabled = this.state.soundEnabled;
+
+    // Guard: if player already has saved progress, never replay Bab 0 intro on next-day resume
+    if (
+      this.restoredFromSave &&
+      !this.state.seenChapters.includes(0) &&
+      (this.state.totalSalesCount > 0 || this.state.cash > 0 || this.state.day > 1 || this.state.storyChapter > 0)
+    ) {
+      this.wasm.mark_chapter_seen(0);
+      const patched = JSON.parse(this.wasm.take_sync_json(true)) as SyncFrame;
+      if (patched.state) Object.assign(this.state, patched.state);
+    }
+
+    // Periodic bulletproof auto-save every 8s while playing so progress is always safe for tomorrow
+    if (typeof window !== 'undefined') {
+      this.autoSaveIntervalId = window.setInterval(() => {
+        if (!this.state.sessionPaused) {
+          this.save();
+        }
+      }, 8000);
+      window.addEventListener('pagehide', this.handleUrgentSave);
+      document.addEventListener('freeze', this.handleUrgentSave);
+    }
   }
+
+  private handleUrgentSave = () => {
+    this.save();
+  };
 
   public setCallbacks(cb: StoreCallbacks) {
     this.cb = cb;
+  }
+
+  private scheduleAutoSave() {
+    if (typeof window === 'undefined') {
+      this.save();
+      return;
+    }
+    if (this.saveDebounceId) window.clearTimeout(this.saveDebounceId);
+    this.saveDebounceId = window.setTimeout(() => {
+      this.saveDebounceId = 0;
+      this.save();
+    }, 350);
   }
 
   private applySyncFrame(frame: SyncFrame) {
@@ -89,6 +146,7 @@ export class GameStore {
     }
     sfx.enabled = this.state.soundEnabled;
 
+    let savedInFrame = false;
     for (const ev of frame.events) {
       switch (ev.type) {
         case 'toast':
@@ -114,11 +172,13 @@ export class GameStore {
           break;
         case 'requestSave':
           this.save();
+          savedInFrame = true;
           break;
       }
     }
 
     if (frame.hasState) {
+      if (!savedInFrame) this.scheduleAutoSave();
       this.cb.onStateChange?.();
     }
   }
@@ -128,22 +188,41 @@ export class GameStore {
     this.applySyncFrame(frame);
   }
 
+  /** Atomic dual-key localStorage save with automatic backup mirroring. */
   public save() {
     try {
-      localStorage.setItem(SAVE_KEY, this.wasm.export_state_json());
+      const json = this.wasm.export_state_json();
+      if (!json || json.length < 20) return;
+      localStorage.setItem(SAVE_KEY, json);
+      localStorage.setItem(SAVE_BACKUP_KEY, json);
+      this.lastSavedAt = Date.now();
+      this.cb.onAutoSaved?.(this.lastSavedAt);
     } catch {
-      // Ignore quota errors
+      // Ignore storage quota errors
     }
+  }
+
+  public dispose() {
+    if (this.saveDebounceId) window.clearTimeout(this.saveDebounceId);
+    if (this.autoSaveIntervalId) window.clearInterval(this.autoSaveIntervalId);
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pagehide', this.handleUrgentSave);
+      document.removeEventListener('freeze', this.handleUrgentSave);
+    }
+    this.save();
   }
 
   public resetGame() {
     try {
       localStorage.removeItem(SAVE_KEY);
+      localStorage.removeItem(SAVE_BACKUP_KEY);
     } catch {
       // Ignore storage errors
     }
+    this.restoredFromSave = false;
     this.wasm.reset_game();
     this.flushSync(true);
+    this.save();
   }
 
   public setSessionPaused(paused: boolean) {
@@ -154,6 +233,7 @@ export class GameStore {
   public markChapterSeen(chapter: StoryChapter) {
     this.wasm.mark_chapter_seen(chapter);
     this.flushSync(true);
+    this.save();
   }
 
   public canTakeConsignment(): boolean {
@@ -175,12 +255,14 @@ export class GameStore {
   public buyoutCart(): boolean {
     const ok = this.wasm.buyout_cart();
     this.flushSync(true);
+    if (ok) this.save();
     return ok;
   }
 
   public upgradePropertyStage(): boolean {
     const ok = this.wasm.upgrade_property_stage();
     this.flushSync(true);
+    if (ok) this.save();
     return ok;
   }
 
@@ -234,6 +316,11 @@ export class GameStore {
   public getLowStockProducts(): ProductDef[] {
     const ids = new Set(JSON.parse(this.wasm.get_low_stock_product_ids_json()) as string[]);
     return PRODUCTS.filter((p) => ids.has(p.id));
+  }
+
+  /** Returns ONLY currently active (unresolved) Drama Warga events, newest first! */
+  public getActiveDramaEvents(): ActiveDramaEvent[] {
+    return this.state.events.filter((e) => !e.resolved).slice().reverse();
   }
 
   public getUnresolvedEventsCount(): number {
@@ -311,12 +398,12 @@ export class GameStore {
 
   public setProductPrice(productId: string, price: number) {
     this.wasm.set_product_price(productId, price);
-    this.flushSync();
+    this.flushSync(true);
   }
 
   public toggleAutoRestock(productId: string) {
     this.wasm.toggle_auto_restock(productId);
-    this.flushSync();
+    this.flushSync(true);
   }
 
   public restockProduct(productId: string, amount: number, silent = false): boolean {
@@ -356,6 +443,7 @@ export class GameStore {
   public buyLandPlot(plotId: string): boolean {
     const ok = this.wasm.buy_land_plot(plotId);
     this.flushSync(ok);
+    if (ok) this.save();
     return ok;
   }
 
@@ -439,7 +527,6 @@ export class GameStore {
     }
     sfx.enabled = this.state.soundEnabled;
 
-    // Deduplicate per-mission sfx/save/toast bursts into one crisp summary while preserving chapter/world events
     const dedupedEvents: OutboxEvent[] = [];
     for (const ev of frame.events) {
       if (ev.type === 'sfx' || ev.type === 'requestSave') continue;
@@ -448,7 +535,7 @@ export class GameStore {
     }
     sfx.levelUp();
     this.cb.onToast?.(
-      `🎉 ${count} misi berhasil diklaim sekaligus! +${formatRp(totalCash, true)} & +${totalXp} XP`,
+      `🎉 ${count} misi diklaim! +${formatRp(totalCash, true)} • +${totalXp} XP`,
       'good',
     );
     for (const ev of dedupedEvents) {
@@ -478,8 +565,14 @@ export class GameStore {
     return { count, totalCash, totalXp };
   }
 
-  public resolveDramaEvent(uid: string, choiceIndex: number) {
+  /** Resolves a Drama Warga event and immediately removes it from active view + persists via auto-save. */
+  public resolveDramaEvent(uid: string, choiceIndex: number): string | null {
+    const before = this.state.events.find((e) => e.uid === uid);
     this.wasm.resolve_drama_event(uid, choiceIndex);
     this.flushSync(true);
+    const resolvedObj = this.state.events.find((e) => e.uid === uid);
+    const summary = resolvedObj?.resolutionText ?? before?.choices[choiceIndex]?.hint ?? 'Drama selesai ditangani.';
+    this.save();
+    return summary;
   }
 }

@@ -1,8 +1,10 @@
 import './styles.css';
 import initWasm from './wasm_pkg/juragan_web_wasm';
+import { bgm } from './game/audio';
 import { PresenceGuard } from './game/presence';
 import { GameStore } from './game/store';
 import { GameScene3D } from './scene/GameScene3D';
+import { formatRp } from './ui/format';
 import { HudController } from './ui/hud';
 import { StoryUIController } from './ui/storyUI';
 
@@ -14,8 +16,11 @@ async function bootstrap() {
   const splash = document.getElementById('boot-splash') as HTMLDivElement | null;
 
   if (!canvas || !labelsLayer || !fxLayer) {
-    throw new Error('Elemen viewport 3D tidak ditemukan.');
+    throw new Error('Elemen viewport permainan tidak ditemukan.');
   }
+
+  // Arm autoplay-safe cozy Nusantara background music on first user gesture
+  bgm.armAutoStart();
 
   const store = new GameStore();
 
@@ -33,20 +38,29 @@ async function bootstrap() {
   hud = new HudController(store, scene3d, storyUI, () => presence?.confirmReturnOnline() ?? true);
 
   presence = new PresenceGuard(store, {
-    onStatusChange: (status) => hud?.setPresenceStatus(status),
-    onShowAwayModal: (payload) => hud?.showAwayReportModal(payload),
+    onStatusChange: (status) => {
+      hud?.setPresenceStatus(status);
+      bgm.setPaused(status !== 'live');
+    },
+    onShowAwayModal: (payload) => {
+      bgm.setPaused(true);
+      hud?.showAwayReportModal(payload);
+    },
     onShortPauseToast: (durText) =>
-      hud?.showToast(`⏸️ Tab dijeda ${durText} — uang tidak bertambah saat di latar belakang.`, 'info'),
-    onRenderPauseChange: (paused) => scene3d.setRenderPaused(paused),
+      hud?.showToast(`⏸️ Dijeda ${durText} • Progres aman tersimpan.`, 'info'),
+    onRenderPauseChange: (paused) => {
+      scene3d.setRenderPaused(paused);
+      bgm.setPaused(paused);
+    },
   });
 
   store.setCallbacks({
     onStateChange: () => hud?.syncHud(),
     onToast: (msg, tone) => hud?.showToast(msg, tone),
-    onTicker: (msg) => hud?.setTicker(msg),
     onSaleBurst: (burst) => scene3d.spawnSaleBurst(burst),
+    onAutoSaved: (ts) => hud?.markAutoSaved(ts),
     onDramaSpawned: (ev) => {
-      hud?.showToast(`💬 ${ev.emoji} ${ev.title} — Buka menu Drama di bawah!`, 'warn');
+      hud?.showToast(`💬 Drama baru: ${ev.emoji} ${ev.title} — klik 🔔!`, 'warn');
     },
     onChapterUnlocked: (chapter) => {
       scene3d.syncWorld(true);
@@ -64,18 +78,26 @@ async function bootstrap() {
   // Start Strict Anti-AFK Foreground Presence Guard
   presence.start();
 
-  // Hide boot splash smoothly once first frame is ready & launch Bab 0 Opening Cutscene if fresh
+  // Hide boot splash smoothly once first frame is ready & launch Bab 0 Opening Cutscene only for fresh games
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
       splash?.classList.add('is-hidden');
-      if (!hud?.isAwayModalOpen() && !store.state.seenChapters.includes(store.state.storyChapter)) {
-        storyUI.playChapter(store.state.storyChapter, false);
+      const s = store.state;
+      const hasProgress = s.totalSalesCount > 0 || s.cash > 0 || s.day > 1 || s.storyChapter > 0;
+      if (store.restoredFromSave && hasProgress && !hud?.isAwayModalOpen()) {
+        hud?.showToast(
+          `💾 Melanjutkan progres • Bln ${s.month} Hari ${s.day} • Kas ${formatRp(s.cash, true)}`,
+          'good',
+        );
+      } else if (!hud?.isAwayModalOpen() && !s.seenChapters.includes(s.storyChapter)) {
+        storyUI.playChapter(s.storyChapter, false);
       }
     });
   });
 
   window.addEventListener('beforeunload', () => {
-    store.save();
+    store.dispose();
+    bgm.dispose();
     presence?.dispose();
     scene3d.dispose();
   });
