@@ -358,9 +358,15 @@ export class HudController {
   private executeMissionFocus(focus: MissionFocusKind | 'claim' | 'consign') {
     sfx.click();
     switch (focus) {
-      case 'claim':
-        this.openPanel('missions');
+      case 'claim': {
+        const claimed = this.store.claimAllMissions();
+        if (claimed.count === 0) {
+          this.openPanel('missions');
+        } else {
+          this.syncHud();
+        }
         break;
+      }
       case 'consign':
         this.store.takeConsignmentPack();
         break;
@@ -490,6 +496,11 @@ export class HudController {
           this.store.claimMission(id);
           this.renderActivePanel(true);
           break;
+        case 'claim-all-missions': {
+          const res = this.store.claimAllMissions();
+          if (res.count > 0) this.renderActivePanel(true);
+          break;
+        }
         case 'resolve-event':
           this.store.resolveDramaEvent(id, Number(target.dataset.choice || 0));
           this.renderActivePanel(true);
@@ -916,7 +927,8 @@ export class HudController {
     const arcFill = document.getElementById('quest-arc-fill');
     if (arcFill) arcFill.style.width = `${arcPct}%`;
 
-    const claimable = this.store.getClaimableMissionsCount();
+    const readyMissions = this.store.getClaimableMissions();
+    const claimable = readyMissions.length;
     const unresolved = this.store.getUnresolvedEventsCount();
     const nextCard = document.querySelector('.quest-next-card');
     const ctaBtn = document.getElementById('btn-quest-cta');
@@ -931,13 +943,15 @@ export class HudController {
     let ctaLabel = 'Buka Jurnal';
 
     if (claimable > 0) {
+      const totalCash = readyMissions.reduce((acc, m) => acc + m.rewardCash, 0);
+      const totalXp = readyMissions.reduce((acc, m) => acc + m.rewardXp, 0);
       urgent = true;
       kicker = 'Hadiah Misi Siap!';
-      title = `${claimable} Misi selesai — Klaim Hadiah`;
-      desc = 'Klaim hasil pencapaianmu di Jurnal 6 Bab.';
-      stat = 'SIAP KLAIM';
+      title = claimable > 1 ? `${claimable} Misi selesai — Siap Diklaim!` : '1 Misi selesai — Klaim Hadiah';
+      desc = `Total +${formatRp(totalCash, true)} & +${totalXp} XP siap masuk kasmu.`;
+      stat = `${claimable} SIAP`;
       pct = 100;
-      ctaLabel = 'Klaim Sekarang';
+      ctaLabel = claimable > 1 ? `Klaim Semua (${claimable})` : 'Klaim Hadiah';
       this.questCtaFocus = 'claim';
     } else if (this.store.canTakeConsignment()) {
       urgent = true;

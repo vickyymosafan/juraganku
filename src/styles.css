@@ -1346,9 +1346,14 @@ dialog::backdrop {
   .kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .highlight-card {
+  .highlight-card,
+  .missions-summary-bar {
     flex-direction: column;
     align-items: stretch;
+  }
+  .missions-claim-all-btn {
+    inline-size: 100%;
+    justify-content: center;
   }
 }
 
@@ -1841,6 +1846,11 @@ dialog::backdrop {
 .badge-green {
   background: #dcfce7;
   color: #166534;
+}
+
+.badge-emerald {
+  background: #d1fae5;
+  color: #065f46;
 }
 
 .badge-blue {
@@ -2776,6 +2786,73 @@ dialog::backdrop {
 .dock-group[hidden],
 .dock-divider[hidden] {
   display: none;
+}
+
+/* Missions Summary & Klaim Semua Action Bar */
+.missions-summary-bar {
+  position: sticky;
+  inset-block-start: -18px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: -4px 0 14px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1.5px solid var(--border);
+  box-shadow: var(--shadow-card);
+  backdrop-filter: blur(8px);
+}
+
+.missions-summary-bar.is-has-ready {
+  background: linear-gradient(135deg, #f0fdf4, #fffbeb);
+  border-color: #16a34a;
+  box-shadow: 0 8px 20px rgba(22, 163, 74, 0.14);
+}
+
+.missions-summary-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-inline-size: 0;
+}
+
+.missions-summary-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.missions-summary-head strong {
+  font-family: var(--font-display);
+  font-size: 15px;
+  color: var(--ink);
+}
+
+.missions-summary-sub {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink-muted);
+}
+
+.missions-summary-reward {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 800;
+  color: #15803d;
+}
+
+.missions-claim-all-btn {
+  flex-shrink: 0;
+  min-block-size: max(38px, var(--target-size));
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
 }
 
 /* Story Chapter Cards in Journal */

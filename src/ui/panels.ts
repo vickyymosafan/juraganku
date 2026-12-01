@@ -710,6 +710,44 @@ function renderDecorPanel(store: GameStore): string {
 
 function renderMissionsPanel(store: GameStore): string {
   const s = store.state;
+  const readyMissions = store.getClaimableMissions();
+  const readyCount = readyMissions.length;
+  const totalReadyCash = readyMissions.reduce((acc, m) => acc + m.rewardCash, 0);
+  const totalReadyXp = readyMissions.reduce((acc, m) => acc + m.rewardXp, 0);
+  const claimedTotal = s.claimedMissions.length;
+
+  const summaryStatus =
+    readyCount > 0
+      ? `✨ ${readyCount} hadiah misi siap diklaim sekaligus`
+      : claimedTotal >= MISSIONS.length
+        ? '🏆 Seluruh 18 misi perjalanan 6 Bab sudah tuntas!'
+        : 'Belum ada hadiah siap klaim — lanjutkan target Bab aktif.';
+
+  const summaryBarHtml = `
+    <div class="missions-summary-bar ${readyCount > 0 ? 'is-has-ready' : ''}">
+      <div class="missions-summary-info">
+        <div class="missions-summary-head">
+          <strong>Progres Jurnal Misi</strong>
+          <span class="mini-badge badge-${claimedTotal >= MISSIONS.length ? 'green' : 'emerald'}">${claimedTotal} / ${MISSIONS.length} Tuntas</span>
+        </div>
+        <p class="missions-summary-sub">${summaryStatus}</p>
+        ${
+          readyCount > 0
+            ? `<span class="missions-summary-reward">Total Hadiah: +${formatRp(totalReadyCash, true)} • +${totalReadyXp} XP</span>`
+            : ''
+        }
+      </div>
+      <button
+        type="button"
+        class="btn ${readyCount > 0 ? 'btn-amber' : ''} missions-claim-all-btn"
+        data-action="claim-all-missions"
+        ${readyCount === 0 ? 'disabled' : ''}
+      >
+        ${readyCount > 0 ? `🎁 Klaim Semua (${readyCount})` : 'Klaim Semua (0)'}
+      </button>
+    </div>
+  `;
+
   const chaptersHtml = STORY_CHAPTERS.map((ch) => {
     const isDone = ch.chapter < s.storyChapter;
     const isActive = ch.chapter === s.storyChapter;
@@ -755,7 +793,7 @@ function renderMissionsPanel(store: GameStore): string {
                           claimed
                             ? `<span class="mini-badge badge-green">✓ Selesai</span>`
                             : ready
-                              ? `<button type="button" class="btn btn-primary btn-sm" data-action="claim-mission" data-id="${m.id}">Klaim</button>`
+                              ? `<button type="button" class="btn btn-primary btn-sm" data-action="claim-mission" data-id="${m.id}" aria-label="Klaim ${escapeHtml(m.title)}">Klaim</button>`
                               : `<span class="mono" style="font-size:11.5px;">${Math.min(Math.round(cur), m.target)}/${m.target}</span>`
                         }
                       </div>
@@ -770,7 +808,7 @@ function renderMissionsPanel(store: GameStore): string {
     `;
   }).join('');
 
-  return `<div class="chapter-list">${chaptersHtml}</div>`;
+  return `${summaryBarHtml}<div class="chapter-list">${chaptersHtml}</div>`;
 }
 
 function renderEventsPanel(store: GameStore): string {

@@ -1,5 +1,6 @@
 import { MISSIONS, PRODUCTS } from './catalog';
 import { sfx } from './audio';
+import { formatRp } from '../ui/format';
 import { WasmGameStore } from '../wasm_pkg/juragan_web_wasm';
 import type {
   ActiveCustomerOrder,
@@ -243,6 +244,16 @@ export class GameStore {
     return this.wasm.get_claimable_missions_count();
   }
 
+  public getClaimableMissions(): (typeof MISSIONS)[number][] {
+    const s = this.state;
+    return MISSIONS.filter(
+      (m) =>
+        m.chapter <= s.storyChapter &&
+        !s.claimedMissions.includes(m.id) &&
+        this.getMissionProgress(m.metric) >= m.target,
+    );
+  }
+
   public getMissionProgress(metric: (typeof MISSIONS)[number]['metric']): number {
     return this.wasm.get_mission_progress(metric);
   }
@@ -399,6 +410,72 @@ export class GameStore {
     const ok = this.wasm.claim_mission(missionId);
     this.flushSync(ok);
     return ok;
+  }
+
+  public claimAllMissions(): { count: number; totalCash: number; totalXp: number } {
+    const ready = this.getClaimableMissions();
+    if (ready.length === 0) return { count: 0, totalCash: 0, totalXp: 0 };
+    if (ready.length === 1) {
+      const m = ready[0];
+      const ok = this.claimMission(m.id);
+      return ok ? { count: 1, totalCash: m.rewardCash, totalXp: m.rewardXp } : { count: 0, totalCash: 0, totalXp: 0 };
+    }
+
+    let count = 0;
+    let totalCash = 0;
+    let totalXp = 0;
+    for (const m of ready) {
+      if (this.wasm.claim_mission(m.id)) {
+        count++;
+        totalCash += m.rewardCash;
+        totalXp += m.rewardXp;
+      }
+    }
+    if (count === 0) return { count: 0, totalCash: 0, totalXp: 0 };
+
+    const frame = JSON.parse(this.wasm.take_sync_json(true)) as SyncFrame;
+    if (frame.hasState && frame.state) {
+      Object.assign(this.state, frame.state);
+    }
+    sfx.enabled = this.state.soundEnabled;
+
+    // Deduplicate per-mission sfx/save/toast bursts into one crisp summary while preserving chapter/world events
+    const dedupedEvents: OutboxEvent[] = [];
+    for (const ev of frame.events) {
+      if (ev.type === 'sfx' || ev.type === 'requestSave') continue;
+      if (ev.type === 'toast' && ev.data.message.startsWith('Misi "')) continue;
+      dedupedEvents.push(ev);
+    }
+    sfx.levelUp();
+    this.cb.onToast?.(
+      `🎉 ${count} misi berhasil diklaim sekaligus! +${formatRp(totalCash, true)} & +${totalXp} XP`,
+      'good',
+    );
+    for (const ev of dedupedEvents) {
+      switch (ev.type) {
+        case 'toast':
+          this.cb.onToast?.(ev.data.message, ev.data.tone);
+          break;
+        case 'ticker':
+          this.cb.onTicker?.(ev.data);
+          break;
+        case 'saleBurst':
+          this.cb.onSaleBurst?.(ev.data);
+          break;
+        case 'worldMutated':
+          this.cb.onWorldMutated?.(ev.data);
+          break;
+        case 'dramaSpawned':
+          this.cb.onDramaSpawned?.(ev.data);
+          break;
+        case 'chapterUnlocked':
+          this.cb.onChapterUnlocked?.(ev.data);
+          break;
+      }
+    }
+    this.save();
+    this.cb.onStateChange?.();
+    return { count, totalCash, totalXp };
   }
 
   public resolveDramaEvent(uid: string, choiceIndex: number) {
