@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { batchStaticGroup } from './engine/StaticBatcher';
 import { addInstanced, disposeGroupChildren, type MaterialLibrary } from './materials';
 import { SPATIAL } from './world/SpatialLayout';
 
@@ -53,6 +54,16 @@ export class TrafficLightSystem {
   private lastPedWaitingCount = 0;
   private lastCrosswalkHasPed = false;
   private lastCrosswalkHasVehicle = false;
+  private lastLensMask = -1;
+
+  private static readonly PHASE_BY_CODE: TrafficPhase[] = [
+    'VEHICLES_GREEN',
+    'VEHICLES_YELLOW',
+    'ALL_RED_CLEAR',
+    'PED_GREEN',
+    'PED_FLASH',
+    'POST_PED_RED',
+  ];
 
   constructor(parent: THREE.Object3D, mats: MaterialLibrary) {
     this.group.name = 'apill_traffic_light_system';
@@ -162,26 +173,48 @@ export class TrafficLightSystem {
       btnSpecs.push({ pos: [pedX, baseY + 1.15, pedZ] });
     }
 
-    addInstanced(this.group, mats.cyl(0.2, 0.24, 0.36, 10), mats.matConcrete, baseSpecs, { castShadow: true });
-    addInstanced(this.group, mats.cyl(0.1, 0.11, 0.96, 10), mats.awning('#FACC15', '#1F2937'), stripeSpecs);
-    addInstanced(this.group, mats.cyl(0.085, 0.1, 4.95, 10), mats.matDarkMetal, mastSpecs, { castShadow: true });
-    addInstanced(this.group, mats.cyl(0.062, 0.075, armLen, 8), mats.matDarkMetal, armSpecs, { castShadow: true });
-    addInstanced(this.group, mats.cyl(0.032, 0.032, 1.1, 6), mats.matDarkMetal, braceSpecs);
-    addInstanced(this.group, mats.cyl(0.095, 0.095, 0.08, 10), mats.matWhite, collarSpecs);
+    const addStatic = (
+      geo: THREE.BufferGeometry,
+      mat: THREE.Material,
+      specs: { pos: [number, number, number]; rotX?: number; rotY?: number; rotZ?: number }[],
+      castShadow = false,
+    ) => {
+      for (const s of specs) {
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(s.pos[0], s.pos[1], s.pos[2]);
+        if (s.rotX) mesh.rotation.x = s.rotX;
+        if (s.rotY) mesh.rotation.y = s.rotY;
+        if (s.rotZ) mesh.rotation.z = s.rotZ;
+        mesh.castShadow = castShadow;
+        this.group.add(mesh);
+      }
+    };
 
-    addInstanced(this.group, mats.box(0.32, 1.0, 0.3), mats.matRubber, housingSpecs, { castShadow: true });
-    addInstanced(this.group, mats.box(0.42, 1.1, 0.045), mats.solid('#1E293B', 0.65), backPlateSpecs);
-    addInstanced(this.group, mats.box(0.26, 0.04, 0.15), mats.matRubber, hoodSpecs);
+    addStatic(mats.cyl(0.2, 0.24, 0.36, 10), mats.matConcrete, baseSpecs, true);
+    addStatic(mats.cyl(0.1, 0.11, 0.96, 10), mats.awning('#FACC15', '#1F2937'), stripeSpecs);
+    addStatic(mats.cyl(0.085, 0.1, 4.95, 10), mats.matDarkMetal, mastSpecs, true);
+    addStatic(mats.cyl(0.062, 0.075, armLen, 8), mats.matDarkMetal, armSpecs, true);
+    addStatic(mats.cyl(0.032, 0.032, 1.1, 6), mats.matDarkMetal, braceSpecs);
+    addStatic(mats.cyl(0.095, 0.095, 0.08, 10), mats.matWhite, collarSpecs);
+
+    addStatic(mats.box(0.32, 1.0, 0.3), mats.matRubber, housingSpecs, true);
+    addStatic(mats.box(0.42, 1.1, 0.045), mats.solid('#1E293B', 0.65), backPlateSpecs);
+    addStatic(mats.box(0.26, 0.04, 0.15), mats.matRubber, hoodSpecs);
+    addStatic(mats.box(0.3, 0.64, 0.22), mats.matRubber, pedHousingSpecs);
+    addStatic(mats.box(0.13, 0.22, 0.13), mats.solid('#FACC15', 0.42), btnSpecs);
+
+    batchStaticGroup(this.group, 'batch_apill');
 
     const lensGeo = mats.cyl(0.115, 0.115, 0.06, 12);
     addInstanced(this.group, lensGeo, this.matVehRed, redLensSpecs);
     addInstanced(this.group, lensGeo, this.matVehYellow, yellowLensSpecs);
     addInstanced(this.group, lensGeo, this.matVehGreen, greenLensSpecs);
-
-    addInstanced(this.group, mats.box(0.3, 0.64, 0.22), mats.matRubber, pedHousingSpecs);
     addInstanced(this.group, mats.box(0.21, 0.21, 0.05), this.matPedRed, pedRedSpecs);
     addInstanced(this.group, mats.box(0.21, 0.21, 0.05), this.matPedGreen, pedGreenSpecs);
-    addInstanced(this.group, mats.box(0.13, 0.22, 0.13), mats.solid('#FACC15', 0.42), btnSpecs);
+    for (const child of this.group.children) {
+      child.matrixAutoUpdate = false;
+      child.updateMatrix();
+    }
   }
 
   public shouldVehiclesStop(): boolean {
@@ -199,7 +232,25 @@ export class TrafficLightSystem {
   public forcePhase(phase: TrafficPhase) {
     this.phase = phase;
     this.phaseTimer = 0;
+    this.lastLensMask = -1;
     this.applyLensVisuals(0);
+  }
+
+  public syncFromWasm(t: Float32Array, elapsed: number) {
+    const code = Math.max(0, Math.min(5, Math.round(t[0])));
+    this.phase = TrafficLightSystem.PHASE_BY_CODE[code] ?? 'VEHICLES_GREEN';
+    this.phaseTimer = t[1];
+    this.lastPedWaitingCount = Math.round(t[2]);
+    this.lastCrosswalkHasPed = t[4] >= 0.5;
+    this.lastCrosswalkHasVehicle = t[5] >= 0.5;
+    this.applyLensFlags(
+      t[6] >= 0.5,
+      t[7] >= 0.5,
+      t[8] >= 0.5,
+      t[9] >= 0.5,
+      t[10] >= 0.5,
+      elapsed,
+    );
   }
 
   public update(
@@ -271,6 +322,25 @@ export class TrafficLightSystem {
     const pedBlinkOn = Math.floor(elapsed * 5.0) % 2 === 0;
     const pedGreenOn = this.phase === 'PED_GREEN' || (this.phase === 'PED_FLASH' && pedBlinkOn);
     const pedRedOn = !pedGreenOn && this.phase !== 'PED_FLASH';
+    this.applyLensFlags(vehRedOn, vehYellowOn, vehGreenOn, pedGreenOn, pedRedOn, elapsed);
+  }
+
+  private applyLensFlags(
+    vehRedOn: boolean,
+    vehYellowOn: boolean,
+    vehGreenOn: boolean,
+    pedGreenOn: boolean,
+    pedRedOn: boolean,
+    _elapsed: number,
+  ) {
+    const mask =
+      (vehRedOn ? 1 : 0) |
+      (vehYellowOn ? 2 : 0) |
+      (vehGreenOn ? 4 : 0) |
+      (pedGreenOn ? 8 : 0) |
+      (pedRedOn ? 16 : 0);
+    if (mask === this.lastLensMask) return;
+    this.lastLensMask = mask;
 
     this.matVehRed.emissiveIntensity = vehRedOn ? 1.85 : 0.04;
     this.matVehRed.color.set(vehRedOn ? '#FF4D4D' : '#3E1414');

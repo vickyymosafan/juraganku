@@ -2,6 +2,7 @@ import { MISSIONS, PRODUCTS } from './catalog';
 import { sfx } from './audio';
 import { formatRp } from '../ui/format';
 import { WasmGameStore } from '../wasm_pkg/juragan_web_wasm';
+import type { WasmMemoryViews } from './wasmMemory';
 import type {
   ActiveCustomerOrder,
   ActiveDramaEvent,
@@ -16,6 +17,8 @@ export const SAVE_BACKUP_KEY = 'juragan_kawasan_3d_save_v2_backup';
 
 export interface StoreCallbacks {
   onStateChange?: () => void;
+  onFastHudTick?: () => void;
+  onOrdersChanged?: () => void;
   onToast?: (msg: string, tone?: 'info' | 'good' | 'warn' | 'bad') => void;
   onSaleBurst?: (burst: WorldSaleBurst) => void;
   onWorldMutated?: (reason: 'stage' | 'floor' | 'plot' | 'decor' | 'stall' | 'crew' | 'reset') => void;
@@ -70,15 +73,18 @@ export class GameStore {
   public state: GameState;
   public restoredFromSave = false;
   public lastSavedAt = 0;
+  public readonly wasmMem: WasmMemoryViews;
 
   private wasm: WasmGameStore;
   private cb: StoreCallbacks = {};
   private saveDebounceId = 0;
-  private autoSaveIntervalId = 0;
+  private lastSavedJson = '';
 
-  constructor() {
+  constructor(wasmMem: WasmMemoryViews) {
+    this.wasmMem = wasmMem;
     const raw = readValidSaveString();
     this.restoredFromSave = raw !== null;
+    if (raw) this.lastSavedJson = raw;
     this.wasm = new WasmGameStore(raw ?? undefined);
     const initial = JSON.parse(this.wasm.take_sync_json(true)) as SyncFrame;
     if (!initial.state) {
@@ -98,13 +104,7 @@ export class GameStore {
       if (patched.state) Object.assign(this.state, patched.state);
     }
 
-    // Periodic bulletproof auto-save every 8s while playing so progress is always safe for tomorrow
     if (typeof window !== 'undefined') {
-      this.autoSaveIntervalId = window.setInterval(() => {
-        if (!this.state.sessionPaused) {
-          this.save();
-        }
-      }, 8000);
       window.addEventListener('pagehide', this.handleUrgentSave);
       document.addEventListener('freeze', this.handleUrgentSave);
     }
@@ -126,28 +126,19 @@ export class GameStore {
     if (this.saveDebounceId) window.clearTimeout(this.saveDebounceId);
     this.saveDebounceId = window.setTimeout(() => {
       this.saveDebounceId = 0;
-      this.save();
-    }, 350);
+      const idle = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => void })
+        .requestIdleCallback;
+      if (idle) {
+        idle(() => this.save(), { timeout: 1500 });
+      } else {
+        this.save();
+      }
+    }, 1200);
   }
 
-  private applySyncFrame(frame: SyncFrame) {
-    if (frame.hasState && frame.state) {
-      Object.assign(this.state, frame.state);
-    } else {
-      this.state.hour = frame.hour;
-      this.state.comboCount = frame.comboCount;
-      this.state.comboTimer = frame.comboTimer;
-      this.state.flashSaleTimer = frame.flashSaleTimer;
-      this.state.flashSaleCooldown = frame.flashSaleCooldown;
-      this.state.viralBoostTimer = frame.viralBoostTimer;
-      this.state.sessionPaused = frame.sessionPaused;
-      this.state.soundEnabled = frame.soundEnabled;
-      this.state.activeOrders = frame.activeOrders;
-    }
-    sfx.enabled = this.state.soundEnabled;
-
+  private dispatchEvents(events: OutboxEvent[]): boolean {
     let savedInFrame = false;
-    for (const ev of frame.events) {
+    for (const ev of events) {
       switch (ev.type) {
         case 'toast':
           this.cb.onToast?.(ev.data.message, ev.data.tone);
@@ -176,6 +167,26 @@ export class GameStore {
           break;
       }
     }
+    return savedInFrame;
+  }
+
+  private applySyncFrame(frame: SyncFrame) {
+    if (frame.hasState && frame.state) {
+      Object.assign(this.state, frame.state);
+    } else {
+      this.state.hour = frame.hour;
+      this.state.comboCount = frame.comboCount;
+      this.state.comboTimer = frame.comboTimer;
+      this.state.flashSaleTimer = frame.flashSaleTimer;
+      this.state.flashSaleCooldown = frame.flashSaleCooldown;
+      this.state.viralBoostTimer = frame.viralBoostTimer;
+      this.state.sessionPaused = frame.sessionPaused;
+      this.state.soundEnabled = frame.soundEnabled;
+      this.state.activeOrders = frame.activeOrders;
+    }
+    sfx.enabled = this.state.soundEnabled;
+
+    const savedInFrame = this.dispatchEvents(frame.events);
 
     if (frame.hasState) {
       if (!savedInFrame) this.scheduleAutoSave();
@@ -192,7 +203,8 @@ export class GameStore {
   public save() {
     try {
       const json = this.wasm.export_state_json();
-      if (!json || json.length < 20) return;
+      if (!json || json.length < 20 || json === this.lastSavedJson) return;
+      this.lastSavedJson = json;
       localStorage.setItem(SAVE_KEY, json);
       localStorage.setItem(SAVE_BACKUP_KEY, json);
       this.lastSavedAt = Date.now();
@@ -204,7 +216,6 @@ export class GameStore {
 
   public dispose() {
     if (this.saveDebounceId) window.clearTimeout(this.saveDebounceId);
-    if (this.autoSaveIntervalId) window.clearInterval(this.autoSaveIntervalId);
     if (typeof window !== 'undefined') {
       window.removeEventListener('pagehide', this.handleUrgentSave);
       document.removeEventListener('freeze', this.handleUrgentSave);
@@ -220,6 +231,7 @@ export class GameStore {
       // Ignore storage errors
     }
     this.restoredFromSave = false;
+    this.lastSavedJson = '';
     this.wasm.reset_game();
     this.flushSync(true);
     this.save();
@@ -363,8 +375,61 @@ export class GameStore {
 
   public update(dt: number) {
     if (this.state.sessionPaused) return;
-    const frame = JSON.parse(this.wasm.update_and_sync(dt)) as SyncFrame;
-    this.applySyncFrame(frame);
+    const flags = this.wasm.step_fast(dt);
+
+    if ((flags & 4) !== 0) {
+      const nextState = JSON.parse(this.wasm.take_state_json()) as GameState;
+      Object.assign(this.state, nextState);
+      sfx.enabled = this.state.soundEnabled;
+    } else if ((flags & 1) !== 0) {
+      const tel = this.wasmMem.f64(this.wasm.telemetry_ptr(), this.wasm.telemetry_len());
+      this.state.hour = tel[0];
+      this.state.cash = tel[1];
+      this.state.reputation = tel[2];
+      this.state.day = tel[3];
+      this.state.month = tel[4];
+      this.state.level = tel[5];
+      this.state.xp = tel[6];
+      this.state.xpToNext = tel[7];
+      this.state.comboCount = tel[8];
+      this.state.comboTimer = tel[9];
+      this.state.flashSaleTimer = tel[10];
+      this.state.flashSaleCooldown = tel[11];
+      this.state.viralBoostTimer = tel[12];
+      this.state.sessionPaused = tel[13] >= 0.5;
+      this.state.soundEnabled = tel[14] >= 0.5;
+      this.state.storyChapter = tel[16] as GameState['storyChapter'];
+      this.state.propertyStage = tel[17] as GameState['propertyStage'];
+      const wCode = Math.round(tel[18]);
+      this.state.weather = wCode === 0 ? 'sunny' : wCode === 1 ? 'cloudy' : wCode === 2 ? 'rain' : 'hot';
+
+      if ((flags & 2) !== 0) {
+        this.state.activeOrders = JSON.parse(this.wasm.take_orders_json()) as ActiveCustomerOrder[];
+        this.cb.onOrdersChanged?.();
+      } else {
+        const len = this.wasm.order_progress_len();
+        const prog = this.wasmMem.f32(this.wasm.order_progress_ptr(), len);
+        const orders = this.state.activeOrders;
+        const count = Math.min(orders.length, Math.floor(len / 2));
+        for (let i = 0; i < count; i++) {
+          orders[i].patienceLeft = prog[i * 2];
+          orders[i].serveProgress = prog[i * 2 + 1];
+        }
+      }
+    }
+
+    let savedInFrame = false;
+    if ((flags & 8) !== 0) {
+      const events = JSON.parse(this.wasm.take_events_json()) as OutboxEvent[];
+      savedInFrame = this.dispatchEvents(events);
+    }
+
+    if ((flags & 4) !== 0) {
+      if (!savedInFrame) this.scheduleAutoSave();
+      this.cb.onStateChange?.();
+    } else if ((flags & 1) !== 0) {
+      this.cb.onFastHudTick?.();
+    }
   }
 
   public serveQuickOrder(kind: 'ojol' | 'vip'): {

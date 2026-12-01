@@ -91,6 +91,14 @@ export class DramaStagingSystem {
     return this.pickables;
   }
 
+  public collectActiveRigs(out: ArticulatedHumanRig[]) {
+    for (const st of this.staged.values()) {
+      for (const a of st.actors) {
+        if (a.rig.group.visible) out.push(a.rig);
+      }
+    }
+  }
+
   public isPowerOutageActive(): boolean {
     for (const s of this.staged.values()) {
       if (s.defId === 'pln_padam' && s.phase === 'active') return true;

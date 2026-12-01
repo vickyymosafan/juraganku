@@ -292,6 +292,23 @@ export class WasmGameStore {
         return this;
     }
     /**
+     * @returns {number}
+     */
+    order_progress_len() {
+        const ret = wasm.wasmgamestore_order_progress_len(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    order_progress_ptr() {
+        const ret = wasm.wasmgamestore_order_progress_ptr(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    refresh_telemetry_now() {
+        wasm.wasmgamestore_refresh_telemetry_now(this.__wbg_ptr);
+    }
+    /**
      * @param {string} name
      */
     rename_business(name) {
@@ -396,11 +413,37 @@ export class WasmGameStore {
         wasm.wasmgamestore_set_session_paused(this.__wbg_ptr, paused);
     }
     /**
+     * Zero-copy 60Hz tick. Returns dirty bitmask:
+     * `1` = continuous HUD/telemetry tick, `2` = orders list changed,
+     * `4` = full state sync needed, `8` = outbox events waiting.
+     * @param {number} dt
+     * @returns {number}
+     */
+    step_fast(dt) {
+        const ret = wasm.wasmgamestore_step_fast(this.__wbg_ptr, dt);
+        return ret >>> 0;
+    }
+    /**
      * @returns {boolean}
      */
     take_consignment_pack() {
         const ret = wasm.wasmgamestore_take_consignment_pack(this.__wbg_ptr);
         return ret !== 0;
+    }
+    /**
+     * @returns {string}
+     */
+    take_events_json() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.wasmgamestore_take_events_json(this.__wbg_ptr);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
     }
     /**
      * @param {string} offer_id
@@ -411,6 +454,36 @@ export class WasmGameStore {
         const len0 = WASM_VECTOR_LEN;
         const ret = wasm.wasmgamestore_take_loan(this.__wbg_ptr, ptr0, len0);
         return ret !== 0;
+    }
+    /**
+     * @returns {string}
+     */
+    take_orders_json() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.wasmgamestore_take_orders_json(this.__wbg_ptr);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+    /**
+     * @returns {string}
+     */
+    take_state_json() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.wasmgamestore_take_state_json(this.__wbg_ptr);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
     }
     /**
      * @param {boolean} force_state
@@ -427,6 +500,20 @@ export class WasmGameStore {
         } finally {
             wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
         }
+    }
+    /**
+     * @returns {number}
+     */
+    telemetry_len() {
+        const ret = wasm.wasmgamestore_telemetry_len(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    telemetry_ptr() {
+        const ret = wasm.wasmgamestore_telemetry_ptr(this.__wbg_ptr);
+        return ret >>> 0;
     }
     /**
      * @param {string} product_id
@@ -503,6 +590,246 @@ export class WasmGameStore {
     }
 }
 if (Symbol.dispose) WasmGameStore.prototype[Symbol.dispose] = WasmGameStore.prototype.free;
+
+/**
+ * High-frequency 60 FPS 3D crowd, LHT vehicle traffic, APILL light & coin physics engine.
+ */
+export class WasmWorldSim {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        WasmWorldSimFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_wasmworldsim_free(ptr, 0);
+    }
+    /**
+     * @returns {number}
+     */
+    coins_len() {
+        const ret = wasm.wasmworldsim_coins_len(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    coins_ptr() {
+        const ret = wasm.wasmworldsim_coins_ptr(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @param {number} phase_code
+     */
+    force_apill_phase(phase_code) {
+        wasm.wasmworldsim_force_apill_phase(this.__wbg_ptr, phase_code);
+    }
+    constructor() {
+        const ret = wasm.wasmworldsim_new();
+        this.__wbg_ptr = ret;
+        WasmWorldSimFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * @returns {number}
+     */
+    ped_forearm_len() {
+        const ret = wasm.wasmworldsim_ped_forearm_len(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    ped_forearm_ptr() {
+        const ret = wasm.wasmworldsim_ped_forearm_ptr(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    ped_hair_hijab_len() {
+        const ret = wasm.wasmworldsim_ped_hair_hijab_len(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    ped_hair_hijab_ptr() {
+        const ret = wasm.wasmworldsim_ped_hair_hijab_ptr(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    ped_hair_short_len() {
+        const ret = wasm.wasmworldsim_ped_hair_short_len(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    ped_hair_short_ptr() {
+        const ret = wasm.wasmworldsim_ped_hair_short_ptr(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    ped_head_len() {
+        const ret = wasm.wasmworldsim_ped_head_len(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    ped_head_ptr() {
+        const ret = wasm.wasmworldsim_ped_head_ptr(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    ped_pelvis_len() {
+        const ret = wasm.wasmworldsim_ped_pelvis_len(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    ped_pelvis_ptr() {
+        const ret = wasm.wasmworldsim_ped_pelvis_ptr(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    ped_shin_len() {
+        const ret = wasm.wasmworldsim_ped_shin_len(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    ped_shin_ptr() {
+        const ret = wasm.wasmworldsim_ped_shin_ptr(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    ped_shoe_len() {
+        const ret = wasm.wasmworldsim_ped_shoe_len(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    ped_shoe_ptr() {
+        const ret = wasm.wasmworldsim_ped_shoe_ptr(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    ped_thigh_len() {
+        const ret = wasm.wasmworldsim_ped_thigh_len(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    ped_thigh_ptr() {
+        const ret = wasm.wasmworldsim_ped_thigh_ptr(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    ped_torso_len() {
+        const ret = wasm.wasmworldsim_ped_torso_len(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    ped_torso_ptr() {
+        const ret = wasm.wasmworldsim_ped_torso_ptr(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    ped_upper_arm_len() {
+        const ret = wasm.wasmworldsim_ped_upper_arm_len(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    ped_upper_arm_ptr() {
+        const ret = wasm.wasmworldsim_ped_upper_arm_ptr(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @param {number} mode
+     */
+    setup_qa_scenario(mode) {
+        wasm.wasmworldsim_setup_qa_scenario(this.__wbg_ptr, mode);
+    }
+    /**
+     * @param {number} wx
+     * @param {number} wy
+     * @param {number} wz
+     * @param {number} count
+     */
+    spawn_coin_burst(wx, wy, wz, count) {
+        wasm.wasmworldsim_spawn_coin_burst(this.__wbg_ptr, wx, wy, wz, count);
+    }
+    /**
+     * @param {number} dt
+     * @param {number} elapsed
+     */
+    step(dt, elapsed) {
+        wasm.wasmworldsim_step(this.__wbg_ptr, dt, elapsed);
+    }
+    /**
+     * @returns {boolean}
+     */
+    take_coins_dirty() {
+        const ret = wasm.wasmworldsim_take_coins_dirty(this.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
+     * @returns {number}
+     */
+    traffic_len() {
+        const ret = wasm.wasmworldsim_traffic_len(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    traffic_ptr() {
+        const ret = wasm.wasmworldsim_traffic_ptr(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    vehicles_len() {
+        const ret = wasm.wasmworldsim_vehicles_len(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    vehicles_ptr() {
+        const ret = wasm.wasmworldsim_vehicles_ptr(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+}
+if (Symbol.dispose) WasmWorldSim.prototype[Symbol.dispose] = WasmWorldSim.prototype.free;
 
 /**
  * @param {string} text
@@ -620,6 +947,9 @@ function __wbg_get_imports() {
 const WasmGameStoreFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_wasmgamestore_free(ptr, 1));
+const WasmWorldSimFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_wasmworldsim_free(ptr, 1));
 
 function getStringFromWasm0(ptr, len) {
     ptr = ptr >>> 0;

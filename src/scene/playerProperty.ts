@@ -8,6 +8,7 @@ import {
 } from '../game/catalog';
 import type { GameState, Interactive3DPick } from '../game/types';
 import { formatRp } from '../ui/format';
+import { batchStaticGroup } from './engine/StaticBatcher';
 import { addInstanced, disposeGroupChildren, type InstSpec, type MaterialLibrary } from './materials';
 
 const FLOOR_HEIGHT = 3.55;
@@ -977,6 +978,7 @@ export function rebuildPlayerProperty(
             const capBot = new THREE.Mesh(mats.sphere(0.145, 10, 8), mats.matChrome);
             capBot.position.y = -0.44;
             poleGroup.add(poleCyl, capTop, capBot);
+            poleGroup.userData.dynamic = true;
             bayGroup.add(poleGroup);
             barberPole = poleGroup;
           }
@@ -1319,6 +1321,9 @@ export function rebuildPlayerProperty(
       new THREE.Vector3(4.85, 0.16, 4.78),
     );
   }
+
+  // Batch static shop props before any stage-pop scale animation!
+  batchStaticGroup(stageGroup, 'batch_player_stage');
 
   // Elastic construction pop-in when upgrading visual stage!
   if (animateStagePop) {

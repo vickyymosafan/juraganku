@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { LAND_PLOTS } from '../game/catalog';
 import type { GameState, Interactive3DPick, LandPlotDef } from '../game/types';
 import { formatRp } from '../ui/format';
+import { batchStaticGroup } from './engine/StaticBatcher';
 import { addInstanced, disposeGroupChildren, type InstSpec, type MaterialLibrary } from './materials';
 
 export function rebuildPlots3D(
@@ -39,9 +40,12 @@ export function rebuildPlots3D(
 
     if (!owned) {
       buildForSalePlot(pGroup, plot, lockedChapter, mats, pick, pickables, stakeSpecs, legSpecs);
+      if (animateNew) batchStaticGroup(pGroup, `batch_plot_${plot.id}`);
     } else {
       buildOwnedPlotStructure(pGroup, plot, mats, pick, pickables);
-      if (animateNew && !prevOwnedPlots.has(plot.id)) {
+      const isPop = animateNew && !prevOwnedPlots.has(plot.id);
+      if (animateNew) batchStaticGroup(pGroup, `batch_plot_${plot.id}`);
+      if (isPop) {
         pGroup.scale.set(0.05, 0.05, 0.05);
         popAnimations.push({ obj: pGroup, progress: 0 });
       }
@@ -51,8 +55,19 @@ export function rebuildPlots3D(
     root.add(pGroup);
   }
 
-  addInstanced(root, mats.box(0.2, 0.92, 0.2), mats.matWoodDark, stakeSpecs, { castShadow: true });
-  addInstanced(root, mats.cyl(0.11, 0.12, 1.75, 8), mats.matWoodDark, legSpecs, { castShadow: true });
+  const stakesInst = addInstanced(root, mats.box(0.2, 0.92, 0.2), mats.matWoodDark, stakeSpecs, { castShadow: true });
+  if (stakesInst) {
+    stakesInst.matrixAutoUpdate = false;
+    stakesInst.updateMatrix();
+  }
+  const legsInst = addInstanced(root, mats.cyl(0.11, 0.12, 1.75, 8), mats.matWoodDark, legSpecs, { castShadow: true });
+  if (legsInst) {
+    legsInst.matrixAutoUpdate = false;
+    legsInst.updateMatrix();
+  }
+  if (!animateNew) {
+    batchStaticGroup(root, 'batch_plots_all');
+  }
 
   return plotAnchors;
 }

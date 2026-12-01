@@ -3,9 +3,10 @@
 #![forbid(unsafe_code)]
 
 use juragan_core::catalog::PRODUCTS;
+use juragan_core::world_sim::WorldSim;
 use juragan_core::{
     ActiveCustomerOrder, DecorFeature, GameState, GameStore, GraphicsQuality, MissionMetric,
-    OutboxEvent, RushOrderKind,
+    OutboxEvent, RushOrderKind, WeatherType,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -65,15 +66,118 @@ pub fn wasm_escape_html(text: &str) -> String {
 #[wasm_bindgen]
 pub struct WasmGameStore {
     inner: GameStore,
+    telemetry: [f64; 20],
+    order_progress: Vec<f32>,
 }
 
 #[wasm_bindgen]
 impl WasmGameStore {
     #[wasm_bindgen(constructor)]
     pub fn new(saved_json: Option<String>) -> Self {
-        Self {
+        let mut s = Self {
             inner: GameStore::load_from_json_str(saved_json.as_deref()),
+            telemetry: [0.0; 20],
+            order_progress: Vec::with_capacity(32),
+        };
+        s.refresh_telemetry();
+        s
+    }
+
+    fn refresh_telemetry(&mut self) {
+        let traffic = self.inner.get_traffic_multiplier();
+        let s = &self.inner.state;
+        self.telemetry[0] = s.hour;
+        self.telemetry[1] = s.cash;
+        self.telemetry[2] = s.reputation;
+        self.telemetry[3] = f64::from(s.day);
+        self.telemetry[4] = f64::from(s.month);
+        self.telemetry[5] = f64::from(s.level);
+        self.telemetry[6] = f64::from(s.xp);
+        self.telemetry[7] = f64::from(s.xp_to_next);
+        self.telemetry[8] = f64::from(s.combo_count);
+        self.telemetry[9] = s.combo_timer;
+        self.telemetry[10] = s.flash_sale_timer;
+        self.telemetry[11] = s.flash_sale_cooldown;
+        self.telemetry[12] = s.viral_boost_timer;
+        self.telemetry[13] = if s.session_paused { 1.0 } else { 0.0 };
+        self.telemetry[14] = if s.sound_enabled { 1.0 } else { 0.0 };
+        self.telemetry[15] = s.active_orders.len() as f64;
+        self.telemetry[16] = f64::from(s.story_chapter);
+        self.telemetry[17] = f64::from(s.property_stage);
+        self.telemetry[18] = match s.weather {
+            WeatherType::Sunny => 0.0,
+            WeatherType::Cloudy => 1.0,
+            WeatherType::Rain => 2.0,
+            WeatherType::Hot => 3.0,
+        };
+        self.telemetry[19] = traffic;
+
+        self.order_progress.clear();
+        for o in &s.active_orders {
+            self.order_progress.push(o.patience_left as f32);
+            self.order_progress.push(o.serve_progress as f32);
         }
+    }
+
+    pub fn refresh_telemetry_now(&mut self) {
+        self.refresh_telemetry();
+    }
+
+    /// Zero-copy 60Hz tick. Returns dirty bitmask:
+    /// `1` = continuous HUD/telemetry tick, `2` = orders list changed,
+    /// `4` = full state sync needed, `8` = outbox events waiting.
+    pub fn step_fast(&mut self, dt: f64) -> u32 {
+        self.inner.update(dt);
+        self.refresh_telemetry();
+        let mut flags = 0u32;
+        if !self.inner.state.session_paused {
+            flags |= 1;
+        }
+        if self.inner.orders_dirty {
+            flags |= 2;
+        }
+        if self.inner.needs_ui_sync {
+            flags |= 4;
+        }
+        if !self.inner.outbox.is_empty() {
+            flags |= 8;
+        }
+        flags
+    }
+
+    pub fn telemetry_ptr(&self) -> usize {
+        self.telemetry.as_ptr() as usize
+    }
+
+    pub fn telemetry_len(&self) -> usize {
+        self.telemetry.len()
+    }
+
+    pub fn order_progress_ptr(&self) -> usize {
+        self.order_progress.as_ptr() as usize
+    }
+
+    pub fn order_progress_len(&self) -> usize {
+        self.order_progress.len()
+    }
+
+    pub fn take_events_json(&mut self) -> String {
+        let events = std::mem::take(&mut self.inner.outbox);
+        if events.is_empty() {
+            return "[]".to_string();
+        }
+        to_json(&events)
+    }
+
+    pub fn take_orders_json(&mut self) -> String {
+        self.inner.orders_dirty = false;
+        to_json(&self.inner.state.active_orders)
+    }
+
+    pub fn take_state_json(&mut self) -> String {
+        self.inner.needs_ui_sync = false;
+        self.inner.orders_dirty = false;
+        to_json(&self.inner.state)
     }
 
     pub fn export_state_json(&self) -> String {
@@ -87,7 +191,9 @@ impl WasmGameStore {
         let events = std::mem::take(&mut self.inner.outbox);
         if include_state {
             self.inner.needs_ui_sync = false;
+            self.inner.orders_dirty = false;
         }
+        self.refresh_telemetry();
         let s = &self.inner.state;
         let frame = SyncFrame {
             has_state: include_state,
@@ -317,5 +423,140 @@ impl WasmGameStore {
 
     pub fn resolve_drama_event(&mut self, uid: &str, choice_index: usize) {
         self.inner.resolve_drama_event(uid, choice_index);
+    }
+}
+
+/// High-frequency 60 FPS 3D crowd, LHT vehicle traffic, APILL light & coin physics engine.
+#[wasm_bindgen]
+pub struct WasmWorldSim {
+    inner: WorldSim,
+}
+
+impl Default for WasmWorldSim {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[wasm_bindgen]
+impl WasmWorldSim {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        Self {
+            inner: WorldSim::new(),
+        }
+    }
+
+    pub fn step(&mut self, dt: f32, elapsed: f32) {
+        self.inner.step(dt, elapsed);
+    }
+
+    pub fn setup_qa_scenario(&mut self, mode: u8) {
+        self.inner.setup_qa_scenario(mode);
+    }
+
+    pub fn force_apill_phase(&mut self, phase_code: u8) {
+        self.inner.force_apill_phase(phase_code);
+    }
+
+    pub fn spawn_coin_burst(&mut self, wx: f32, wy: f32, wz: f32, count: u32) {
+        self.inner.spawn_coin_burst(wx, wy, wz, count);
+    }
+
+    pub fn take_coins_dirty(&mut self) -> bool {
+        let dirty = self.inner.coins_dirty;
+        self.inner.coins_dirty = false;
+        dirty
+    }
+
+    pub fn ped_torso_ptr(&self) -> usize {
+        self.inner.ped_torso.as_ptr() as usize
+    }
+    pub fn ped_torso_len(&self) -> usize {
+        self.inner.ped_torso.len()
+    }
+
+    pub fn ped_pelvis_ptr(&self) -> usize {
+        self.inner.ped_pelvis.as_ptr() as usize
+    }
+    pub fn ped_pelvis_len(&self) -> usize {
+        self.inner.ped_pelvis.len()
+    }
+
+    pub fn ped_head_ptr(&self) -> usize {
+        self.inner.ped_head.as_ptr() as usize
+    }
+    pub fn ped_head_len(&self) -> usize {
+        self.inner.ped_head.len()
+    }
+
+    pub fn ped_hair_short_ptr(&self) -> usize {
+        self.inner.ped_hair_short.as_ptr() as usize
+    }
+    pub fn ped_hair_short_len(&self) -> usize {
+        self.inner.ped_hair_short.len()
+    }
+
+    pub fn ped_hair_hijab_ptr(&self) -> usize {
+        self.inner.ped_hair_hijab.as_ptr() as usize
+    }
+    pub fn ped_hair_hijab_len(&self) -> usize {
+        self.inner.ped_hair_hijab.len()
+    }
+
+    pub fn ped_upper_arm_ptr(&self) -> usize {
+        self.inner.ped_upper_arm.as_ptr() as usize
+    }
+    pub fn ped_upper_arm_len(&self) -> usize {
+        self.inner.ped_upper_arm.len()
+    }
+
+    pub fn ped_forearm_ptr(&self) -> usize {
+        self.inner.ped_forearm.as_ptr() as usize
+    }
+    pub fn ped_forearm_len(&self) -> usize {
+        self.inner.ped_forearm.len()
+    }
+
+    pub fn ped_thigh_ptr(&self) -> usize {
+        self.inner.ped_thigh.as_ptr() as usize
+    }
+    pub fn ped_thigh_len(&self) -> usize {
+        self.inner.ped_thigh.len()
+    }
+
+    pub fn ped_shin_ptr(&self) -> usize {
+        self.inner.ped_shin.as_ptr() as usize
+    }
+    pub fn ped_shin_len(&self) -> usize {
+        self.inner.ped_shin.len()
+    }
+
+    pub fn ped_shoe_ptr(&self) -> usize {
+        self.inner.ped_shoe.as_ptr() as usize
+    }
+    pub fn ped_shoe_len(&self) -> usize {
+        self.inner.ped_shoe.len()
+    }
+
+    pub fn coins_ptr(&self) -> usize {
+        self.inner.coins_mats.as_ptr() as usize
+    }
+    pub fn coins_len(&self) -> usize {
+        self.inner.coins_mats.len()
+    }
+
+    pub fn vehicles_ptr(&self) -> usize {
+        self.inner.vehicles_buf.as_ptr() as usize
+    }
+    pub fn vehicles_len(&self) -> usize {
+        self.inner.vehicles_buf.len()
+    }
+
+    pub fn traffic_ptr(&self) -> usize {
+        self.inner.traffic_buf.as_ptr() as usize
+    }
+    pub fn traffic_len(&self) -> usize {
+        self.inner.traffic_buf.len()
     }
 }

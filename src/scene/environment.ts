@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import type { GlowHaloEntry } from './engine/GlowHaloSystem';
+import { batchStaticGroup } from './engine/StaticBatcher';
 import { addInstanced, disposeGroupChildren, type InstSpec, type MaterialLibrary } from './materials';
 import { createRiverWaterMaterial, type RiverWaterHandles } from './shaders';
 import { TrafficLightSystem } from './trafficLight';
@@ -19,6 +21,7 @@ export interface EnvironmentHandles {
   riverWater: RiverWaterHandles;
   fountainJet: THREE.Mesh;
   trafficLight: TrafficLightSystem;
+  lampGlowHalos: GlowHaloEntry[];
   dispose: () => void;
 }
 
@@ -63,6 +66,7 @@ export function buildDistrictEnvironment(scene: THREE.Scene, mats: MaterialLibra
   const riverGeo = new THREE.PlaneGeometry(134, 10.6, 72, 16);
   const riverMesh = new THREE.Mesh(riverGeo, riverWater.material);
   riverMesh.name = 'sungai_kalibaru_water';
+  riverMesh.userData.dynamic = true;
   riverMesh.rotation.x = -Math.PI / 2;
   riverMesh.position.set(0, -0.2, 21.0);
   group.add(riverMesh);
@@ -254,10 +258,12 @@ export function buildDistrictEnvironment(scene: THREE.Scene, mats: MaterialLibra
 
   // Twin Cantilevered Indonesian APILL Traffic Light System
   const trafficLight = new TrafficLightSystem(group, mats);
+  trafficLight.group.userData.dynamic = true;
 
   // ==================== 3. LANDMARKS: KAMPUS MERDEKA 2.0 & TAMAN WARGA 2.0 ====================
   buildKampusMerdeka(group, mats);
   const { fountainJet } = buildTamanWarga(group, mats);
+  fountainJet.userData.dynamic = true;
 
   // ==================== 4. 14 VARIED INDONESIAN NEIGHBORHOOD HOUSES (4 ARCHETYPES!) ====================
   const houses: HouseBlueprintSpec[] = [
@@ -344,11 +350,32 @@ export function buildDistrictEnvironment(scene: THREE.Scene, mats: MaterialLibra
     [8.6, 0.16, 4.65],
   ]);
 
+  const lampGlowHalos: GlowHaloEntry[] = [];
+  for (const lx of lampXs) {
+    lampGlowHalos.push({ x: lx, y: 4.78, z: 7.92, color: '#FFE08A', size: 2.35, nightOnly: true });
+    lampGlowHalos.push({ x: lx, y: 4.78, z: 12.08, color: '#FFE08A', size: 2.35, nightOnly: true });
+  }
+  for (let i = 0; i < 6; i++) {
+    const ang = (i / 6) * Math.PI * 2;
+    lampGlowHalos.push({
+      x: 35 + Math.cos(ang) * 8.4,
+      y: 2.55,
+      z: -7.5 + Math.sin(ang) * 8.4,
+      color: '#FDE68A',
+      size: 1.75,
+      nightOnly: true,
+    });
+  }
+
+  // Collapse hundreds of neighborhood & landmark meshes into shared-material static draw calls!
+  batchStaticGroup(group, 'batch_district_env');
+
   return {
     group,
     riverWater,
     fountainJet,
     trafficLight,
+    lampGlowHalos,
     dispose: () => {
       trafficLight.dispose();
       riverGeo.dispose();

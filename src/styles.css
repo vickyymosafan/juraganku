@@ -1,7 +1,7 @@
 :root {
   color-scheme: light dark;
-  --paper: rgba(252, 249, 242, 0.92);
-  --paper-strong: rgba(252, 249, 242, 0.97);
+  --paper: rgba(252, 249, 242, 0.95);
+  --paper-strong: rgba(252, 249, 242, 0.98);
   --paper-solid: #fcf9f2;
   --paper-warm: #f3ecde;
   --surface: #ffffff;
@@ -35,8 +35,8 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --paper: rgba(20, 31, 27, 0.9);
-    --paper-strong: rgba(20, 31, 27, 0.96);
+    --paper: rgba(20, 31, 27, 0.94);
+    --paper-strong: rgba(20, 31, 27, 0.97);
     --paper-solid: #15211d;
     --paper-warm: #1d2d27;
     --surface: #1c2b25;
@@ -253,6 +253,7 @@ body,
 }
 
 .boot-splash.is-hidden {
+  display: none;
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
@@ -359,7 +360,6 @@ body,
   inline-size: min(1060px, 100%);
   max-inline-size: 100%;
   background: var(--paper);
-  backdrop-filter: blur(12px);
   border: 1.5px solid var(--border-strong);
   box-shadow: var(--shadow-soft);
   border-radius: 18px;
@@ -656,7 +656,6 @@ body,
   border-radius: 14px;
   border: 1.5px solid var(--border-strong);
   background: var(--paper-strong);
-  backdrop-filter: blur(10px);
   color: var(--ink);
   font-family: var(--font-sans);
   font-size: 0.8125rem;
@@ -720,7 +719,6 @@ body,
   max-block-size: 100%;
   overflow-y: auto;
   background: var(--paper);
-  backdrop-filter: blur(12px);
   border: 1.5px solid var(--border-strong);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-soft);
@@ -863,7 +861,6 @@ body,
   max-block-size: 100%;
   overflow-y: auto;
   background: var(--paper);
-  backdrop-filter: blur(12px);
   border: 1.5px solid var(--border-strong);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-soft);
@@ -1006,7 +1003,6 @@ body,
   padding: 6px 8px;
   border-radius: 20px;
   background: var(--paper);
-  backdrop-filter: blur(14px);
   border: 1.5px solid var(--border-strong);
   box-shadow: var(--shadow-soft);
 }
@@ -1097,7 +1093,6 @@ body,
   contain: layout style paint;
   inline-size: min(600px, 100%);
   background: var(--paper-strong);
-  backdrop-filter: blur(12px);
   border: 2px solid var(--emerald);
   border-radius: 20px;
   padding: 13px 16px;
@@ -1184,8 +1179,7 @@ dialog:modal {
 }
 
 dialog::backdrop {
-  background: rgba(12, 24, 20, 0.56);
-  backdrop-filter: blur(4px);
+  background: rgba(12, 24, 20, 0.62);
   overflow: hidden;
   overscroll-behavior: contain;
 }
@@ -1883,7 +1877,6 @@ dialog::backdrop {
   background: var(--paper-strong);
   border: 1.5px solid var(--border);
   box-shadow: var(--shadow-card);
-  backdrop-filter: blur(8px);
 }
 
 .missions-summary-bar.is-has-ready {

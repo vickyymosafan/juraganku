@@ -1,61 +1,31 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PARTNERS } from '../game/catalog';
 import type { ActiveCustomerOrder, GameState, Interactive3DPick } from '../game/types';
+import type { WasmMemoryViews } from '../game/wasmMemory';
+import { WasmWorldSim } from '../wasm_pkg/juragan_web_wasm';
+import type { PedestrianMatrixSlices, PedestrianPalettes } from './engine/InstancedHumanPool';
+import { batchStaticGroup } from './engine/StaticBatcher';
 import {
   attachCarriedProp,
-  computeWalkPose,
   HumanRigLibrary,
   type ArticulatedHumanRig,
   type CarriedPropKind,
   type HeadwearKind,
   type HumanAnimator,
   type HumanAppearance,
-  type WalkPose,
 } from './humanRig';
 import { addInstanced, disposeGroupChildren, type MaterialLibrary } from './materials';
 import { ROAD_GEOMETRY, type TrafficLightSystem } from './trafficLight';
-import { computeObstacleAvoidance, getSurfaceHeight, SPATIAL } from './world/SpatialLayout';
+import { getSurfaceHeight, SPATIAL } from './world/SpatialLayout';
 
-type PedestrianState = 'sidewalk' | 'approaching_curb' | 'waiting_curb' | 'crossing';
-
-interface Pedestrian {
-  x: number;
-  z: number;
-  rotY: number;
-  side: 'north' | 'south';
-  state: PedestrianState;
-  targetX: number;
-  targetZ: number;
-  crossSlotX: number;
-  walkSpeed: number;
-  currentSpeed: number;
-  walkPhase: number;
-  walkBlend: number;
-  pauseTimer: number;
-  seed: number;
-}
-
-interface Vehicle {
+interface VehicleVisual {
   group: THREE.Group;
-  wheels: THREE.Object3D[];
   brakeMesh: THREE.Mesh | null;
-  wheelRadius: number;
-  halfLength: number;
   isMotor: boolean;
   laneZ: number;
   dir: 1 | -1;
-  maxSpeed: number;
-  currentSpeed: number;
-  bobPhase: number;
-}
-
-interface CoinParticle {
-  active: boolean;
-  pos: THREE.Vector3;
-  vel: THREE.Vector3;
-  age: number;
-  life: number;
-  rotY: number;
+  wheelOffsets: [number, number, number][];
 }
 
 export interface ActiveRushOrder {
@@ -74,7 +44,7 @@ interface QueuedActorSlot {
   stallId: string;
   rig: ArticulatedHumanRig;
   animator: HumanAnimator;
-  ring: THREE.Mesh;
+  ringColorHex: string;
   hitbox: THREE.Mesh;
   curPos: THREE.Vector3;
   targetPos: THREE.Vector3;
@@ -103,11 +73,6 @@ interface AmbientCitizen {
   rig: ArticulatedHumanRig;
   animator: HumanAnimator;
 }
-
-const PED_COUNT = 12;
-const ROAD_HALF_LEN = 48;
-const ROAD_TOTAL_LEN = ROAD_HALF_LEN * 2;
-const CROSSWALK_SLOTS_X = [-1.45, -0.5, 0.5, 1.45];
 
 const SKIN_PALETTE = ['#ECC09E', '#DFAC86', '#F1C7A5', '#CE966F'];
 const HAIR_PALETTE = ['#1F1B1C', '#2E2320', '#18181B', '#3A2A22'];
@@ -148,24 +113,15 @@ export class DistrictCharacters {
 
   private mats: MaterialLibrary;
   private humanLib: HumanRigLibrary;
-
-  // 11 InstancedMesh layers for ALL 12 realistic 2-segment pedestrians (elbows, knees, glossy eyes, sneakers, hair & hijabs!)
-  private pedestrians: Pedestrian[] = [];
-  private pedTorsoInst!: THREE.InstancedMesh;
-  private pedPelvisInst!: THREE.InstancedMesh;
-  private pedHeadInst!: THREE.InstancedMesh;
-  private pedFaceInst!: THREE.InstancedMesh;
-  private pedHairShortInst!: THREE.InstancedMesh;
-  private pedHairHijabInst!: THREE.InstancedMesh;
-  private pedUpperArmInst!: THREE.InstancedMesh;
-  private pedForearmInst!: THREE.InstancedMesh;
-  private pedThighInst!: THREE.InstancedMesh;
-  private pedShinInst!: THREE.InstancedMesh;
-  private pedShoeInst!: THREE.InstancedMesh;
+  private wasmMem: WasmMemoryViews;
+  private worldSim: WasmWorldSim;
 
   private queueGroup = new THREE.Group();
   private queueActors = new Map<string, QueuedActorSlot>();
   private queueHitboxes: THREE.Object3D[] = [];
+  private queueRingsInst!: THREE.InstancedMesh;
+  private queueRingMat!: THREE.MeshBasicMaterial;
+  private lastQueueRingSig = '';
 
   // Active Si Juragan (Player Seller!) + Hired Crew + Seated Diners + Ambient Campus/Park Citizens
   private juraganRig!: ArticulatedHumanRig;
@@ -188,48 +144,30 @@ export class DistrictCharacters {
   private ojolActorModel!: THREE.Group;
   private vipActorModel!: THREE.Group;
 
-  private vehicles: Vehicle[] = [];
-  private vehiclePaintMats: THREE.MeshPhysicalMaterial[] = [];
+  private vehicles: VehicleVisual[] = [];
+  private vehiclePaintMats = new Map<string, THREE.MeshStandardMaterial>();
+  private carWheelsInst!: THREE.InstancedMesh;
+  private scooterWheelsInst!: THREE.InstancedMesh;
   private shadowCasters: THREE.Object3D[] = [];
   private coinsMesh: THREE.InstancedMesh;
-  private coins: CoinParticle[] = [];
-  private dummy = new THREE.Object3D();
   private catAngle = 0;
+  private ambientAnimAccum = 0;
   private currentPropertyStage = 0;
 
-  // Reusable zero-allocation scratch math for instanced hierarchical limbs & avoidance
-  private mRoot = new THREE.Matrix4();
-  private mPelvis = new THREE.Matrix4();
-  private mTorso = new THREE.Matrix4();
-  private mHead = new THREE.Matrix4();
-  private mJoint = new THREE.Matrix4();
-  private mChild = new THREE.Matrix4();
-  private mFoot = new THREE.Matrix4();
-  private mTemp = new THREE.Matrix4();
-  private vPos = new THREE.Vector3();
-  private vOne = new THREE.Vector3(1, 1, 1);
-  private qRot = new THREE.Quaternion();
-  private euler = new THREE.Euler();
-  private avoidVec = new THREE.Vector2();
-  private scratchPose: WalkPose = {
-    pelvisY: 0,
-    torsoTwistY: 0,
-    torsoTiltZ: 0,
-    torsoPitchX: 0,
-    lHipX: 0,
-    lKneeX: 0,
-    rHipX: 0,
-    rKneeX: 0,
-    lShoulderX: 0,
-    lElbowX: 0,
-    rShoulderX: 0,
-    rElbowX: 0,
-  };
+  // Zero-alloc scratch transforms for instanced wheels & queue rings
+  private scratchMat4 = new THREE.Matrix4();
+  private scratchVec3 = new THREE.Vector3();
+  private scratchScale3 = new THREE.Vector3(1, 1, 1);
+  private scratchQuat = new THREE.Quaternion();
+  private scratchEuler = new THREE.Euler();
+  private scratchColor = new THREE.Color();
 
   // Shared cached geometries & materials owned by DistrictCharacters
   private sharedBeaconGeo: THREE.OctahedronGeometry;
   private sharedHitboxMat: THREE.MeshBasicMaterial;
   private sharedBeaconMat: THREE.MeshStandardMaterial;
+  private wheelMat: THREE.MeshStandardMaterial;
+  private wheelGeoCache = new Map<string, THREE.BufferGeometry>();
 
   // Live traffic/crosswalk telemetry for QA inspection
   private lastWaitingCount = 0;
@@ -237,8 +175,10 @@ export class DistrictCharacters {
   private lastStoppedVehicles = 0;
   private lastMinVehicleGap = 99;
 
-  constructor(scene: THREE.Scene, mats: MaterialLibrary) {
+  constructor(scene: THREE.Scene, mats: MaterialLibrary, wasmMem: WasmMemoryViews) {
     this.mats = mats;
+    this.wasmMem = wasmMem;
+    this.worldSim = new WasmWorldSim();
     this.humanLib = new HumanRigLibrary();
     this.group.name = 'district_characters';
     scene.add(this.group);
@@ -254,16 +194,36 @@ export class DistrictCharacters {
       roughness: 0.28,
     });
     this.sharedBeaconMat.userData.shared = true;
+    this.wheelMat = new THREE.MeshStandardMaterial({
+      color: '#FFFFFF',
+      vertexColors: true,
+      roughness: 0.56,
+      metalness: 0.32,
+    });
+    this.wheelMat.userData.shared = true;
+
+    this.queueRingMat = new THREE.MeshBasicMaterial({
+      color: '#FFFFFF',
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.88,
+    });
+    this.queueRingMat.userData.shared = true;
+    this.queueRingsInst = new THREE.InstancedMesh(this.mats.ring(0.42, 0.6, 20), this.queueRingMat, 8);
+    this.queueRingsInst.count = 0;
+    this.queueRingsInst.frustumCulled = false;
+    this.queueRingsInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.queueRingsInst.setColorAt(0, new THREE.Color('#16A34A'));
+    if (this.queueRingsInst.instanceColor) this.queueRingsInst.instanceColor.needsUpdate = true;
 
     this.queueGroup.name = 'active_customer_queue';
     this.crewGroup.name = 'hired_crew_actors';
     this.dinerGroup.name = 'seated_diners';
     this.ambientGroup.name = 'ambient_district_citizens';
     this.npcGroup.name = 'story_npcs';
-    this.group.add(this.queueGroup, this.crewGroup, this.dinerGroup, this.ambientGroup, this.npcGroup);
+    this.group.add(this.queueGroup, this.queueRingsInst, this.crewGroup, this.dinerGroup, this.ambientGroup, this.npcGroup);
 
     this.initJuraganSeller();
-    this.initPedestrianCrowd();
     this.initVehicles();
     this.rushOrder = this.initRushOrderActor();
     this.initStoryNpcs();
@@ -282,22 +242,9 @@ export class DistrictCharacters {
     });
     this.coinsMesh = new THREE.InstancedMesh(coinGeo, coinMat, coinCount);
     this.coinsMesh.frustumCulled = false;
-    for (let i = 0; i < coinCount; i++) {
-      this.coins.push({
-        active: false,
-        pos: new THREE.Vector3(0, -100, 0),
-        vel: new THREE.Vector3(),
-        age: 0,
-        life: 1,
-        rotY: 0,
-      });
-      this.dummy.position.set(0, -100, 0);
-      this.dummy.scale.set(0, 0, 0);
-      this.dummy.updateMatrix();
-      this.coinsMesh.setMatrixAt(i, this.dummy.matrix);
-    }
-    this.coinsMesh.instanceMatrix.needsUpdate = true;
+    this.coinsMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.group.add(this.coinsMesh);
+    this.syncWorldSimFromWasm(undefined, 0);
   }
 
   public getHumanLib(): HumanRigLibrary {
@@ -317,17 +264,56 @@ export class DistrictCharacters {
     };
   }
 
-  private createClearcoatPaint(color: string): THREE.MeshPhysicalMaterial {
-    const m = new THREE.MeshPhysicalMaterial({
+  public getPedestrianPalettes(): PedestrianPalettes {
+    return {
+      skin: SKIN_PALETTE,
+      hair: HAIR_PALETTE,
+      hijab: HIJAB_PALETTE,
+      shirt: SHIRT_PALETTE,
+      pants: PANTS_PALETTE,
+    };
+  }
+
+  public getPedestrianBuffers(): PedestrianMatrixSlices {
+    const sim = this.worldSim;
+    return {
+      torso: this.wasmMem.f32(sim.ped_torso_ptr(), sim.ped_torso_len()),
+      pelvis: this.wasmMem.f32(sim.ped_pelvis_ptr(), sim.ped_pelvis_len()),
+      head: this.wasmMem.f32(sim.ped_head_ptr(), sim.ped_head_len()),
+      hairShort: this.wasmMem.f32(sim.ped_hair_short_ptr(), sim.ped_hair_short_len()),
+      hairHijab: this.wasmMem.f32(sim.ped_hair_hijab_ptr(), sim.ped_hair_hijab_len()),
+      upperArm: this.wasmMem.f32(sim.ped_upper_arm_ptr(), sim.ped_upper_arm_len()),
+      forearm: this.wasmMem.f32(sim.ped_forearm_ptr(), sim.ped_forearm_len()),
+      thigh: this.wasmMem.f32(sim.ped_thigh_ptr(), sim.ped_thigh_len()),
+      shin: this.wasmMem.f32(sim.ped_shin_ptr(), sim.ped_shin_len()),
+      shoe: this.wasmMem.f32(sim.ped_shoe_ptr(), sim.ped_shoe_len()),
+    };
+  }
+
+  public collectActiveRigs(out: ArticulatedHumanRig[]) {
+    out.push(this.juraganRig);
+    for (const slot of this.queueActors.values()) out.push(slot.rig);
+    if (this.crewGroup.visible) {
+      for (const crew of this.crewActors) out.push(crew.rig);
+    }
+    for (const d of this.dinerActors) out.push(d.rig);
+    for (const a of this.ambientActors) out.push(a.rig);
+    for (const npc of this.storyNpcs) {
+      if (npc.rig.group.visible) out.push(npc.rig);
+    }
+  }
+
+  private createClearcoatPaint(color: string): THREE.MeshStandardMaterial {
+    const cached = this.vehiclePaintMats.get(color);
+    if (cached) return cached;
+    const m = new THREE.MeshStandardMaterial({
       color,
-      roughness: 0.24,
-      metalness: 0.28,
-      clearcoat: 0.92,
-      clearcoatRoughness: 0.1,
-      envMapIntensity: 1.45,
+      roughness: 0.16,
+      metalness: 0.42,
+      envMapIntensity: 1.55,
     });
     m.userData.shared = true;
-    this.vehiclePaintMats.push(m);
+    this.vehiclePaintMats.set(color, m);
     return m;
   }
 
@@ -463,6 +449,7 @@ export class DistrictCharacters {
     jacketColor: string,
     helmetColor: string,
     isParked = false,
+    includeWheels = isParked,
   ): { group: THREE.Group; wheels: THREE.Object3D[]; brakeMesh: THREE.Mesh } {
     const g = new THREE.Group();
     const paintMat = this.createClearcoatPaint(bodyColor);
@@ -473,19 +460,17 @@ export class DistrictCharacters {
     const skinMat = this.mats.solid('#E5B590', 0.62);
     const jeansMat = this.mats.solid('#1E293B', 0.84);
 
-    // 1. Front & Rear Rubber-Tire Wheel Assemblies
+    // 1. Front & Rear Single-Mesh Rubber+Rim Wheel Assemblies (omitted when instanced in traffic)
     const wheels: THREE.Object3D[] = [];
-    const tireGeo = this.mats.torus(0.23, 0.068, 8, 16);
-    for (const wx of [0.64, -0.58]) {
-      const wGroup = new THREE.Group();
-      wGroup.position.set(wx, 0.29, 0);
-      const tire = new THREE.Mesh(tireGeo, this.mats.matRubber);
-      tire.castShadow = true;
-      const rimHub = new THREE.Mesh(this.mats.cyl(0.16, 0.16, 0.1, 10), this.mats.matChrome);
-      rimHub.rotation.x = Math.PI / 2;
-      wGroup.add(tire, rimHub);
-      g.add(wGroup);
-      wheels.push(wGroup);
+    if (includeWheels) {
+      const scooterWheelGeo = this.getScooterWheelGeo();
+      for (const wx of [0.64, -0.58]) {
+        const wheel = new THREE.Mesh(scooterWheelGeo, this.wheelMat);
+        wheel.position.set(wx, 0.29, 0);
+        wheel.castShadow = true;
+        g.add(wheel);
+        wheels.push(wheel);
+      }
     }
 
     // 2. Chrome Front Fork, Fender & Clearcoat Sculpted Motor Matic Fairing
@@ -902,19 +887,6 @@ export class DistrictCharacters {
           this.mats,
         );
 
-        const ring = new THREE.Mesh(
-          this.mats.ring(0.42, 0.6, 20),
-          new THREE.MeshBasicMaterial({
-            color: '#16A34A',
-            side: THREE.DoubleSide,
-            transparent: true,
-            opacity: 0.88,
-          }),
-        );
-        ring.rotation.x = -Math.PI / 2;
-        ring.position.y = 0.04;
-        rig.group.add(ring);
-
         const hitbox = new THREE.Mesh(this.mats.cyl(0.64, 0.64, 2.15, 8), this.sharedHitboxMat);
         hitbox.position.y = 1.08;
         rig.group.add(hitbox);
@@ -935,7 +907,7 @@ export class DistrictCharacters {
           stallId: ord.stallId,
           rig,
           animator,
-          ring,
+          ringColorHex: '#16A34A',
           hitbox,
           curPos: startPos,
           targetPos: anchor.clone(),
@@ -954,15 +926,8 @@ export class DistrictCharacters {
         if (!slot.isWalking) slot.animator.setState('handover', 0.22);
       }
 
-      const ringMat = slot.ring.material as THREE.MeshBasicMaterial;
       const pct = ord.patienceLeft / Math.max(1, ord.maxPatience);
-      if (ord.status === 'serving') {
-        ringMat.color.set('#F59E0B');
-      } else if (pct < 0.3) {
-        ringMat.color.set('#EF4444');
-      } else {
-        ringMat.color.set('#16A34A');
-      }
+      slot.ringColorHex = ord.status === 'serving' ? '#F59E0B' : pct < 0.3 ? '#EF4444' : '#16A34A';
 
       slot.hitbox.userData.pick = {
         kind: 'order',
@@ -981,266 +946,126 @@ export class DistrictCharacters {
     return new THREE.Vector3(slot.curPos.x, slot.curPos.y + 1.98, slot.curPos.z);
   }
 
-  /**
-   * Initializes 12 realistic 2-segment pedestrians rendered in just 11 InstancedMesh draw calls!
-   * Strictly follows real pedestrian rules: sidewalks only, waits at zebra crosswalk curb on red,
-   * crosses calmly ONLY when APILL pedestrian signal is GREEN and roadway is clear.
-   */
-  private initPedestrianCrowd() {
-    const halfCount = PED_COUNT / 2;
-
-    this.pedTorsoInst = new THREE.InstancedMesh(this.humanLib.torsoGeo, this.humanLib.matInstShirt, PED_COUNT);
-    this.pedPelvisInst = new THREE.InstancedMesh(this.humanLib.pelvisGeo, this.humanLib.matInstPants, PED_COUNT);
-    this.pedHeadInst = new THREE.InstancedMesh(this.humanLib.headGeo, this.humanLib.matInstSkin, PED_COUNT);
-    this.pedFaceInst = new THREE.InstancedMesh(this.humanLib.faceDetailsGeo, this.humanLib.matFaceDetails, PED_COUNT);
-    this.pedHairShortInst = new THREE.InstancedMesh(this.humanLib.hairGeos.short, this.humanLib.matInstHair, halfCount);
-    this.pedHairHijabInst = new THREE.InstancedMesh(this.humanLib.hairGeos.hijab, this.humanLib.matInstHair, halfCount);
-
-    this.pedUpperArmInst = new THREE.InstancedMesh(this.humanLib.upperArmGeo, this.humanLib.matInstShirt, PED_COUNT * 2);
-    this.pedForearmInst = new THREE.InstancedMesh(this.humanLib.forearmHandGeo, this.humanLib.matInstSkin, PED_COUNT * 2);
-    this.pedThighInst = new THREE.InstancedMesh(this.humanLib.thighGeo, this.humanLib.matInstPants, PED_COUNT * 2);
-    this.pedShinInst = new THREE.InstancedMesh(this.humanLib.shinGeo, this.humanLib.matInstPants, PED_COUNT * 2);
-    this.pedShoeInst = new THREE.InstancedMesh(this.humanLib.shoeGeo, this.humanLib.matShoe, PED_COUNT * 2);
-
-    const allInst = [
-      this.pedTorsoInst,
-      this.pedPelvisInst,
-      this.pedHeadInst,
-      this.pedFaceInst,
-      this.pedHairShortInst,
-      this.pedHairHijabInst,
-      this.pedUpperArmInst,
-      this.pedForearmInst,
-      this.pedThighInst,
-      this.pedShinInst,
-      this.pedShoeInst,
-    ];
-    for (const m of allInst) {
-      m.frustumCulled = false;
-    }
-    this.pedTorsoInst.castShadow = true;
-    this.pedHeadInst.castShadow = true;
-    this.shadowCasters.push(this.pedTorsoInst, this.pedHeadInst);
-
-    const cShirt = new THREE.Color();
-    const cPants = new THREE.Color();
-    const cSkin = new THREE.Color();
-    const cHair = new THREE.Color();
-
-    for (let i = 0; i < PED_COUNT; i++) {
-      const side: 'north' | 'south' = i % 2 === 0 ? 'north' : 'south';
-      const slotX = CROSSWALK_SLOTS_X[i % CROSSWALK_SLOTS_X.length];
-      const wantsCrossNow = i === 2 || i === 5 || i === 8;
-      const startX = wantsCrossNow
-        ? slotX + (i % 2 === 0 ? -3.4 : 3.4)
-        : -18 + i * 3.3;
-      const baseZ = side === 'north' ? ROAD_GEOMETRY.northSidewalkZ : ROAD_GEOMETRY.southSidewalkZ;
-      const startZ = baseZ + ((i % 3) - 1) * 0.16;
-
-      const targetX = wantsCrossNow ? slotX : this.pickSidewalkX(startX);
-      const targetZ = wantsCrossNow
-        ? side === 'north'
-          ? ROAD_GEOMETRY.northCurbWaitZ
-          : ROAD_GEOMETRY.southCurbWaitZ
-        : baseZ + (Math.random() - 0.5) * 0.3;
-
-      this.pedestrians.push({
-        x: startX,
-        z: startZ,
-        rotY: Math.atan2(targetX - startX, targetZ - startZ),
-        side,
-        state: wantsCrossNow ? 'approaching_curb' : 'sidewalk',
-        targetX,
-        targetZ,
-        crossSlotX: slotX,
-        walkSpeed: 1.14 + (i % 4) * 0.065,
-        currentSpeed: 1.14,
-        walkPhase: i * 1.27,
-        walkBlend: 1,
-        pauseTimer: 0,
-        seed: i * 2.13,
-      });
-
-      cShirt.set(SHIRT_PALETTE[i % SHIRT_PALETTE.length]);
-      cPants.set(PANTS_PALETTE[i % PANTS_PALETTE.length]);
-      cSkin.set(SKIN_PALETTE[i % SKIN_PALETTE.length]);
-
-      this.pedTorsoInst.setColorAt(i, cShirt);
-      this.pedPelvisInst.setColorAt(i, cPants);
-      this.pedHeadInst.setColorAt(i, cSkin);
-
-      this.pedUpperArmInst.setColorAt(i * 2, cShirt);
-      this.pedUpperArmInst.setColorAt(i * 2 + 1, cShirt);
-      this.pedForearmInst.setColorAt(i * 2, cSkin);
-      this.pedForearmInst.setColorAt(i * 2 + 1, cSkin);
-      this.pedThighInst.setColorAt(i * 2, cPants);
-      this.pedThighInst.setColorAt(i * 2 + 1, cPants);
-      this.pedShinInst.setColorAt(i * 2, cPants);
-      this.pedShinInst.setColorAt(i * 2 + 1, cPants);
-
-      if (i % 2 === 0) {
-        cHair.set(HAIR_PALETTE[(i >> 1) % HAIR_PALETTE.length]);
-        this.pedHairShortInst.setColorAt(i >> 1, cHair);
-      } else {
-        cHair.set(HIJAB_PALETTE[(i >> 1) % HIJAB_PALETTE.length]);
-        this.pedHairHijabInst.setColorAt(i >> 1, cHair);
-      }
-    }
-
-    for (const m of [
-      this.pedTorsoInst,
-      this.pedPelvisInst,
-      this.pedHeadInst,
-      this.pedHairShortInst,
-      this.pedHairHijabInst,
-      this.pedUpperArmInst,
-      this.pedForearmInst,
-      this.pedThighInst,
-      this.pedShinInst,
-    ]) {
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
-    }
-
-    this.group.add(...allInst);
-    this.syncPedestrianMatrices(0);
+  private copyInstancedFromWasm(inst: THREE.InstancedMesh, ptr: number, len: number) {
+    const src = this.wasmMem.f32(ptr, len);
+    (inst.instanceMatrix.array as Float32Array).set(src);
+    inst.instanceMatrix.needsUpdate = true;
   }
 
-  private pickSidewalkX(currentX: number): number {
-    const candidates = [-19.5, -13.5, -8.0, -3.5, 4.2, 9.5, 15.0, 19.5];
-    for (let tries = 0; tries < 5; tries++) {
-      const pick = candidates[Math.floor(Math.random() * candidates.length)] + (Math.random() - 0.5) * 2.2;
-      if (Math.abs(pick - currentX) > 4.0) return Math.max(-20.5, Math.min(20.5, pick));
-    }
-    return currentX > 0 ? -12.0 : 12.0;
-  }
-
-  private hasVehicleNearCrosswalk(marginX = 3.2): boolean {
-    for (const v of this.vehicles) {
-      const vx = v.group.position.x;
-      if (vx + v.halfLength > -marginX && vx - v.halfLength < marginX) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  private syncPedestrianMatrices(elapsed: number) {
-    const pose = this.scratchPose;
-    const mRoot = this.mRoot;
-    const mPelvis = this.mPelvis;
-    const mTorso = this.mTorso;
-    const mHead = this.mHead;
-    const mJoint = this.mJoint;
-    const mChild = this.mChild;
-    const mFoot = this.mFoot;
-    const mTemp = this.mTemp;
-    const vPos = this.vPos;
-    const vOne = this.vOne;
-    const qRot = this.qRot;
-    const euler = this.euler;
-
-    for (let i = 0; i < this.pedestrians.length; i++) {
-      const p = this.pedestrians[i];
-      computeWalkPose(p.walkPhase, p.walkBlend, pose);
-      const groundY = getSurfaceHeight(p.x, p.z, 0);
-      const breath = Math.sin(elapsed * 2.1 + p.seed) * 0.007;
-
-      vPos.set(p.x, groundY + pose.pelvisY, p.z);
-      euler.set(0, p.rotY, 0, 'YXZ');
-      qRot.setFromEuler(euler);
-      mRoot.compose(vPos, qRot, vOne);
-
-      mTemp.makeTranslation(0, 0.85, 0);
-      mPelvis.multiplyMatrices(mRoot, mTemp);
-      this.pedPelvisInst.setMatrixAt(i, mPelvis);
-
-      vPos.set(0, 0.87 + breath, 0);
-      euler.set(pose.torsoPitchX, pose.torsoTwistY, pose.torsoTiltZ, 'XYZ');
-      qRot.setFromEuler(euler);
-      mTemp.compose(vPos, qRot, vOne);
-      mTorso.multiplyMatrices(mRoot, mTemp);
-      this.pedTorsoInst.setMatrixAt(i, mTorso);
-
-      vPos.set(0, 0.55, 0);
-      euler.set(0, -pose.torsoTwistY * 0.65, 0, 'XYZ');
-      qRot.setFromEuler(euler);
-      mTemp.compose(vPos, qRot, vOne);
-      mHead.multiplyMatrices(mTorso, mTemp);
-
-      this.pedHeadInst.setMatrixAt(i, mHead);
-      this.pedFaceInst.setMatrixAt(i, mHead);
-      if (i % 2 === 0) {
-        this.pedHairShortInst.setMatrixAt(i >> 1, mHead);
-      } else {
-        this.pedHairHijabInst.setMatrixAt(i >> 1, mHead);
-      }
-
-      for (let sideIdx = 0; sideIdx < 2; sideIdx++) {
-        const side = sideIdx === 0 ? -1 : 1;
-        const limbSlot = i * 2 + sideIdx;
-        const hipX = sideIdx === 0 ? pose.lHipX : pose.rHipX;
-        const kneeX = sideIdx === 0 ? pose.lKneeX : pose.rKneeX;
-        const shoulderX = sideIdx === 0 ? pose.lShoulderX : pose.rShoulderX;
-        const elbowX = sideIdx === 0 ? pose.lElbowX : pose.rElbowX;
-
-        vPos.set(side * 0.095, 0.85, 0);
-        euler.set(hipX, 0, 0, 'XYZ');
-        qRot.setFromEuler(euler);
-        mTemp.compose(vPos, qRot, vOne);
-        mJoint.multiplyMatrices(mRoot, mTemp);
-        this.pedThighInst.setMatrixAt(limbSlot, mJoint);
-
-        vPos.set(0, -0.4, 0);
-        euler.set(kneeX, 0, 0, 'XYZ');
-        qRot.setFromEuler(euler);
-        mTemp.compose(vPos, qRot, vOne);
-        mChild.multiplyMatrices(mJoint, mTemp);
-        this.pedShinInst.setMatrixAt(limbSlot, mChild);
-
-        mTemp.makeTranslation(0, -0.37, 0);
-        mFoot.multiplyMatrices(mChild, mTemp);
-        this.pedShoeInst.setMatrixAt(limbSlot, mFoot);
-
-        vPos.set(side * 0.204, 0.495, 0);
-        euler.set(shoulderX, 0, 0, 'XYZ');
-        qRot.setFromEuler(euler);
-        mTemp.compose(vPos, qRot, vOne);
-        mJoint.multiplyMatrices(mTorso, mTemp);
-        this.pedUpperArmInst.setMatrixAt(limbSlot, mJoint);
-
-        vPos.set(0, -0.27, 0);
-        euler.set(elbowX, 0, 0, 'XYZ');
-        qRot.setFromEuler(euler);
-        mTemp.compose(vPos, qRot, vOne);
-        mChild.multiplyMatrices(mJoint, mTemp);
-        this.pedForearmInst.setMatrixAt(limbSlot, mChild);
-      }
+  private syncWorldSimFromWasm(trafficLight?: TrafficLightSystem, elapsed = 0) {
+    const sim = this.worldSim;
+    if (this.coinsMesh && sim.take_coins_dirty()) {
+      this.copyInstancedFromWasm(this.coinsMesh, sim.coins_ptr(), sim.coins_len());
     }
 
-    this.pedTorsoInst.instanceMatrix.needsUpdate = true;
-    this.pedPelvisInst.instanceMatrix.needsUpdate = true;
-    this.pedHeadInst.instanceMatrix.needsUpdate = true;
-    this.pedFaceInst.instanceMatrix.needsUpdate = true;
-    this.pedHairShortInst.instanceMatrix.needsUpdate = true;
-    this.pedHairHijabInst.instanceMatrix.needsUpdate = true;
-    this.pedUpperArmInst.instanceMatrix.needsUpdate = true;
-    this.pedForearmInst.instanceMatrix.needsUpdate = true;
-    this.pedThighInst.instanceMatrix.needsUpdate = true;
-    this.pedShinInst.instanceMatrix.needsUpdate = true;
-    this.pedShoeInst.instanceMatrix.needsUpdate = true;
+    const veh = this.wasmMem.f32(sim.vehicles_ptr(), sim.vehicles_len());
+    let carWIdx = 0;
+    let scoWIdx = 0;
+    for (let i = 0; i < this.vehicles.length; i++) {
+      const v = this.vehicles[i];
+      const base = i * 8;
+      const vx = veh[base];
+      const vy = veh[base + 1];
+      const wheelRot = veh[base + 3];
+      v.group.position.x = vx;
+      v.group.position.y = vy;
+
+      const rotY = v.dir === 1 ? 0 : Math.PI;
+      this.scratchEuler.set(0, rotY, wheelRot, 'YXZ');
+      this.scratchQuat.setFromEuler(this.scratchEuler);
+      const targetInst = v.isMotor ? this.scooterWheelsInst : this.carWheelsInst;
+      for (let wi = 0; wi < v.wheelOffsets.length; wi++) {
+        const [ox, oy, oz] = v.wheelOffsets[wi];
+        this.scratchVec3.set(vx + v.dir * ox, vy - SPATIAL.roadSurfaceY + oy, v.laneZ + v.dir * oz);
+        this.scratchMat4.compose(this.scratchVec3, this.scratchQuat, this.scratchScale3);
+        const wSlot = v.isMotor ? scoWIdx++ : carWIdx++;
+        targetInst.setMatrixAt(wSlot, this.scratchMat4);
+      }
+
+      if (v.brakeMesh) {
+        const wantedMat = veh[base + 4] >= 0.5 ? this.mats.matBrakelight : this.mats.matTaillight;
+        if (v.brakeMesh.material !== wantedMat) {
+          v.brakeMesh.material = wantedMat;
+        }
+      }
+    }
+    if (carWIdx > 0) this.carWheelsInst.instanceMatrix.needsUpdate = true;
+    if (scoWIdx > 0) this.scooterWheelsInst.instanceMatrix.needsUpdate = true;
+
+    const traf = this.wasmMem.f32(sim.traffic_ptr(), sim.traffic_len());
+    this.lastWaitingCount = Math.round(traf[2]);
+    this.lastCrossingCount = Math.round(traf[3]);
+    this.lastStoppedVehicles = Math.round(traf[11]);
+    this.lastMinVehicleGap = traf[12];
+    trafficLight?.syncFromWasm(traf, elapsed);
   }
 
-  private buildCarWheel(radius: number): THREE.Group {
-    const wg = new THREE.Group();
-    const tire = new THREE.Mesh(this.mats.cyl(radius, radius, 0.22, 14), this.mats.matRubber);
-    tire.rotation.x = Math.PI / 2;
-    const rim = new THREE.Mesh(this.mats.cyl(radius * 0.62, radius * 0.62, 0.24, 10), this.mats.matChrome);
-    rim.rotation.x = Math.PI / 2;
-    wg.add(tire, rim);
-    return wg;
+  private getScooterWheelGeo(): THREE.BufferGeometry {
+    return this.getMergedWheelGeo('scooter', () => {
+      const tGeo = new THREE.TorusGeometry(0.23, 0.068, 8, 16);
+      const rGeo = new THREE.CylinderGeometry(0.16, 0.16, 0.1, 10);
+      rGeo.rotateX(Math.PI / 2);
+      return [
+        { geo: tGeo, color: '#27272A' },
+        { geo: rGeo, color: '#CBD5E1' },
+      ];
+    });
+  }
+
+  private getCarWheelGeo(radius: number): THREE.BufferGeometry {
+    return this.getMergedWheelGeo(`car_${radius.toFixed(2)}`, () => {
+      const tire = new THREE.CylinderGeometry(radius, radius, 0.22, 14);
+      tire.rotateX(Math.PI / 2);
+      const rim = new THREE.CylinderGeometry(radius * 0.62, radius * 0.62, 0.24, 10);
+      rim.rotateX(Math.PI / 2);
+      return [
+        { geo: tire, color: '#27272A' },
+        { geo: rim, color: '#CBD5E1' },
+      ];
+    });
+  }
+
+  private getMergedWheelGeo(
+    key: string,
+    builder: () => { geo: THREE.BufferGeometry; color: string }[],
+  ): THREE.BufferGeometry {
+    let cached = this.wheelGeoCache.get(key);
+    if (cached) return cached;
+    const parts = builder();
+    const prepared: THREE.BufferGeometry[] = [];
+    const col = new THREE.Color();
+    for (const p of parts) {
+      const g = p.geo;
+      const pos = g.attributes.position;
+      const colors = new Float32Array(pos.count * 3);
+      col.set(p.color);
+      for (let i = 0; i < pos.count; i++) {
+        colors[i * 3] = col.r;
+        colors[i * 3 + 1] = col.g;
+        colors[i * 3 + 2] = col.b;
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      prepared.push(g);
+    }
+    const merged = mergeGeometries(prepared, false);
+    for (const g of prepared) g.dispose();
+    if (!merged) {
+      throw new Error(`Failed to merge wheel geometry: ${key}`);
+    }
+    merged.userData.shared = true;
+    this.wheelGeoCache.set(key, merged);
+    return merged;
   }
 
   private initVehicles() {
+    this.carWheelsInst = new THREE.InstancedMesh(this.getCarWheelGeo(0.3), this.wheelMat, 12);
+    this.carWheelsInst.frustumCulled = false;
+    this.carWheelsInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.scooterWheelsInst = new THREE.InstancedMesh(this.getScooterWheelGeo(), this.wheelMat, 6);
+    this.scooterWheelsInst.frustumCulled = false;
+    this.scooterWheelsInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.group.add(this.carWheelsInst, this.scooterWheelsInst);
+
     // Authentic Indonesian Left-Hand Traffic (Lajur Kiri — strictly synced with SPATIAL / ROAD_GEOMETRY!):
     // Eastbound (+X, left->right) travels on NORTH half: Cars z = 9.05, Motors z = 8.25, Stop Line x = -4.25
     // Westbound (-X, right->left) travels on SOUTH half: Cars z = 10.95, Motors z = 11.82, Stop Line x = +4.25
@@ -1320,10 +1145,9 @@ export class DistrictCharacters {
     for (let idx = 0; idx < configs.length; idx++) {
       const cfg = configs[idx];
       let g: THREE.Group;
-      let wheels: THREE.Object3D[] = [];
       let brakeMesh: THREE.Mesh | null = null;
-      let wheelRadius = 0.3;
       const isMotor = cfg.kind === 'motor' || cfg.kind === 'ojol_motor';
+      let wheelOffsets: [number, number, number][];
 
       if (isMotor) {
         const res = this.buildScooterRig(
@@ -1332,11 +1156,14 @@ export class DistrictCharacters {
           cfg.jacket ?? '#1E293B',
           cfg.helmet ?? '#1E293B',
           false,
+          false,
         );
         g = res.group;
-        wheels = res.wheels;
         brakeMesh = res.brakeMesh;
-        wheelRadius = 0.29;
+        wheelOffsets = [
+          [0.64, 0.29, 0],
+          [-0.58, 0.29, 0],
+        ];
       } else {
         g = new THREE.Group();
         const paint = this.createClearcoatPaint(cfg.color);
@@ -1373,7 +1200,6 @@ export class DistrictCharacters {
           ]);
           const plateF = new THREE.Mesh(this.mats.box(0.04, 0.12, 0.42), this.mats.matDarkMetal);
           plateF.position.set(1.98, 0.4, 0);
-          this.shadowCasters.push(lower, upper);
           g.add(lower, stripe, upper, glassBand, frontGlass, roofSign, bumperF, bumperR, hl, tl, plateF);
         } else if (cfg.kind === 'pickup') {
           const chassis = new THREE.Mesh(this.mats.box(3.65, 0.44, 1.62), this.mats.matDarkMetal);
@@ -1398,7 +1224,6 @@ export class DistrictCharacters {
           const tl = new THREE.Mesh(this.mats.box(0.08, 0.14, 1.26), this.mats.matTaillight);
           tl.position.set(-1.84, 0.7, 0);
           brakeMesh = tl;
-          this.shadowCasters.push(cab, bed);
           g.add(chassis, cab, cabGlass, bed, crateA, crateB, gallon, hl, tl);
         } else {
           const body = new THREE.Mesh(this.mats.box(3.55, 0.66, 1.62), paint);
@@ -1425,40 +1250,38 @@ export class DistrictCharacters {
             { pos: [0.68, 1.04, -0.84] },
             { pos: [0.68, 1.04, 0.84] },
           ]);
-          this.shadowCasters.push(body, cabin);
           g.add(body, cabin, sideGlass, frontWin, grille, bumperF, hl, tl);
         }
 
-        for (const [wx, wz] of [
-          [-1.12, -0.8],
-          [1.12, -0.8],
-          [-1.12, 0.8],
-          [1.12, 0.8],
-        ]) {
-          const w = this.buildCarWheel(wheelRadius);
-          w.position.set(wx, wheelRadius, wz);
-          g.add(w);
-          wheels.push(w);
-        }
+        wheelOffsets = [
+          [-1.12, 0.3, -0.8],
+          [1.12, 0.3, -0.8],
+          [-1.12, 0.3, 0.8],
+          [1.12, 0.3, 0.8],
+        ];
       }
+
+      if (brakeMesh) brakeMesh.userData.dynamic = true;
+      batchStaticGroup(g, `batch_veh_${idx}`);
+      g.traverse((obj) => {
+        if (obj instanceof THREE.Mesh && obj.castShadow) {
+          this.shadowCasters.push(obj);
+        }
+      });
 
       g.position.set(cfg.startX, SPATIAL.roadSurfaceY, cfg.laneZ);
       g.rotation.y = cfg.dir === 1 ? 0 : Math.PI;
       this.group.add(g);
       this.vehicles.push({
         group: g,
-        wheels,
         brakeMesh,
-        wheelRadius,
-        halfLength: cfg.halfLength,
         isMotor,
         laneZ: cfg.laneZ,
         dir: cfg.dir,
-        maxSpeed: cfg.maxSpeed,
-        currentSpeed: cfg.maxSpeed * 0.75,
-        bobPhase: idx * 1.7,
+        wheelOffsets,
       });
     }
+    this.syncWorldSimFromWasm(undefined, 0);
   }
 
   /**
@@ -1549,76 +1372,8 @@ export class DistrictCharacters {
    * - 'veh_green': APILL GREEN for vehicles / RED for pedestrians, pedestrians patiently waiting behind yellow curbs
    */
   public setupRoadQaScenario(mode: 'ped_crossing' | 'veh_green', trafficLight: TrafficLightSystem) {
-    if (mode === 'ped_crossing') {
-      trafficLight.forcePhase('PED_GREEN');
-      const eastX = [-7.1, -13.0, -5.6];
-      const westX = [7.1, 5.7, 10.6];
-      let ei = 0;
-      let wi = 0;
-      for (const v of this.vehicles) {
-        if (v.dir === 1) {
-          v.group.position.x = v.isMotor ? -5.5 : eastX[ei++ % eastX.length];
-        } else {
-          v.group.position.x = v.isMotor ? (wi === 0 ? 5.6 : 10.4) : westX[0];
-          wi++;
-        }
-        v.currentSpeed = 0;
-        if (v.brakeMesh) v.brakeMesh.material = this.mats.matBrakelight;
-      }
-      const crossingConfigs: { idx: number; x: number; z: number; toSouth: boolean; phase: number }[] = [
-        { idx: 0, x: -1.35, z: 9.1, toSouth: true, phase: 0.6 },
-        { idx: 1, x: -0.4, z: 10.6, toSouth: true, phase: 2.1 },
-        { idx: 2, x: 0.55, z: 10.9, toSouth: false, phase: 1.2 },
-        { idx: 3, x: 1.45, z: 8.6, toSouth: false, phase: 3.0 },
-      ];
-      for (const cfg of crossingConfigs) {
-        const p = this.pedestrians[cfg.idx];
-        if (!p) continue;
-        p.x = cfg.x;
-        p.z = cfg.z;
-        p.side = cfg.toSouth ? 'north' : 'south';
-        p.state = 'crossing';
-        p.crossSlotX = cfg.x;
-        p.targetX = cfg.x;
-        p.targetZ = cfg.toSouth ? ROAD_GEOMETRY.southCurbWaitZ + 0.45 : ROAD_GEOMETRY.northCurbWaitZ - 0.45;
-        p.rotY = cfg.toSouth ? 0 : Math.PI;
-        p.currentSpeed = p.walkSpeed;
-        p.walkPhase = cfg.phase;
-        p.walkBlend = 1;
-        p.pauseTimer = 0;
-      }
-    } else {
-      trafficLight.forcePhase('VEHICLES_GREEN');
-      const presetX = [8.5, -7.2, 2.0, -15.5, 4.5, -11.0];
-      for (let i = 0; i < this.vehicles.length; i++) {
-        const veh = this.vehicles[i];
-        veh.group.position.x = presetX[i % presetX.length];
-        veh.currentSpeed = veh.maxSpeed * 0.9;
-        if (veh.brakeMesh) veh.brakeMesh.material = this.mats.matTaillight;
-      }
-      const waitConfigs: { idx: number; x: number; side: 'north' | 'south' }[] = [
-        { idx: 0, x: -1.25, side: 'north' },
-        { idx: 1, x: 0.6, side: 'north' },
-        { idx: 2, x: -0.6, side: 'south' },
-        { idx: 3, x: 1.25, side: 'south' },
-      ];
-      for (const cfg of waitConfigs) {
-        const p = this.pedestrians[cfg.idx];
-        if (!p) continue;
-        p.side = cfg.side;
-        p.state = 'waiting_curb';
-        p.x = cfg.x;
-        p.z = cfg.side === 'north' ? ROAD_GEOMETRY.northCurbWaitZ : ROAD_GEOMETRY.southCurbWaitZ;
-        p.crossSlotX = cfg.x;
-        p.targetX = cfg.x;
-        p.targetZ = p.z;
-        p.rotY = cfg.side === 'north' ? 0 : Math.PI;
-        p.currentSpeed = 0;
-        p.walkBlend = 0;
-        p.pauseTimer = 0;
-      }
-    }
-    this.syncPedestrianMatrices(0);
+    this.worldSim.setup_qa_scenario(mode === 'ped_crossing' ? 0 : 1);
+    this.syncWorldSimFromWasm(trafficLight, 0);
   }
 
   public setShadowsEnabled(enabled: boolean) {
@@ -1626,19 +1381,9 @@ export class DistrictCharacters {
   }
 
   public spawnCoinBurst(worldPos: THREE.Vector3, count = 14) {
-    let spawned = 0;
-    for (const c of this.coins) {
-      if (c.active) continue;
-      c.active = true;
-      c.age = 0;
-      c.life = 0.75 + Math.random() * 0.45;
-      c.pos.set(worldPos.x, worldPos.y + 0.65, worldPos.z);
-      const angle = Math.random() * Math.PI * 2;
-      const spd = 1.8 + Math.random() * 2.8;
-      c.vel.set(Math.cos(angle) * spd, 4.9 + Math.random() * 3.0, Math.sin(angle) * spd);
-      c.rotY = Math.random() * Math.PI;
-      spawned++;
-      if (spawned >= count) break;
+    this.worldSim.spawn_coin_burst(worldPos.x, worldPos.y, worldPos.z, count);
+    if (this.worldSim.take_coins_dirty()) {
+      this.copyInstancedFromWasm(this.coinsMesh, this.worldSim.coins_ptr(), this.worldSim.coins_len());
     }
   }
 
@@ -1686,15 +1431,24 @@ export class DistrictCharacters {
       crew.animator.update(clampedDt);
     }
 
-    // 2. Animate Seated Diners & Ambient Campus/Park Citizens
-    for (const d of this.dinerActors) d.animator.update(clampedDt);
-    for (const a of this.ambientActors) a.animator.update(clampedDt);
+    // 2. Throttle Seated Diners, Ambient Campus/Park Citizens & Story NPCs at 30 Hz
+    this.ambientAnimAccum += clampedDt;
+    const stepAmbient = this.ambientAnimAccum >= 1 / 30;
+    const ambientDt = this.ambientAnimAccum;
+    if (stepAmbient) {
+      this.ambientAnimAccum = 0;
+      for (const d of this.dinerActors) d.animator.update(ambientDt);
+      for (const a of this.ambientActors) a.animator.update(ambientDt);
+    }
 
-    // 3. Animate Queued Customers via AnimationMixer crossFadeTo()!
+    // 3. Animate Queued Customers via AnimationMixer crossFadeTo() + Single Instanced Ring Batch!
+    let ringIdx = 0;
+    let ringSig = '';
     for (const slot of this.queueActors.values()) {
       const dx = slot.targetPos.x - slot.curPos.x;
       const dz = slot.targetPos.z - slot.curPos.z;
       const dist = Math.hypot(dx, dz);
+      let pulse = 1.0;
       if (dist > 0.06) {
         const calmSpeed = 1.32;
         const step = Math.min(dist, calmSpeed * clampedDt);
@@ -1714,269 +1468,49 @@ export class DistrictCharacters {
         }
         slot.curPos.y = slot.targetPos.y;
         slot.rotY = lerpAngle(slot.rotY, Math.PI, Math.min(1, clampedDt * 6.5));
-        const pulse = 1 + Math.sin(elapsed * 4.8 + slot.seed) * 0.09;
-        slot.ring.scale.set(pulse, pulse, 1);
+        pulse = 1 + Math.sin(elapsed * 4.8 + slot.seed) * 0.09;
       }
 
       slot.rig.group.position.copy(slot.curPos);
       slot.rig.group.rotation.y = slot.rotY;
       slot.animator.update(clampedDt);
+
+      if (ringIdx < 8) {
+        this.scratchVec3.set(slot.curPos.x, slot.curPos.y + 0.04, slot.curPos.z);
+        this.scratchEuler.set(-Math.PI / 2, 0, 0, 'XYZ');
+        this.scratchQuat.setFromEuler(this.scratchEuler);
+        this.scratchScale3.set(pulse, pulse, 1);
+        this.scratchMat4.compose(this.scratchVec3, this.scratchQuat, this.scratchScale3);
+        this.scratchScale3.set(1, 1, 1);
+        this.queueRingsInst.setMatrixAt(ringIdx, this.scratchMat4);
+        this.scratchColor.set(slot.ringColorHex);
+        this.queueRingsInst.setColorAt(ringIdx, this.scratchColor);
+        ringSig += slot.ringColorHex;
+        ringIdx++;
+      }
+    }
+    this.queueRingsInst.count = ringIdx;
+    if (ringIdx > 0) {
+      this.queueRingsInst.instanceMatrix.needsUpdate = true;
+      if (ringSig !== this.lastQueueRingSig) {
+        this.lastQueueRingSig = ringSig;
+        if (this.queueRingsInst.instanceColor) this.queueRingsInst.instanceColor.needsUpdate = true;
+      }
     }
 
     // 4. Story NPCs natural breathing idle + beacon float
     for (const npc of this.storyNpcs) {
       if (!npc.rig.group.visible) continue;
-      npc.animator.update(clampedDt);
+      if (stepAmbient) npc.animator.update(ambientDt);
       if (npc.beacon.visible) {
         npc.beacon.position.y = 2.18 + Math.sin(elapsed * 4.2 + npc.seed) * 0.14;
         npc.beacon.rotation.y = elapsed * 2.2;
       }
     }
 
-    // 5. Sense crosswalk occupancy for real APILL Traffic Light state machine!
-    let pedWaitingCount = 0;
-    let crosswalkHasPed = false;
-    let crossingCount = 0;
-    for (const p of this.pedestrians) {
-      if (p.state === 'waiting_curb') pedWaitingCount++;
-      if (p.state === 'crossing') crossingCount++;
-      if (p.z > 7.05 && p.z < 12.95) crosswalkHasPed = true;
-    }
-    const crosswalkHasVehicle = this.hasVehicleNearCrosswalk(2.9);
-    this.lastWaitingCount = pedWaitingCount;
-    this.lastCrossingCount = crossingCount;
-
-    trafficLight.update(clampedDt, elapsed, pedWaitingCount, crosswalkHasPed, crosswalkHasVehicle);
-
-    // 6. Update Pedestrians (strict crosswalk rules, calm walking pace, obstacle-free sidewalks!)
-    const canStartCross = trafficLight.canPedestrianStartCrossing() && !this.hasVehicleNearCrosswalk(3.3);
-
-    for (let i = 0; i < this.pedestrians.length; i++) {
-      const p = this.pedestrians[i];
-
-      if (p.state === 'waiting_curb') {
-        const waitFacing = p.side === 'north' ? 0 : Math.PI;
-        p.rotY = lerpAngle(p.rotY, waitFacing, Math.min(1, clampedDt * 7.5));
-        p.currentSpeed = 0;
-        p.walkBlend = Math.max(0, p.walkBlend - clampedDt * 4.5);
-
-        if (canStartCross) {
-          p.state = 'crossing';
-          p.targetX = p.crossSlotX;
-          p.targetZ =
-            p.side === 'north' ? ROAD_GEOMETRY.southCurbWaitZ + 0.48 : ROAD_GEOMETRY.northCurbWaitZ - 0.48;
-        }
-        continue;
-      }
-
-      if (p.pauseTimer > 0) {
-        p.pauseTimer -= clampedDt;
-        p.currentSpeed = 0;
-        p.walkBlend = Math.max(0, p.walkBlend - clampedDt * 4.5);
-        continue;
-      }
-
-      const dx = p.targetX - p.x;
-      const dz = p.targetZ - p.z;
-      const dist = Math.hypot(dx, dz);
-
-      if (dist < 0.22) {
-        if (p.state === 'approaching_curb') {
-          p.state = 'waiting_curb';
-          p.x = p.targetX;
-          p.z = p.targetZ;
-          p.currentSpeed = 0;
-        } else if (p.state === 'crossing') {
-          p.side = p.side === 'north' ? 'south' : 'north';
-          p.state = 'sidewalk';
-          p.targetX = this.pickSidewalkX(p.x);
-          const swZ = p.side === 'north' ? ROAD_GEOMETRY.northSidewalkZ : ROAD_GEOMETRY.southSidewalkZ;
-          p.targetZ = swZ + (Math.random() - 0.5) * 0.3;
-        } else {
-          p.pauseTimer = 0.6 + Math.random() * 1.4;
-          const wantsToCross = Math.random() < 0.45;
-          if (wantsToCross) {
-            p.state = 'approaching_curb';
-            p.crossSlotX = CROSSWALK_SLOTS_X[Math.floor(Math.random() * CROSSWALK_SLOTS_X.length)];
-            p.targetX = p.crossSlotX;
-            p.targetZ = p.side === 'north' ? ROAD_GEOMETRY.northCurbWaitZ : ROAD_GEOMETRY.southCurbWaitZ;
-          } else {
-            p.targetX = this.pickSidewalkX(p.x);
-            const swZ = p.side === 'north' ? ROAD_GEOMETRY.northSidewalkZ : ROAD_GEOMETRY.southSidewalkZ;
-            p.targetZ = swZ + (Math.random() - 0.5) * 0.3;
-          }
-        }
-        continue;
-      }
-
-      const desiredSpeed = p.state === 'crossing' ? Math.max(1.32, p.walkSpeed + 0.14) : p.walkSpeed;
-      p.currentSpeed += (desiredSpeed - p.currentSpeed) * Math.min(1, clampedDt * 6.0);
-      const step = Math.min(dist, p.currentSpeed * clampedDt);
-
-      let nextX = p.x + (dx / dist) * step;
-      let nextZ = p.z + (dz / dist) * step;
-
-      // Hard safety clamp: non-crossing pedestrians NEVER step off the curb onto asphalt!
-      if (p.state !== 'crossing') {
-        if (p.side === 'north') {
-          nextZ = Math.max(5.65, Math.min(ROAD_GEOMETRY.northCurbWaitZ, nextZ));
-        } else {
-          nextZ = Math.min(14.65, Math.max(ROAD_GEOMETRY.southCurbWaitZ, nextZ));
-        }
-      }
-
-      p.x = nextX;
-      p.z = nextZ;
-      p.walkBlend = Math.min(1, p.walkBlend + clampedDt * 4.2);
-      p.walkPhase += step * 5.3;
-      const desiredRot = Math.atan2(dx, dz);
-      p.rotY = lerpAngle(p.rotY, desiredRot, Math.min(1, clampedDt * 8.0));
-    }
-
-    // Soft Pedestrian-to-Pedestrian & Static Obstacle Avoidance (APILL poles & plaza planters!)
-    for (let i = 0; i < this.pedestrians.length; i++) {
-      const a = this.pedestrians[i];
-      for (let j = i + 1; j < this.pedestrians.length; j++) {
-        const b = this.pedestrians[j];
-        const dx = b.x - a.x;
-        const dz = b.z - a.z;
-        const dSq = dx * dx + dz * dz;
-        const minSep = 0.64;
-        if (dSq > 0.0001 && dSq < minSep * minSep) {
-          const d = Math.sqrt(dSq);
-          const push = (minSep - d) * 0.42;
-          const nx = dx / d;
-          const nz = dz / d;
-          a.x -= nx * push;
-          b.x += nx * push;
-          if (
-            a.state === 'crossing' ||
-            (a.side === 'north' ? a.z - nz * push <= ROAD_GEOMETRY.northCurbWaitZ : a.z - nz * push >= ROAD_GEOMETRY.southCurbWaitZ)
-          ) {
-            a.z -= nz * push;
-          }
-          if (
-            b.state === 'crossing' ||
-            (b.side === 'north' ? b.z + nz * push <= ROAD_GEOMETRY.northCurbWaitZ : b.z + nz * push >= ROAD_GEOMETRY.southCurbWaitZ)
-          ) {
-            b.z += nz * push;
-          }
-        }
-      }
-
-      computeObstacleAvoidance(a.x, a.z, 0.36, this.avoidVec);
-      if (this.avoidVec.lengthSq() > 0.0001) {
-        a.x += this.avoidVec.x * 0.25;
-        if (a.state !== 'crossing') {
-          a.z =
-            a.side === 'north'
-              ? Math.max(5.65, Math.min(ROAD_GEOMETRY.northCurbWaitZ, a.z + this.avoidVec.y * 0.25))
-              : Math.min(14.65, Math.max(ROAD_GEOMETRY.southCurbWaitZ, a.z + this.avoidVec.y * 0.25));
-        }
-      }
-    }
-
-    this.syncPedestrianMatrices(elapsed);
-
-    // 7. Collision-Proof Indonesian Left-Hand Traffic Vehicles (APILL Stop-Line + Brake Lights + Queueing + Pedestrian Shield!)
-    const mustStopForLight = trafficLight.shouldVehiclesStop();
-    let stoppedCount = 0;
-    let minVehGap = 99;
-
-    for (let i = 0; i < this.vehicles.length; i++) {
-      const v = this.vehicles[i];
-      let targetSpeed = v.maxSpeed;
-      let emergencyBrake = false;
-
-      if (mustStopForLight) {
-        const stopX = v.dir === 1 ? ROAD_GEOMETRY.eastboundStopX : ROAD_GEOMETRY.westboundStopX;
-        const distToStop = (stopX - v.group.position.x) * v.dir - v.halfLength;
-        if (distToStop > -0.3 && distToStop < 16.5) {
-          if (distToStop <= 0.42) {
-            targetSpeed = 0;
-            emergencyBrake = true;
-          } else {
-            const safeStopSpeed = Math.sqrt(2 * 4.8 * Math.max(0, distToStop - 0.32));
-            targetSpeed = Math.min(targetSpeed, safeStopSpeed);
-          }
-        }
-      }
-
-      for (let j = 0; j < this.vehicles.length; j++) {
-        if (i === j) continue;
-        const other = this.vehicles[j];
-        if (other.dir !== v.dir) continue;
-        if (Math.abs(other.laneZ - v.laneZ) > 0.72) continue;
-
-        let centerDist = (other.group.position.x - v.group.position.x) * v.dir;
-        if (centerDist < 0) centerDist += ROAD_TOTAL_LEN;
-        const gap = centerDist - v.halfLength - other.halfLength;
-        if (gap < minVehGap) minVehGap = gap;
-
-        if (gap < 11.5) {
-          if (gap <= 1.75) {
-            targetSpeed = 0;
-            emergencyBrake = true;
-          } else {
-            const followSpeed = Math.min(
-              other.currentSpeed + (gap - 1.75) * 0.75,
-              Math.sqrt(2 * 5.2 * Math.max(0, gap - 1.6)),
-            );
-            targetSpeed = Math.min(targetSpeed, Math.max(0, followSpeed));
-          }
-        }
-      }
-
-      for (const p of this.pedestrians) {
-        if (p.z <= 6.95 || p.z >= 13.05) continue;
-        if (Math.abs(p.z - v.laneZ) > 1.45) continue;
-        const along = (p.x - v.group.position.x) * v.dir - v.halfLength;
-        if (along > -0.6 && along < 5.2) {
-          targetSpeed = 0;
-          emergencyBrake = true;
-          if (along < 1.35) v.currentSpeed = 0;
-          break;
-        }
-      }
-
-      const isBraking = targetSpeed < v.currentSpeed - 0.35 || (targetSpeed === 0 && v.currentSpeed < 0.25);
-      if (v.currentSpeed < targetSpeed) {
-        v.currentSpeed = Math.min(targetSpeed, v.currentSpeed + 3.6 * clampedDt);
-      } else {
-        const decel = emergencyBrake ? 16.0 : 7.2;
-        v.currentSpeed = Math.max(targetSpeed, v.currentSpeed - decel * clampedDt);
-      }
-      if (v.currentSpeed < 0.04) {
-        v.currentSpeed = 0;
-        stoppedCount++;
-      }
-
-      // Dynamic Glowing Brake Lights when slowing down or stopped at red APILL!
-      if (v.brakeMesh) {
-        const wantedMat = isBraking || v.currentSpeed === 0 ? this.mats.matBrakelight : this.mats.matTaillight;
-        if (v.brakeMesh.material !== wantedMat) {
-          v.brakeMesh.material = wantedMat;
-        }
-      }
-
-      const dx = v.currentSpeed * clampedDt;
-      v.group.position.x += v.dir * dx;
-      if (v.dir === 1 && v.group.position.x > ROAD_HALF_LEN) v.group.position.x -= ROAD_TOTAL_LEN;
-      if (v.dir === -1 && v.group.position.x < -ROAD_HALF_LEN) v.group.position.x += ROAD_TOTAL_LEN;
-
-      if (dx > 0) {
-        const wheelRot = -(dx / v.wheelRadius);
-        for (let wi = 0; wi < v.wheels.length; wi++) {
-          v.wheels[wi].rotation.z += wheelRot;
-        }
-      }
-      if (v.isMotor) {
-        const vibAmp = v.currentSpeed > 0.2 ? 0.011 : 0.004;
-        v.group.position.y = SPATIAL.roadSurfaceY + Math.sin(elapsed * 18 + v.bobPhase) * vibAmp;
-      }
-    }
-    this.lastStoppedVehicles = stoppedCount;
-    this.lastMinVehicleGap = minVehGap;
+    // 5-7 & 9: Pedestrians, LHT Vehicles, APILL Traffic Light & Coins computed in Rust WASM!
+    this.worldSim.step(clampedDt, elapsed);
+    this.syncWorldSimFromWasm(trafficLight, elapsed);
 
     // 8. Rush Order (Ojol/VIP parked cleanly inside painted Ojol Drop-Off Bay!)
     const ro = this.rushOrder;
@@ -2003,37 +1537,6 @@ export class DistrictCharacters {
       }
     }
 
-    // 9. Pooled Golden Coin Particles
-    let coinsDirty = false;
-    for (let i = 0; i < this.coins.length; i++) {
-      const c = this.coins[i];
-      if (!c.active) continue;
-      coinsDirty = true;
-      c.age += clampedDt;
-      if (c.age >= c.life) {
-        c.active = false;
-        this.dummy.position.set(0, -100, 0);
-        this.dummy.scale.set(0, 0, 0);
-        this.dummy.updateMatrix();
-        this.coinsMesh.setMatrixAt(i, this.dummy.matrix);
-        continue;
-      }
-      c.vel.y -= 13.5 * clampedDt;
-      c.pos.addScaledVector(c.vel, clampedDt);
-      if (c.pos.y < 0.2) {
-        c.pos.y = 0.2;
-        c.vel.y *= -0.42;
-      }
-      c.rotY += clampedDt * 9;
-      const sc = 1 - Math.max(0, (c.age / c.life - 0.65) / 0.35);
-      this.dummy.position.copy(c.pos);
-      this.dummy.rotation.set(0, c.rotY, 0);
-      this.dummy.scale.set(sc, sc, sc);
-      this.dummy.updateMatrix();
-      this.coinsMesh.setMatrixAt(i, this.dummy.matrix);
-    }
-    if (coinsDirty) this.coinsMesh.instanceMatrix.needsUpdate = true;
-
     // 10. Mascot Kucing Oren subtle playful tail wag & idle breath
     if (mascotCat && mascotCat.visible) {
       this.catAngle += clampedDt * 3.8;
@@ -2044,6 +1547,7 @@ export class DistrictCharacters {
   }
 
   public dispose() {
+    this.worldSim.free();
     this.juraganAnimator.dispose();
     for (const s of this.queueActors.values()) s.animator.dispose();
     for (const c of this.crewActors) c.animator.dispose();
@@ -2053,11 +1557,16 @@ export class DistrictCharacters {
 
     disposeGroupChildren(this.group);
     this.humanLib.dispose();
-    for (const m of this.vehiclePaintMats) m.dispose();
-    this.vehiclePaintMats.length = 0;
+    for (const m of this.vehiclePaintMats.values()) m.dispose();
+    this.vehiclePaintMats.clear();
     this.sharedBeaconGeo.dispose();
     this.sharedHitboxMat.dispose();
     this.sharedBeaconMat.dispose();
+    this.wheelMat.dispose();
+    this.queueRingMat.dispose();
+    this.queueRingsInst.geometry.dispose();
+    for (const g of this.wheelGeoCache.values()) g.dispose();
+    this.wheelGeoCache.clear();
     this.coinsMesh.geometry.dispose();
     (this.coinsMesh.material as THREE.Material).dispose();
     this.group.parent?.remove(this.group);

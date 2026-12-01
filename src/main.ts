@@ -3,13 +3,15 @@ import initWasm from './wasm_pkg/juragan_web_wasm';
 import { bgm } from './game/audio';
 import { PresenceGuard } from './game/presence';
 import { GameStore } from './game/store';
+import { WasmMemoryViews } from './game/wasmMemory';
 import { GameScene3D } from './scene/GameScene3D';
 import { formatRp } from './ui/format';
 import { HudController } from './ui/hud';
 import { StoryUIController } from './ui/storyUI';
 
 async function bootstrap() {
-  await initWasm();
+  const wasmOut = await initWasm();
+  const wasmMem = new WasmMemoryViews(wasmOut.memory);
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement | null;
   const labelsLayer = document.getElementById('world-labels') as HTMLDivElement | null;
   const fxLayer = document.getElementById('floating-fx') as HTMLDivElement | null;
@@ -22,7 +24,7 @@ async function bootstrap() {
   // Arm autoplay-safe cozy Nusantara background music on first user gesture
   bgm.armAutoStart();
 
-  const store = new GameStore();
+  const store = new GameStore(wasmMem);
 
   let hud: HudController | null = null;
   let presence: PresenceGuard | null = null;
@@ -56,6 +58,8 @@ async function bootstrap() {
 
   store.setCallbacks({
     onStateChange: () => hud?.syncHud(),
+    onFastHudTick: () => hud?.syncFastHud(),
+    onOrdersChanged: () => hud?.syncQueueStrip(),
     onToast: (msg, tone) => hud?.showToast(msg, tone),
     onSaleBurst: (burst) => scene3d.spawnSaleBurst(burst),
     onAutoSaved: (ts) => hud?.markAutoSaved(ts),

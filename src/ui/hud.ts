@@ -55,6 +55,10 @@ export class HudController {
   private currentFps = 60;
   private presenceState: 'live' | 'paused' | 'offline' = 'live';
   private savePulseTimer = 0;
+  private elCache = new Map<string, HTMLElement | null>();
+  private textCache = new Map<string, string>();
+  private lastFastQueueAt = 0;
+  private lastClockStr = '';
 
   constructor(
     store: GameStore,
@@ -757,16 +761,37 @@ export class HudController {
     });
   }
 
+  /** Lightweight 60Hz tick handler updating ONLY changed clock/cash/queue bars (0 DOM rebuild!). */
+  public syncFastHud() {
+    const s = this.store.state;
+    const clockStr = formatHour(s.hour);
+    if (clockStr !== this.lastClockStr) {
+      this.lastClockStr = clockStr;
+      this.setText('hud-clock', clockStr);
+    }
+    this.setText('hud-cash', formatRp(s.cash, true));
+
+    if (s.activeOrders.length > 0) {
+      const now = performance.now();
+      if (now - this.lastFastQueueAt >= 200) {
+        this.lastFastQueueAt = now;
+        this.syncQueueStrip();
+      }
+    }
+  }
+
   public syncHud() {
     const s = this.store.state;
 
     this.setText('hud-biz-name', s.businessName);
     this.setText('hud-level', `Lv ${s.level}`);
-    const xpFill = document.getElementById('hud-xp-fill');
+    const xpFill = this.getCachedEl('hud-xp-fill');
     if (xpFill) xpFill.style.width = `${Math.min(100, Math.round((s.xp / Math.max(1, s.xpToNext)) * 100))}%`;
 
     this.setText('hud-date', `B${s.month}·H${s.day}`);
-    this.setText('hud-clock', formatHour(s.hour));
+    const clockStr = formatHour(s.hour);
+    this.lastClockStr = clockStr;
+    this.setText('hud-clock', clockStr);
     this.setText('hud-weather-icon', WEATHER_ICON[s.weather]);
     this.setText('hud-rep', String(Math.round(s.reputation)));
     this.setText('hud-cash', formatRp(s.cash, true));
@@ -834,7 +859,7 @@ export class HudController {
     }
   }
 
-  private syncQueueStrip() {
+  public syncQueueStrip() {
     const s = this.store.state;
     const orders = s.activeOrders;
     this.setText('queue-count-pill', String(orders.length));
@@ -1023,17 +1048,29 @@ export class HudController {
     }
   }
 
+  private getCachedEl(id: string): HTMLElement | null {
+    let el = this.elCache.get(id);
+    if (el === undefined) {
+      el = document.getElementById(id);
+      this.elCache.set(id, el);
+    }
+    return el;
+  }
+
   private setText(id: string, value: string) {
-    const el = document.getElementById(id);
+    if (this.textCache.get(id) === value) return;
+    this.textCache.set(id, value);
+    const el = this.getCachedEl(id);
     if (el && el.textContent !== value) el.textContent = value;
   }
 
   private setBadge(id: string, count: number) {
-    const el = document.getElementById(id);
+    const el = this.getCachedEl(id);
     if (!el) return;
     if (count > 0) {
       el.hidden = false;
-      el.textContent = count > 9 ? '9+' : String(count);
+      const str = count > 9 ? '9+' : String(count);
+      if (el.textContent !== str) el.textContent = str;
     } else {
       el.hidden = true;
     }

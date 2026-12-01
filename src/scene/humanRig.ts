@@ -33,6 +33,7 @@ export interface HumanAppearance {
   hasBatikVest?: boolean;
   hasShoulderBag?: boolean;
   behindCounter?: boolean;
+  instanced?: boolean;
 }
 
 export interface ArticulatedHumanRig {
@@ -40,6 +41,9 @@ export interface ArticulatedHumanRig {
   bodyRoot: THREE.Group;
   torsoGroup: THREE.Group;
   headGroup: THREE.Group;
+  pelvisAnchor: THREE.Group;
+  leftAnkleAnchor: THREE.Group;
+  rightAnkleAnchor: THREE.Group;
   leftHip: THREE.Group;
   leftKnee: THREE.Group;
   rightHip: THREE.Group;
@@ -50,6 +54,7 @@ export interface ArticulatedHumanRig {
   rightElbow: THREE.Group;
   rightHandAnchor: THREE.Group;
   leftHandAnchor: THREE.Group;
+  appearance: HumanAppearance;
   currentProp: CarriedPropKind;
 }
 
@@ -732,17 +737,17 @@ export class HumanRigLibrary {
   public readonly hairGeos: Record<HeadwearKind, THREE.BufferGeometry>;
   public readonly clips: Record<HumanAnimState, THREE.AnimationClip>;
 
-  public readonly matFaceDetails: THREE.MeshPhysicalMaterial;
+  public readonly matFaceDetails: THREE.MeshStandardMaterial;
   public readonly matShoe: THREE.MeshStandardMaterial;
   public readonly matInstShirt: THREE.MeshStandardMaterial;
   public readonly matInstPants: THREE.MeshStandardMaterial;
-  public readonly matInstSkin: THREE.MeshPhysicalMaterial;
+  public readonly matInstSkin: THREE.MeshStandardMaterial;
   public readonly matInstHair: THREE.MeshStandardMaterial;
 
   private ownedGeos: THREE.BufferGeometry[] = [];
   private ownedMats: THREE.Material[] = [];
   private vcMatCache = new Map<string, THREE.MeshStandardMaterial>();
-  private skinMatCache = new Map<string, THREE.MeshPhysicalMaterial>();
+  private skinMatCache = new Map<string, THREE.MeshStandardMaterial>();
 
   constructor() {
     // 1. Sculpted Organic Torso via LatheGeometry (origin at waist y = 0 -> neck base y = 0.56)
@@ -1023,42 +1028,34 @@ export class HumanRigLibrary {
     };
 
     this.matFaceDetails = regMat(
-      new THREE.MeshPhysicalMaterial({
+      new THREE.MeshStandardMaterial({
         vertexColors: true,
-        roughness: 0.34,
-        metalness: 0.02,
-        clearcoat: 0.85,
-        clearcoatRoughness: 0.1,
+        roughness: 0.24,
+        metalness: 0.04,
       }),
     );
     this.matShoe = regMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.05 }));
     this.matInstShirt = regMat(new THREE.MeshStandardMaterial({ color: '#FFFFFF', vertexColors: true, roughness: 0.78, metalness: 0.02 }));
     this.matInstPants = regMat(new THREE.MeshStandardMaterial({ color: '#FFFFFF', vertexColors: true, roughness: 0.84, metalness: 0.02 }));
     this.matInstSkin = regMat(
-      new THREE.MeshPhysicalMaterial({
+      new THREE.MeshStandardMaterial({
         color: '#FFFFFF',
         vertexColors: true,
-        roughness: 0.58,
+        roughness: 0.54,
         metalness: 0.01,
-        sheen: 0.36,
-        sheenRoughness: 0.52,
-        sheenColor: new THREE.Color('#FFE0C4'),
       }),
     );
     this.matInstHair = regMat(new THREE.MeshStandardMaterial({ color: '#FFFFFF', vertexColors: true, roughness: 0.66, metalness: 0.08 }));
   }
 
-  private getSkinMat(color: string): THREE.MeshPhysicalMaterial {
+  private getSkinMat(color: string): THREE.MeshStandardMaterial {
     let m = this.skinMatCache.get(color);
     if (!m) {
-      m = new THREE.MeshPhysicalMaterial({
+      m = new THREE.MeshStandardMaterial({
         color,
         vertexColors: true,
-        roughness: 0.56,
+        roughness: 0.54,
         metalness: 0.01,
-        sheen: 0.38,
-        sheenRoughness: 0.5,
-        sheenColor: new THREE.Color('#FFE2C6'),
       });
       m.userData.shared = true;
       this.skinMatCache.set(color, m);
@@ -1093,24 +1090,22 @@ export class HumanRigLibrary {
    * queued customers, seated diners, hired crew, & Live 3D Drama actors).
    */
   public buildHumanRig(opts: HumanAppearance, mats: MaterialLibrary): ArticulatedHumanRig {
+    const useInstanced = opts.instanced !== false;
     const group = new THREE.Group();
     const bodyRoot = new THREE.Group();
     bodyRoot.name = 'bodyRoot';
     group.add(bodyRoot);
 
-    const skinMat = this.getSkinMat(opts.skinColor ?? '#E8BA96');
-    const shirtMat = this.getVertexColoredMat(opts.shirtColor, 0.78, 0.02);
-    const pantsMat = this.getVertexColoredMat(opts.pantsColor, 0.84, 0.02);
     const hw = opts.headwear ?? 'short';
-    const hairMat =
-      hw === 'peci'
-        ? this.getVertexColoredMat('#FFFFFF', 0.82, 0.04)
-        : this.getVertexColoredMat(opts.headwearColor ?? '#211D1E', 0.68, 0.08);
+    const pelvisAnchor = new THREE.Group();
+    pelvisAnchor.position.y = 0.85;
+    if (!opts.behindCounter) bodyRoot.add(pelvisAnchor);
 
-    // 1. Pelvis & Articulated 2-Segment Legs (Hip y = 0.85 -> Knee -0.40 -> Ankle -0.37 -> Sole -0.08 = 0.00!)
-    const pelvis = new THREE.Mesh(this.pelvisGeo, pantsMat);
-    pelvis.position.y = 0.85;
-    if (!opts.behindCounter) bodyRoot.add(pelvis);
+    if (!useInstanced) {
+      const pantsMat = this.getVertexColoredMat(opts.pantsColor, 0.84, 0.02);
+      const pelvis = new THREE.Mesh(this.pelvisGeo, pantsMat);
+      pelvisAnchor.add(pelvis);
+    }
 
     const makeLeg = (sideX: number, prefix: 'left' | 'right') => {
       const hip = new THREE.Group();
@@ -1119,21 +1114,25 @@ export class HumanRigLibrary {
       const knee = new THREE.Group();
       knee.name = `${prefix}Knee`;
       knee.position.set(0, -0.4, 0);
+      const ankle = new THREE.Group();
+      ankle.position.set(0, -0.37, 0);
+      knee.add(ankle);
       hip.add(knee);
 
-      if (!opts.behindCounter) {
+      if (!useInstanced && !opts.behindCounter) {
+        const pantsMat = this.getVertexColoredMat(opts.pantsColor, 0.84, 0.02);
         const thigh = new THREE.Mesh(this.thighGeo, pantsMat);
         thigh.castShadow = true;
         const shin = new THREE.Mesh(this.shinGeo, pantsMat);
         shin.castShadow = true;
         const shoe = new THREE.Mesh(this.shoeGeo, this.matShoe);
-        shoe.position.y = -0.37;
         shoe.castShadow = true;
         hip.add(thigh);
-        knee.add(shin, shoe);
+        knee.add(shin);
+        ankle.add(shoe);
       }
       bodyRoot.add(hip);
-      return { hip, knee };
+      return { hip, knee, ankle };
     };
     const leftLeg = makeLeg(-0.095, 'left');
     const rightLeg = makeLeg(0.095, 'right');
@@ -1144,27 +1143,36 @@ export class HumanRigLibrary {
     torsoGroup.position.set(0, 0.87, 0);
     bodyRoot.add(torsoGroup);
 
-    const torsoMesh = new THREE.Mesh(this.torsoGeo, shirtMat);
-    torsoMesh.castShadow = true;
-    torsoGroup.add(torsoMesh);
+    if (!useInstanced) {
+      const shirtMat = this.getVertexColoredMat(opts.shirtColor, 0.78, 0.02);
+      const torsoMesh = new THREE.Mesh(this.torsoGeo, shirtMat);
+      torsoMesh.castShadow = true;
+      torsoGroup.add(torsoMesh);
+    }
 
     // 3. Articulated 2-Segment Arms + Hand Prop Anchors
     const makeArm = (sideX: number, prefix: 'left' | 'right') => {
       const shoulder = new THREE.Group();
       shoulder.name = `${prefix}Shoulder`;
       shoulder.position.set(sideX, 0.495, 0);
-      const uArm = new THREE.Mesh(this.upperArmGeo, shirtMat);
-      uArm.castShadow = true;
       const elbow = new THREE.Group();
       elbow.name = `${prefix}Elbow`;
       elbow.position.set(0, -0.27, 0);
-      const fArm = new THREE.Mesh(this.forearmHandGeo, skinMat);
-      fArm.castShadow = true;
       const handAnchor = new THREE.Group();
       handAnchor.name = `${prefix}HandAnchor`;
       handAnchor.position.set(0, -0.29, 0.02);
-      elbow.add(fArm, handAnchor);
-      shoulder.add(uArm, elbow);
+      elbow.add(handAnchor);
+      if (!useInstanced) {
+        const skinMat = this.getSkinMat(opts.skinColor ?? '#E8BA96');
+        const shirtMat = this.getVertexColoredMat(opts.shirtColor, 0.78, 0.02);
+        const uArm = new THREE.Mesh(this.upperArmGeo, shirtMat);
+        uArm.castShadow = true;
+        const fArm = new THREE.Mesh(this.forearmHandGeo, skinMat);
+        fArm.castShadow = true;
+        shoulder.add(uArm);
+        elbow.add(fArm);
+      }
+      shoulder.add(elbow);
       torsoGroup.add(shoulder);
       return { shoulder, elbow, handAnchor };
     };
@@ -1177,12 +1185,19 @@ export class HumanRigLibrary {
     headGroup.position.set(0, 0.55, 0);
     torsoGroup.add(headGroup);
 
-    const headMesh = new THREE.Mesh(this.headGeo, skinMat);
-    headMesh.castShadow = true;
-    const faceMesh = new THREE.Mesh(this.faceDetailsGeo, this.matFaceDetails);
-    const hairMesh = new THREE.Mesh(this.hairGeos[hw], hairMat);
-    hairMesh.castShadow = true;
-    headGroup.add(headMesh, faceMesh, hairMesh);
+    if (!useInstanced) {
+      const skinMat = this.getSkinMat(opts.skinColor ?? '#E8BA96');
+      const hairMat =
+        hw === 'peci'
+          ? this.getVertexColoredMat('#FFFFFF', 0.82, 0.04)
+          : this.getVertexColoredMat(opts.headwearColor ?? '#211D1E', 0.68, 0.08);
+      const headMesh = new THREE.Mesh(this.headGeo, skinMat);
+      headMesh.castShadow = true;
+      const faceMesh = new THREE.Mesh(this.faceDetailsGeo, this.matFaceDetails);
+      const hairMesh = new THREE.Mesh(this.hairGeos[hw], hairMat);
+      hairMesh.castShadow = true;
+      headGroup.add(headMesh, faceMesh, hairMesh);
+    }
 
     // 5. Optional Character Props (Batik Vest, Apron, Shoulder Bag, Backpack, Glasses/Shades, Mustache)
     if (opts.hasBatikVest) {
@@ -1230,6 +1245,9 @@ export class HumanRigLibrary {
       bodyRoot,
       torsoGroup,
       headGroup,
+      pelvisAnchor,
+      leftAnkleAnchor: leftLeg.ankle,
+      rightAnkleAnchor: rightLeg.ankle,
       leftHip: leftLeg.hip,
       leftKnee: leftLeg.knee,
       rightHip: rightLeg.hip,
@@ -1240,6 +1258,7 @@ export class HumanRigLibrary {
       rightElbow: rightArm.elbow,
       rightHandAnchor: rightArm.handAnchor,
       leftHandAnchor: leftArm.handAnchor,
+      appearance: opts,
       currentProp: null,
     };
 

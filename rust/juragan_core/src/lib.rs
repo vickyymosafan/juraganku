@@ -5,6 +5,7 @@
 pub mod catalog;
 pub mod store;
 pub mod types;
+pub mod world_sim;
 
 pub use format_rs::port::{escape_html, format_hour, format_pct, format_rp, format_signed_rp};
 pub use store::GameStore;

@@ -33,6 +33,9 @@ export class WasmGameStore {
     hire_partner(partner_id: string): boolean;
     mark_chapter_seen(chapter: number): void;
     constructor(saved_json?: string | null);
+    order_progress_len(): number;
+    order_progress_ptr(): number;
+    refresh_telemetry_now(): void;
     rename_business(name: string): void;
     repay_loan(loan_id: string): boolean;
     reset_game(): void;
@@ -44,9 +47,20 @@ export class WasmGameStore {
     set_graphics_quality(quality: string): void;
     set_product_price(product_id: string, price: number): void;
     set_session_paused(paused: boolean): void;
+    /**
+     * Zero-copy 60Hz tick. Returns dirty bitmask:
+     * `1` = continuous HUD/telemetry tick, `2` = orders list changed,
+     * `4` = full state sync needed, `8` = outbox events waiting.
+     */
+    step_fast(dt: number): number;
     take_consignment_pack(): boolean;
+    take_events_json(): string;
     take_loan(offer_id: string): boolean;
+    take_orders_json(): string;
+    take_state_json(): string;
     take_sync_json(force_state: boolean): string;
+    telemetry_len(): number;
+    telemetry_ptr(): number;
     toggle_auto_restock(product_id: string): void;
     toggle_sound(): void;
     trade_market(asset_id: string, qty: number): boolean;
@@ -55,6 +69,46 @@ export class WasmGameStore {
     update_and_sync(dt: number): string;
     upgrade_property_stage(): boolean;
     upgrade_stall(stall_id: string): boolean;
+}
+
+/**
+ * High-frequency 60 FPS 3D crowd, LHT vehicle traffic, APILL light & coin physics engine.
+ */
+export class WasmWorldSim {
+    free(): void;
+    [Symbol.dispose](): void;
+    coins_len(): number;
+    coins_ptr(): number;
+    force_apill_phase(phase_code: number): void;
+    constructor();
+    ped_forearm_len(): number;
+    ped_forearm_ptr(): number;
+    ped_hair_hijab_len(): number;
+    ped_hair_hijab_ptr(): number;
+    ped_hair_short_len(): number;
+    ped_hair_short_ptr(): number;
+    ped_head_len(): number;
+    ped_head_ptr(): number;
+    ped_pelvis_len(): number;
+    ped_pelvis_ptr(): number;
+    ped_shin_len(): number;
+    ped_shin_ptr(): number;
+    ped_shoe_len(): number;
+    ped_shoe_ptr(): number;
+    ped_thigh_len(): number;
+    ped_thigh_ptr(): number;
+    ped_torso_len(): number;
+    ped_torso_ptr(): number;
+    ped_upper_arm_len(): number;
+    ped_upper_arm_ptr(): number;
+    setup_qa_scenario(mode: number): void;
+    spawn_coin_burst(wx: number, wy: number, wz: number, count: number): void;
+    step(dt: number, elapsed: number): void;
+    take_coins_dirty(): boolean;
+    traffic_len(): number;
+    traffic_ptr(): number;
+    vehicles_len(): number;
+    vehicles_ptr(): number;
 }
 
 export function wasm_escape_html(text: string): string;
@@ -72,6 +126,7 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_wasmgamestore_free: (a: number, b: number) => void;
+    readonly __wbg_wasmworldsim_free: (a: number, b: number) => void;
     readonly wasm_escape_html: (a: number, b: number) => [number, number];
     readonly wasm_format_hour: (a: number) => [number, number];
     readonly wasm_format_pct: (a: number) => [number, number];
@@ -106,6 +161,9 @@ export interface InitOutput {
     readonly wasmgamestore_hire_partner: (a: number, b: number, c: number) => number;
     readonly wasmgamestore_mark_chapter_seen: (a: number, b: number) => void;
     readonly wasmgamestore_new: (a: number, b: number) => number;
+    readonly wasmgamestore_order_progress_len: (a: number) => number;
+    readonly wasmgamestore_order_progress_ptr: (a: number) => number;
+    readonly wasmgamestore_refresh_telemetry_now: (a: number) => void;
     readonly wasmgamestore_rename_business: (a: number, b: number, c: number) => void;
     readonly wasmgamestore_repay_loan: (a: number, b: number, c: number) => number;
     readonly wasmgamestore_reset_game: (a: number) => void;
@@ -117,9 +175,15 @@ export interface InitOutput {
     readonly wasmgamestore_set_graphics_quality: (a: number, b: number, c: number) => void;
     readonly wasmgamestore_set_product_price: (a: number, b: number, c: number, d: number) => void;
     readonly wasmgamestore_set_session_paused: (a: number, b: number) => void;
+    readonly wasmgamestore_step_fast: (a: number, b: number) => number;
     readonly wasmgamestore_take_consignment_pack: (a: number) => number;
+    readonly wasmgamestore_take_events_json: (a: number) => [number, number];
     readonly wasmgamestore_take_loan: (a: number, b: number, c: number) => number;
+    readonly wasmgamestore_take_orders_json: (a: number) => [number, number];
+    readonly wasmgamestore_take_state_json: (a: number) => [number, number];
     readonly wasmgamestore_take_sync_json: (a: number, b: number) => [number, number];
+    readonly wasmgamestore_telemetry_len: (a: number) => number;
+    readonly wasmgamestore_telemetry_ptr: (a: number) => number;
     readonly wasmgamestore_toggle_auto_restock: (a: number, b: number, c: number) => void;
     readonly wasmgamestore_toggle_sound: (a: number) => void;
     readonly wasmgamestore_trade_market: (a: number, b: number, c: number, d: number) => number;
@@ -128,6 +192,38 @@ export interface InitOutput {
     readonly wasmgamestore_update_and_sync: (a: number, b: number) => [number, number];
     readonly wasmgamestore_upgrade_property_stage: (a: number) => number;
     readonly wasmgamestore_upgrade_stall: (a: number, b: number, c: number) => number;
+    readonly wasmworldsim_coins_len: (a: number) => number;
+    readonly wasmworldsim_coins_ptr: (a: number) => number;
+    readonly wasmworldsim_force_apill_phase: (a: number, b: number) => void;
+    readonly wasmworldsim_new: () => number;
+    readonly wasmworldsim_ped_forearm_len: (a: number) => number;
+    readonly wasmworldsim_ped_forearm_ptr: (a: number) => number;
+    readonly wasmworldsim_ped_hair_hijab_len: (a: number) => number;
+    readonly wasmworldsim_ped_hair_hijab_ptr: (a: number) => number;
+    readonly wasmworldsim_ped_hair_short_len: (a: number) => number;
+    readonly wasmworldsim_ped_hair_short_ptr: (a: number) => number;
+    readonly wasmworldsim_ped_head_len: (a: number) => number;
+    readonly wasmworldsim_ped_head_ptr: (a: number) => number;
+    readonly wasmworldsim_ped_pelvis_len: (a: number) => number;
+    readonly wasmworldsim_ped_pelvis_ptr: (a: number) => number;
+    readonly wasmworldsim_ped_shin_len: (a: number) => number;
+    readonly wasmworldsim_ped_shin_ptr: (a: number) => number;
+    readonly wasmworldsim_ped_shoe_len: (a: number) => number;
+    readonly wasmworldsim_ped_shoe_ptr: (a: number) => number;
+    readonly wasmworldsim_ped_thigh_len: (a: number) => number;
+    readonly wasmworldsim_ped_thigh_ptr: (a: number) => number;
+    readonly wasmworldsim_ped_torso_len: (a: number) => number;
+    readonly wasmworldsim_ped_torso_ptr: (a: number) => number;
+    readonly wasmworldsim_ped_upper_arm_len: (a: number) => number;
+    readonly wasmworldsim_ped_upper_arm_ptr: (a: number) => number;
+    readonly wasmworldsim_setup_qa_scenario: (a: number, b: number) => void;
+    readonly wasmworldsim_spawn_coin_burst: (a: number, b: number, c: number, d: number, e: number) => void;
+    readonly wasmworldsim_step: (a: number, b: number, c: number) => void;
+    readonly wasmworldsim_take_coins_dirty: (a: number) => number;
+    readonly wasmworldsim_traffic_len: (a: number) => number;
+    readonly wasmworldsim_traffic_ptr: (a: number) => number;
+    readonly wasmworldsim_vehicles_len: (a: number) => number;
+    readonly wasmworldsim_vehicles_ptr: (a: number) => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;

@@ -118,6 +118,7 @@ pub struct GameStore {
     uid_counter: u64,
     rng: DeterministicRng,
     pub needs_ui_sync: bool,
+    pub orders_dirty: bool,
 }
 
 impl GameStore {
@@ -135,6 +136,7 @@ impl GameStore {
             uid_counter: 100,
             rng,
             needs_ui_sync: true,
+            orders_dirty: true,
         };
         // Ensure a fresh zero-start session opens with 2 customers waiting at Pak Harjo's cart
         if store.state.active_orders.is_empty() && store.has_any_sellable_stock() {
@@ -375,6 +377,7 @@ impl GameStore {
 
     fn emit(&mut self) {
         self.needs_ui_sync = true;
+        self.orders_dirty = true;
     }
 
     fn push_toast(&mut self, msg: impl Into<String>, tone: ToastTone) {
@@ -905,20 +908,34 @@ impl GameStore {
 
         self.state.total_active_seconds += clamped_dt;
 
+        let mut discrete_changed = false;
         if self.state.combo_timer > 0.0 {
             self.state.combo_timer = (self.state.combo_timer - clamped_dt).max(0.0);
-            if self.state.combo_timer == 0.0 {
+            if self.state.combo_timer == 0.0 && self.state.combo_count > 0 {
                 self.state.combo_count = 0;
+                discrete_changed = true;
             }
         }
         if self.state.flash_sale_timer > 0.0 {
             self.state.flash_sale_timer = (self.state.flash_sale_timer - clamped_dt).max(0.0);
+            if self.state.flash_sale_timer == 0.0 {
+                discrete_changed = true;
+            }
         }
         if self.state.flash_sale_cooldown > 0.0 {
             self.state.flash_sale_cooldown = (self.state.flash_sale_cooldown - clamped_dt).max(0.0);
+            if self.state.flash_sale_cooldown == 0.0 {
+                discrete_changed = true;
+            }
         }
         if self.state.viral_boost_timer > 0.0 {
             self.state.viral_boost_timer = (self.state.viral_boost_timer - clamped_dt).max(0.0);
+            if self.state.viral_boost_timer == 0.0 {
+                discrete_changed = true;
+            }
+        }
+        if discrete_changed {
+            self.emit();
         }
 
         // Real-time 1x day clock: 30 real seconds per in-game hour (07:00 -> 22:00 = 7.5 min active)
@@ -1013,14 +1030,9 @@ impl GameStore {
             }
         }
 
-        self.sim_accumulator += clamped_dt;
-        if self.sim_accumulator >= 0.25 {
-            self.sim_accumulator = 0.0;
-            self.emit();
-        }
-
+        // Note: continuous clock/bar updates travel zero-copy via linear memory (no 4Hz full JSON dump!).
         self.save_accumulator += clamped_dt;
-        if self.save_accumulator >= 10.0 {
+        if self.save_accumulator >= 18.0 {
             self.save_accumulator = 0.0;
             self.outbox.push(OutboxEvent::RequestSave);
         }
@@ -2574,5 +2586,23 @@ mod tests {
         assert_eq!(store.state.property_stage, 2);
         assert!(store.take_loan("kur_umkm"));
         assert_eq!(store.state.loans.len(), 1);
+    }
+
+    #[test]
+    fn continuous_ticks_do_not_trigger_full_json_ui_sync_until_discrete_event() {
+        let mut store = GameStore::new_deterministic(2026);
+        store.needs_ui_sync = false;
+        store.orders_dirty = false;
+        store.outbox.clear();
+
+        // Advance 20 frames (0.33s): previously this forced needs_ui_sync = true every 0.25s!
+        for _ in 0..20 {
+            store.update(1.0 / 60.0);
+        }
+        assert!(
+            !store.needs_ui_sync,
+            "Continuous clock/patience ticks should stay zero-copy without full JSON sync"
+        );
+        assert!(store.state.hour > 7.0);
     }
 }

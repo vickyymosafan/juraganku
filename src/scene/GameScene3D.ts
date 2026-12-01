@@ -13,7 +13,10 @@ import { formatRp } from '../ui/format';
 import { CameraDirector, type ChapterCameraFocus } from './cameraDirector';
 import { DramaStagingSystem } from './character/DramaStagingSystem';
 import { DistrictCharacters } from './characters';
+import { GlowHaloSystem } from './engine/GlowHaloSystem';
+import { InstancedHumanPool } from './engine/InstancedHumanPool';
 import { ProceduralHDRI } from './engine/ProceduralHDRI';
+import type { ArticulatedHumanRig } from './humanRig';
 import { buildDistrictEnvironment, type EnvironmentHandles } from './environment';
 import { disposeGroupChildren, MaterialLibrary } from './materials';
 import { buildDecorExtras, rebuildPlayerProperty } from './playerProperty';
@@ -40,6 +43,23 @@ interface FloatingDomFx {
   worldPos: THREE.Vector3;
   age: number;
   life: number;
+  lastOpacity: string;
+}
+
+interface OrderBubbleNode {
+  btn: HTMLButtonElement;
+  emojiText: Text;
+  priceEl: HTMLSpanElement;
+  fillEl: HTMLSpanElement;
+  estTotalStr: string;
+  estKey: string;
+  lastX: number;
+  lastY: number;
+  lastVisible: boolean;
+  lastClass: string;
+  lastTopPrefix: string;
+  lastPriceText: string;
+  lastFillPct: number;
 }
 
 export class GameScene3D {
@@ -54,6 +74,7 @@ export class GameScene3D {
   private camDir: CameraDirector;
   private mats: MaterialLibrary;
   private hdri: ProceduralHDRI;
+  private glowHalos: GlowHaloSystem;
   private postfx: PostProcessingPipeline;
   private sunLight: THREE.DirectionalLight;
   private hemiLight: THREE.HemisphereLight;
@@ -64,6 +85,8 @@ export class GameScene3D {
   private rain: RainSystemHandles;
   private characters: DistrictCharacters;
   private dramaStaging: DramaStagingSystem;
+  private humanPool: InstancedHumanPool;
+  private activeRigsScratch: ArticulatedHumanRig[] = [];
 
   private propertyGroup = new THREE.Group();
   private plotsGroup = new THREE.Group();
@@ -100,10 +123,10 @@ export class GameScene3D {
   private rushLabelEl: HTMLDivElement;
   private lastRushVisible = false;
   private lastRushKind: 'ojol' | 'vip' | null = null;
-  private orderBubbleEls = new Map<string, HTMLButtonElement>();
+  private orderBubbleEls = new Map<string, OrderBubbleNode>();
   private floatingFx: FloatingDomFx[] = [];
 
-  // Loop & Performance tracking
+  // Loop & Performance tracking + Adaptive DPR Governor
   private rafId = 0;
   private lastTime = 0;
   private elapsed = 0;
@@ -114,6 +137,10 @@ export class GameScene3D {
   private fpsFrames = 0;
   private fpsTimer = 0;
   private currentFps = 60;
+  private targetDpr = 1.15;
+  private adaptiveDpr = 1.15;
+  private lowFpsStreak = 0;
+  private highFpsStreak = 0;
   private shadowTimer = 0;
   private shadowUpdateInterval = 0.25;
   private lastSunPos = new THREE.Vector3(0, -999, 0);
@@ -131,10 +158,10 @@ export class GameScene3D {
     this.store = store;
     this.cb = cb;
 
-    // 1. Stage 1 Core Renderer (ACESFilmicToneMapping + PCFShadowMap + SRGBColorSpace)
+    // 1. Stage 1 Core Renderer (Native Hardware 4x MSAA + ACESFilmicToneMapping + PCFShadowMap)
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: store.state.graphicsQuality === 'low',
+      antialias: true,
       powerPreference: 'high-performance',
       alpha: false,
     });
@@ -193,10 +220,16 @@ export class GameScene3D {
     this.rain = createRainSystem(460);
     this.scene.add(this.rain.points);
 
-    this.characters = new DistrictCharacters(this.scene, this.mats);
+    this.characters = new DistrictCharacters(this.scene, this.mats, this.store.wasmMem);
     this.dramaStaging = new DramaStagingSystem(this.scene, this.mats, this.characters.getHumanLib());
+    this.humanPool = new InstancedHumanPool(this.scene, this.characters.getHumanLib(), 56);
+    this.humanPool.setPedestrianPalettes(this.characters.getPedestrianPalettes());
 
-    // 5. Stage 4 Adaptive Post-Processing Pipeline (GTAO + Subtle Bloom + SMAA + OutputPass)
+    this.glowHalos = new GlowHaloSystem();
+    this.glowHalos.addMany(this.env.lampGlowHalos);
+    this.scene.add(this.glowHalos.points);
+
+    // 5. Adaptive Post-Processing Pipeline (Single-pass MSAA default; 4x MSAA HDR + GTAO + Bloom on Ultra)
     this.postfx = new PostProcessingPipeline(this.renderer, this.scene, this.camDir.camera);
 
     this.hoverRing = new THREE.Mesh(
@@ -238,24 +271,30 @@ export class GameScene3D {
   public applyGraphicsQuality(q: GraphicsQuality) {
     const dpr = window.devicePixelRatio || 1;
     if (q === 'low') {
-      this.renderer.setPixelRatio(0.78);
+      this.targetDpr = 0.78;
+      this.adaptiveDpr = this.targetDpr;
+      this.renderer.setPixelRatio(this.adaptiveDpr);
       this.renderer.shadowMap.enabled = false;
       this.renderer.shadowMap.autoUpdate = false;
       this.sunLight.castShadow = false;
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     } else if (q === 'balanced') {
-      this.renderer.setPixelRatio(Math.min(dpr, 1.15));
+      this.targetDpr = Math.min(dpr, 1.15);
+      this.adaptiveDpr = this.targetDpr;
+      this.renderer.setPixelRatio(this.adaptiveDpr);
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.autoUpdate = false;
       this.sunLight.castShadow = true;
       this.sunLight.shadow.mapSize.set(1024, 1024);
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      this.shadowUpdateInterval = 0.25;
+      this.shadowUpdateInterval = 0.5;
       this.lastSunPos.set(0, -999, 0);
       this.shadowTimer = this.shadowUpdateInterval;
       this.renderer.shadowMap.needsUpdate = true;
     } else {
-      this.renderer.setPixelRatio(Math.min(dpr, 1.45));
+      this.targetDpr = Math.min(dpr, 1.45);
+      this.adaptiveDpr = this.targetDpr;
+      this.renderer.setPixelRatio(this.adaptiveDpr);
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.autoUpdate = false;
       this.sunLight.castShadow = true;
@@ -265,8 +304,11 @@ export class GameScene3D {
       this.shadowTimer = this.shadowUpdateInterval;
       this.renderer.shadowMap.needsUpdate = true;
     }
+    this.lowFpsStreak = 0;
+    this.highFpsStreak = 0;
     this.postfx.setQuality(q);
     this.characters.setShadowsEnabled(q === 'ultra');
+    this.humanPool.setShadowsEnabled(q === 'ultra');
     if (this.sunLight.shadow.map) {
       this.sunLight.shadow.map.dispose();
       this.sunLight.shadow.map = null;
@@ -312,6 +354,26 @@ export class GameScene3D {
 
     this.fairyLightsGroup.visible = s.hasFairyLights;
     this.mascotCat.visible = s.hasMascotCat;
+
+    // Refresh additive glow halos cleanly for streetlamps + active business facade neons
+    this.glowHalos.clear();
+    this.glowHalos.addMany(this.env.lampGlowHalos);
+    if (s.propertyStage >= 2) {
+      this.glowHalos.addMany([
+        { x: -3.8, y: 3.1, z: 1.5, color: '#FDE68A', size: 1.65, nightOnly: true },
+        { x: 0.0, y: 3.1, z: 1.5, color: '#FDE68A', size: 1.65, nightOnly: true },
+        { x: 3.8, y: 3.1, z: 1.5, color: '#FDE68A', size: 1.65, nightOnly: true },
+        { x: 0.0, y: 4.85, z: 1.1, color: '#FBBF24', size: 2.1, nightOnly: true },
+      ]);
+    } else if (s.propertyStage === 1) {
+      this.glowHalos.add({ x: 0.0, y: 2.45, z: 0.8, color: '#FDE68A', size: 1.85, nightOnly: true });
+    }
+    if (s.hasFairyLights) {
+      for (const fx of [-6.3, -2.1, 2.1, 6.3]) {
+        this.glowHalos.add({ x: fx, y: 3.45, z: 4.8, color: '#FEF08A', size: 1.35, nightOnly: true });
+      }
+    }
+    this.glowHalos.rebuildIfNeeded();
 
     if (stageChanged) {
       this.camDir.resetForStage(s.propertyStage);
@@ -410,6 +472,7 @@ export class GameScene3D {
       worldPos: worldPos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.1, 0.7, 0)),
       age: 0,
       life: 1.55,
+      lastOpacity: '1',
     });
   }
 
@@ -586,6 +649,7 @@ export class GameScene3D {
       cloudCover,
     );
     this.env.riverWater.update(this.elapsed, atmo.sunDir, atmo.horizonColor, atmo.sunColor, atmo.nightFactor);
+    this.glowHalos.setLighting(atmo.nightFactor, this.renderer.getPixelRatio(), isOutage && !hasGenset);
     this.postfx.setBloomAtmosphere(atmo.nightFactor, atmo.sunsetFactor);
   }
 
@@ -634,60 +698,107 @@ export class GameScene3D {
       this.lastRushVisible = false;
     }
 
-    // 2. Clickable 3D Customer Order Speech Bubbles!
+    // 2. Zero-Thrash Clickable 3D Customer Order Speech Bubbles (No per-frame innerHTML!)
     const orders = this.store.state.activeOrders;
-    const activeIds = new Set(orders.map((o) => o.id));
-    for (const [id, btn] of this.orderBubbleEls.entries()) {
+    const activeIds = new Set<string>();
+    for (let i = 0; i < orders.length; i++) activeIds.add(orders[i].id);
+
+    for (const [id, node] of this.orderBubbleEls.entries()) {
       if (!activeIds.has(id)) {
-        btn.remove();
+        node.btn.remove();
         this.orderBubbleEls.delete(id);
       }
     }
 
-    const placedBubbles: { btn: HTMLButtonElement; sx: number; sy: number }[] = [];
+    const placedBubbles: { sx: number; sy: number }[] = [];
+    const padX = w < 520 ? 58 : 78;
+    const padTop = w < 520 ? 124 : 114;
+    const padBot = w < 520 ? 96 : 108;
+    const minDx = w < 520 ? 116 : 122;
+    const minDy = 48;
 
     for (const ord of orders) {
-      let btn = this.orderBubbleEls.get(ord.id);
-      if (!btn) {
-        btn = document.createElement('button');
+      let node = this.orderBubbleEls.get(ord.id);
+      if (!node) {
+        const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'world-order-bubble';
         btn.dataset.orderId = ord.id;
+        btn.style.display = 'none';
         btn.addEventListener('click', (e) => {
           e.stopPropagation();
           this.store.serveOrder(ord.id);
         });
+
+        const topSpan = document.createElement('span');
+        topSpan.className = 'bubble-top';
+        const emojiText = document.createTextNode('');
+        const priceEl = document.createElement('span');
+        priceEl.className = 'bubble-price';
+        topSpan.append(emojiText, priceEl);
+
+        const barSpan = document.createElement('span');
+        barSpan.className = 'bubble-bar';
+        const fillEl = document.createElement('span');
+        fillEl.className = 'bubble-bar-fill';
+        barSpan.appendChild(fillEl);
+
+        btn.append(topSpan, barSpan);
         this.labelsLayer.appendChild(btn);
-        this.orderBubbleEls.set(ord.id, btn);
+
+        const estKey = `${ord.qty}_${ord.unitPrice}`;
+        node = {
+          btn,
+          emojiText,
+          priceEl,
+          fillEl,
+          estKey,
+          estTotalStr: formatRp(ord.qty * ord.unitPrice, true),
+          lastX: -9999,
+          lastY: -9999,
+          lastVisible: false,
+          lastClass: 'world-order-bubble',
+          lastTopPrefix: '',
+          lastPriceText: '',
+          lastFillPct: -1,
+        };
+        this.orderBubbleEls.set(ord.id, node);
       }
 
       if (isRearView) {
-        btn.style.display = 'none';
+        if (node.lastVisible) {
+          node.btn.style.display = 'none';
+          node.lastVisible = false;
+        }
         continue;
       }
 
       const headPos = this.characters.getOrderHeadPosition(ord.id);
       if (!headPos) {
-        btn.style.display = 'none';
+        if (node.lastVisible) {
+          node.btn.style.display = 'none';
+          node.lastVisible = false;
+        }
         continue;
       }
       this.scratchVec.copy(headPos).project(cam);
       if (this.scratchVec.z >= 1) {
-        btn.style.display = 'none';
+        if (node.lastVisible) {
+          node.btn.style.display = 'none';
+          node.lastVisible = false;
+        }
         continue;
       }
       const sx = (this.scratchVec.x * 0.5 + 0.5) * w;
       let sy = (-this.scratchVec.y * 0.5 + 0.5) * h;
-      const padX = w < 520 ? 58 : 78;
-      const padTop = w < 520 ? 124 : 114;
-      const padBot = w < 520 ? 96 : 108;
       if (sx < padX || sx > w - padX || sy < padTop || sy > h - padBot) {
-        btn.style.display = 'none';
+        if (node.lastVisible) {
+          node.btn.style.display = 'none';
+          node.lastVisible = false;
+        }
         continue;
       }
 
-      const minDx = w < 520 ? 116 : 122;
-      const minDy = 48;
       for (let pass = 0; pass < 3; pass++) {
         let moved = false;
         for (const prev of placedBubbles) {
@@ -699,24 +810,60 @@ export class GameScene3D {
         if (!moved) break;
       }
       if (sy < padTop) {
-        btn.style.display = 'none';
+        if (node.lastVisible) {
+          node.btn.style.display = 'none';
+          node.lastVisible = false;
+        }
         continue;
       }
-      placedBubbles.push({ btn, sx, sy });
+      placedBubbles.push({ sx, sy });
 
       const isServing = ord.status === 'serving';
       const patPct = Math.max(0, Math.min(100, Math.round((ord.patienceLeft / Math.max(1, ord.maxPatience)) * 100)));
       const fillPct = isServing ? Math.round(ord.serveProgress * 100) : patPct;
       const isUrgent = !isServing && patPct < 30;
+      const cls = isServing
+        ? 'world-order-bubble is-serving'
+        : isUrgent
+          ? 'world-order-bubble is-urgent'
+          : 'world-order-bubble';
 
-      btn.style.display = 'flex';
-      btn.className = `world-order-bubble ${isServing ? 'is-serving' : isUrgent ? 'is-urgent' : ''}`;
-      btn.style.transform = `translate3d(${sx}px, ${sy}px, 0) translate(-50%, -100%)`;
-      const estTotal = formatRp(ord.qty * ord.unitPrice, true);
-      btn.innerHTML = `
-        <span class="bubble-top">${ord.emoji} x${ord.qty} <span class="bubble-price">${isServing ? 'Racik...' : estTotal}</span></span>
-        <span class="bubble-bar"><span class="bubble-bar-fill" style="width:${fillPct}%"></span></span>
-      `;
+      if (!node.lastVisible) {
+        node.btn.style.display = 'flex';
+        node.lastVisible = true;
+      }
+      if (node.lastClass !== cls) {
+        node.btn.className = cls;
+        node.lastClass = cls;
+      }
+      if (Math.abs(sx - node.lastX) >= 0.5 || Math.abs(sy - node.lastY) >= 0.5) {
+        node.lastX = sx;
+        node.lastY = sy;
+        node.btn.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+      }
+
+      const curEstKey = `${ord.qty}_${ord.unitPrice}`;
+      if (curEstKey !== node.estKey) {
+        node.estKey = curEstKey;
+        node.estTotalStr = formatRp(ord.qty * ord.unitPrice, true);
+      }
+
+      const topPrefix = `${ord.emoji} x${ord.qty} `;
+      if (node.lastTopPrefix !== topPrefix) {
+        node.lastTopPrefix = topPrefix;
+        node.emojiText.nodeValue = topPrefix;
+      }
+
+      const priceText = isServing ? 'Racik...' : node.estTotalStr;
+      if (node.lastPriceText !== priceText) {
+        node.lastPriceText = priceText;
+        node.priceEl.textContent = priceText;
+      }
+
+      if (node.lastFillPct !== fillPct) {
+        node.lastFillPct = fillPct;
+        node.fillEl.style.width = `${fillPct}%`;
+      }
     }
 
     // 3. Floating Sale Popups
@@ -734,8 +881,12 @@ export class GameScene3D {
       this.scratchVec.project(cam);
       const sx = (this.scratchVec.x * 0.5 + 0.5) * w;
       const sy = (-this.scratchVec.y * 0.5 + 0.5) * h;
-      fx.el.style.transform = `translate3d(${sx}px, ${sy}px, 0) translate(-50%, -100%) scale(${0.92 + (1 - p) * 0.16})`;
-      fx.el.style.opacity = String(p > 0.72 ? Math.max(0, 1 - (p - 0.72) / 0.28) : 1);
+      fx.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%) scale(${(0.92 + (1 - p) * 0.16).toFixed(3)})`;
+      const op = (p > 0.72 ? Math.max(0, 1 - (p - 0.72) / 0.28) : 1).toFixed(2);
+      if (fx.lastOpacity !== op) {
+        fx.lastOpacity = op;
+        fx.el.style.opacity = op;
+      }
     }
   }
 
@@ -813,16 +964,21 @@ export class GameScene3D {
         this.shadowTimer = 0;
         if (this.store.state.graphicsQuality === 'ultra') {
           this.renderer.shadowMap.needsUpdate = true;
-        } else if (this.lastSunPos.distanceToSquared(this.sunLight.position) > 0.015) {
+        } else if (this.lastSunPos.distanceToSquared(this.sunLight.position) > 0.65) {
           this.lastSunPos.copy(this.sunLight.position);
           this.renderer.shadowMap.needsUpdate = true;
         }
       }
     }
+    this.activeRigsScratch.length = 0;
+    this.characters.collectActiveRigs(this.activeRigsScratch);
+    this.dramaStaging.collectActiveRigs(this.activeRigsScratch);
+    this.humanPool.syncCombined(this.characters.getPedestrianBuffers(), this.activeRigsScratch);
+
     this.postfx.render();
     this.updateProjectedOverlays(dt);
 
-    // 7. FPS Counter
+    // 7. FPS Counter & Adaptive DPR Governor
     this.fpsFrames++;
     this.fpsTimer += dt;
     if (this.fpsTimer >= 0.5) {
@@ -830,6 +986,30 @@ export class GameScene3D {
       this.cb.onFps?.(this.currentFps);
       this.fpsFrames = 0;
       this.fpsTimer = 0;
+
+      if (this.store.state.graphicsQuality === 'balanced' && this.elapsed > 3.0) {
+        if (this.currentFps < 46) {
+          this.lowFpsStreak++;
+          this.highFpsStreak = 0;
+          if (this.lowFpsStreak >= 3 && this.adaptiveDpr > 0.78) {
+            this.adaptiveDpr = Math.max(0.75, Number((this.adaptiveDpr - 0.15).toFixed(2)));
+            this.renderer.setPixelRatio(this.adaptiveDpr);
+            this.handleResize();
+            this.lowFpsStreak = 0;
+          }
+        } else if (this.currentFps >= 57) {
+          this.highFpsStreak++;
+          this.lowFpsStreak = 0;
+          if (this.highFpsStreak >= 6 && this.adaptiveDpr < this.targetDpr) {
+            this.adaptiveDpr = Math.min(this.targetDpr, Number((this.adaptiveDpr + 0.1).toFixed(2)));
+            this.renderer.setPixelRatio(this.adaptiveDpr);
+            this.handleResize();
+            this.highFpsStreak = 0;
+          }
+        } else {
+          this.lowFpsStreak = 0;
+        }
+      }
     }
   };
 
@@ -846,10 +1026,21 @@ export class GameScene3D {
     win.__APP_STATE__ = this.store.state;
     win.__SCENE_DIAGNOSTICS__ = () => {
       const info = this.renderer.info;
+      const byRoot: Record<string, number> = {};
+      for (const child of this.scene.children) {
+        let count = 0;
+        child.traverse((o) => {
+          if (!o.visible) return;
+          if (o instanceof THREE.InstancedMesh && o.count > 0) count++;
+          else if (o instanceof THREE.Mesh && !(o instanceof THREE.InstancedMesh)) count++;
+        });
+        if (count > 0) byRoot[child.name || child.type] = count;
+      }
       return {
         ready: true,
         fps: this.currentFps,
         drawCalls: info.render.calls,
+        meshesByRoot: byRoot,
         triangles: info.render.triangles,
         geometries: info.memory.geometries,
         textures: info.memory.textures,
@@ -1064,13 +1255,15 @@ export class GameScene3D {
 
     // Clean up DOM overlay nodes
     this.rushLabelEl.remove();
-    for (const btn of this.orderBubbleEls.values()) btn.remove();
+    for (const node of this.orderBubbleEls.values()) node.btn.remove();
     this.orderBubbleEls.clear();
     for (const fx of this.floatingFx) fx.el.remove();
     this.floatingFx.length = 0;
 
     // Complete GPU memory disposal across every 3D subsystem!
     this.postfx.dispose();
+    this.glowHalos.dispose();
+    this.humanPool.dispose();
     this.hdri.dispose();
     this.dramaStaging.dispose();
     this.characters.dispose();

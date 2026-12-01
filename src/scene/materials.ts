@@ -27,8 +27,8 @@ export class MaterialLibrary {
   public readonly neighborhoodLampMaterials: THREE.MeshStandardMaterial[] = [];
 
   public readonly matGrass: THREE.MeshStandardMaterial;
-  public readonly matAsphalt: THREE.MeshPhysicalMaterial;
-  public readonly matAsphaltSide: THREE.MeshPhysicalMaterial;
+  public readonly matAsphalt: THREE.MeshStandardMaterial;
+  public readonly matAsphaltSide: THREE.MeshStandardMaterial;
   public readonly matSidewalk: THREE.MeshStandardMaterial;
   public readonly matCobble: THREE.MeshStandardMaterial;
   public readonly matCeramicTile: THREE.MeshStandardMaterial;
@@ -112,32 +112,28 @@ export class MaterialLibrary {
       }),
     );
 
-    // Photorealistic GTA Wet-Capable Asphalt PBR Material
+    // Photorealistic GTA Wet-Capable Asphalt PBR Material (Single-Pass Standard + HDRI IBL)
     this.matAsphalt = this.registerShared(
-      new THREE.MeshPhysicalMaterial({
+      new THREE.MeshStandardMaterial({
         map: asphaltTex,
         normalMap: asphaltNorm,
         normalScale: new THREE.Vector2(0.55, 0.55),
         roughnessMap: asphaltRough,
-        roughness: 0.82,
-        metalness: 0.04,
-        clearcoat: 0.16,
-        clearcoatRoughness: 0.18,
-        envMapIntensity: 1.35,
+        roughness: 0.78,
+        metalness: 0.08,
+        envMapIntensity: 1.4,
       }),
     );
 
     this.matAsphaltSide = this.registerShared(
-      new THREE.MeshPhysicalMaterial({
+      new THREE.MeshStandardMaterial({
         map: asphaltSideTex,
         normalMap: asphaltNorm,
         normalScale: new THREE.Vector2(0.45, 0.45),
         roughnessMap: asphaltRough,
-        roughness: 0.86,
-        metalness: 0.03,
-        clearcoat: 0.1,
-        clearcoatRoughness: 0.24,
-        envMapIntensity: 1.15,
+        roughness: 0.84,
+        metalness: 0.06,
+        envMapIntensity: 1.2,
       }),
     );
 
@@ -526,18 +522,17 @@ export class MaterialLibrary {
   }
 
   /**
-   * Dynamically adjusts wet-asphalt clearcoat & reflection intensity for rain, golden hour & night!
+   * Dynamically adjusts wet-asphalt PBR roughness, metalness & HDRI reflection for rain, golden hour & night.
    */
   public setWetness(wetness: number) {
     const w = Math.max(0, Math.min(1, wetness));
-    this.matAsphalt.roughness = 0.88 - w * 0.56;
-    this.matAsphalt.clearcoat = 0.1 + w * 0.85;
-    this.matAsphalt.clearcoatRoughness = 0.26 - w * 0.2;
-    this.matAsphalt.envMapIntensity = 1.15 + w * 1.1;
+    this.matAsphalt.roughness = 0.88 - w * 0.64;
+    this.matAsphalt.metalness = 0.06 + w * 0.16;
+    this.matAsphalt.envMapIntensity = 1.25 + w * 1.15;
 
-    this.matAsphaltSide.roughness = 0.9 - w * 0.46;
-    this.matAsphaltSide.clearcoat = 0.08 + w * 0.65;
-    this.matAsphaltSide.clearcoatRoughness = 0.28 - w * 0.18;
+    this.matAsphaltSide.roughness = 0.9 - w * 0.52;
+    this.matAsphaltSide.metalness = 0.04 + w * 0.1;
+    this.matAsphaltSide.envMapIntensity = 1.05 + w * 0.9;
   }
 
   private registerShared<T extends THREE.Material>(mat: T): T {
