@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { addInstanced, type MaterialLibrary } from './materials';
+import { addInstanced, disposeGroupChildren, type MaterialLibrary } from './materials';
+import { SPATIAL } from './world/SpatialLayout';
 
 export type TrafficPhase =
   | 'VEHICLES_GREEN'
@@ -9,28 +10,35 @@ export type TrafficPhase =
   | 'PED_FLASH'
   | 'POST_PED_RED';
 
+/**
+ * Re-exported ROAD_GEOMETRY derived directly from SpatialLayout (Authentic Indonesian Left-Hand Traffic!).
+ * - Eastbound (-> +X): North half (driver's LEFT side)
+ * - Westbound (<- -X): South half (driver's LEFT side)
+ */
 export const ROAD_GEOMETRY = {
-  roadCenterZ: 10.0,
-  roadMinZ: 7.2,
-  roadMaxZ: 12.8,
-  westboundCarZ: 8.95,
-  westboundMotorZ: 7.68,
-  eastboundCarZ: 11.05,
-  eastboundMotorZ: 12.32,
-  northSidewalkZ: 6.28,
-  northCurbWaitZ: 6.72,
-  southSidewalkZ: 14.0,
-  southCurbWaitZ: 13.28,
-  crosswalkHalfX: 2.15,
-  eastboundStopX: -3.65,
-  westboundStopX: 3.65,
+  roadCenterZ: SPATIAL.roadCenterZ,
+  roadMinZ: SPATIAL.roadMinZ,
+  roadMaxZ: SPATIAL.roadMaxZ,
+  eastboundCarZ: SPATIAL.eastboundCarZ,
+  eastboundMotorZ: SPATIAL.eastboundMotorZ,
+  westboundCarZ: SPATIAL.westboundCarZ,
+  westboundMotorZ: SPATIAL.westboundMotorZ,
+  northSidewalkZ: SPATIAL.northSidewalkZ,
+  northCurbWaitZ: SPATIAL.northCurbWaitZ,
+  southSidewalkZ: SPATIAL.southSidewalkZ,
+  southCurbWaitZ: SPATIAL.southCurbWaitZ,
+  crosswalkHalfX: SPATIAL.crosswalkHalfX,
+  eastboundStopX: SPATIAL.eastboundStopX,
+  westboundStopX: SPATIAL.westboundStopX,
 } as const;
 
 /**
  * Authentic Indonesian APILL (Alat Pemberi Isyarat Lalu Lintas) Pelican Crosswalk System.
- * Features twin cantilevered vehicle signal poles (Red/Yellow/Green lenses with visors),
- * dual pedestrian Walk/Stop signals, tactile curb ramps, and a real collision-safe multi-phase
- * state machine with dynamic clearance interlocks.
+ * Upgraded for Stage 2:
+ * - Positioned cleanly outside pedestrian waiting zones (`x = ±3.55, z = 7.06 / 12.94`)
+ * - Taller clearance (`5.15m`) so cantilever arms NEVER obstruct the Gerobak/Ruko view or clip vehicles
+ * - Faces incoming Indonesian Left-Hand Traffic correctly (North-East pole faces -X Eastbound; South-West pole faces +X Westbound!)
+ * - Full GPU dispose() cleanup
  */
 export class TrafficLightSystem {
   public readonly group = new THREE.Group();
@@ -49,58 +57,57 @@ export class TrafficLightSystem {
   constructor(parent: THREE.Object3D, mats: MaterialLibrary) {
     this.group.name = 'apill_traffic_light_system';
 
-    // Dedicated dynamic emissive lens materials (mutated in-place, zero per-frame allocations)
     this.matVehRed = new THREE.MeshStandardMaterial({
       color: '#451212',
       emissive: new THREE.Color('#FF2A2A'),
-      emissiveIntensity: 0.04,
-      roughness: 0.2,
-      metalness: 0.1,
+      emissiveIntensity: 0.05,
+      roughness: 0.18,
+      metalness: 0.08,
     });
     this.matVehYellow = new THREE.MeshStandardMaterial({
       color: '#4A3A0E',
       emissive: new THREE.Color('#FFB800'),
-      emissiveIntensity: 0.04,
-      roughness: 0.2,
-      metalness: 0.1,
+      emissiveIntensity: 0.05,
+      roughness: 0.18,
+      metalness: 0.08,
     });
     this.matVehGreen = new THREE.MeshStandardMaterial({
       color: '#0D3B26',
       emissive: new THREE.Color('#16E06B'),
-      emissiveIntensity: 1.45,
-      roughness: 0.2,
-      metalness: 0.1,
+      emissiveIntensity: 1.55,
+      roughness: 0.18,
+      metalness: 0.08,
     });
     this.matPedRed = new THREE.MeshStandardMaterial({
       color: '#451212',
       emissive: new THREE.Color('#FF2E2E'),
-      emissiveIntensity: 1.3,
-      roughness: 0.25,
-      metalness: 0.08,
+      emissiveIntensity: 1.35,
+      roughness: 0.22,
+      metalness: 0.06,
     });
     this.matPedGreen = new THREE.MeshStandardMaterial({
       color: '#0D3B26',
       emissive: new THREE.Color('#10E872'),
-      emissiveIntensity: 0.04,
-      roughness: 0.25,
-      metalness: 0.08,
+      emissiveIntensity: 0.05,
+      roughness: 0.22,
+      metalness: 0.06,
     });
 
-    // Build Pole 1 (North-East corner: controls Westbound traffic coming from +X & faces South crosswalk)
-    // Build Pole 2 (South-West corner: controls Eastbound traffic coming from -X & faces North crosswalk)
     this.buildTwinApillPoles(mats);
-
     this.applyLensVisuals(0);
     parent.add(this.group);
   }
 
   private buildTwinApillPoles(mats: MaterialLibrary) {
+    // Indonesian Left-Hand Traffic facing:
+    // - North-East pole (x=+3.55, z=7.06) faces -X (Eastbound cars approaching from left on north lane)
+    // - South-West pole (x=-3.55, z=12.94) faces +X (Westbound cars approaching from right on south lane)
     const poles: { poleX: number; poleZ: number; armDirZ: 1 | -1; faceDirX: 1 | -1 }[] = [
-      { poleX: 3.15, poleZ: 6.9, armDirZ: 1, faceDirX: 1 },
-      { poleX: -3.15, poleZ: 13.1, armDirZ: -1, faceDirX: -1 },
+      { poleX: SPATIAL.apillNorthPoleX, poleZ: SPATIAL.apillNorthPoleZ, armDirZ: 1, faceDirX: -1 },
+      { poleX: SPATIAL.apillSouthPoleX, poleZ: SPATIAL.apillSouthPoleZ, armDirZ: -1, faceDirX: 1 },
     ];
-    const armLen = 2.35;
-    const baseY = 0.12;
+    const armLen = 2.2;
+    const baseY = 0.14;
 
     const baseSpecs: { pos: [number, number, number] }[] = [];
     const stripeSpecs: { pos: [number, number, number] }[] = [];
@@ -120,17 +127,17 @@ export class TrafficLightSystem {
     const btnSpecs: { pos: [number, number, number] }[] = [];
 
     for (const p of poles) {
-      baseSpecs.push({ pos: [p.poleX, baseY + 0.21, p.poleZ] });
-      stripeSpecs.push({ pos: [p.poleX, baseY + 0.92, p.poleZ] });
-      mastSpecs.push({ pos: [p.poleX, baseY + 2.62, p.poleZ] });
-      armSpecs.push({ pos: [p.poleX, baseY + 4.65, p.poleZ + p.armDirZ * (armLen * 0.5)], rotX: Math.PI / 2 });
-      braceSpecs.push({ pos: [p.poleX, baseY + 4.22, p.poleZ + p.armDirZ * 0.45], rotX: p.armDirZ * 0.72 });
-      collarSpecs.push({ pos: [p.poleX, baseY + 4.72, p.poleZ] });
+      baseSpecs.push({ pos: [p.poleX, baseY + 0.18, p.poleZ] });
+      stripeSpecs.push({ pos: [p.poleX, baseY + 0.88, p.poleZ] });
+      mastSpecs.push({ pos: [p.poleX, baseY + 2.85, p.poleZ] });
+      armSpecs.push({ pos: [p.poleX, baseY + 5.05, p.poleZ + p.armDirZ * (armLen * 0.5)], rotX: Math.PI / 2 });
+      braceSpecs.push({ pos: [p.poleX, baseY + 4.62, p.poleZ + p.armDirZ * 0.44], rotX: p.armDirZ * 0.72 });
+      collarSpecs.push({ pos: [p.poleX, baseY + 5.12, p.poleZ] });
 
       const vehRotY = p.faceDirX === 1 ? Math.PI / 2 : -Math.PI / 2;
       const headPositions: [number, number, number][] = [
-        [p.poleX, baseY + 4.48, p.poleZ + p.armDirZ * (armLen - 0.35)],
-        [p.poleX + p.faceDirX * 0.16, baseY + 3.05, p.poleZ],
+        [p.poleX, baseY + 4.86, p.poleZ + p.armDirZ * (armLen - 0.34)],
+        [p.poleX + p.faceDirX * 0.16, baseY + 3.25, p.poleZ],
       ];
 
       for (const [hx, hy, hz] of headPositions) {
@@ -138,45 +145,43 @@ export class TrafficLightSystem {
         backPlateSpecs.push({ pos: [hx - p.faceDirX * 0.15, hy, hz], rotY: vehRotY });
         const lensX = hx + p.faceDirX * 0.17;
         const hoodX = hx + p.faceDirX * 0.23;
-        redLensSpecs.push({ pos: [lensX, hy + 0.32, hz], rotZ: Math.PI / 2 });
+        redLensSpecs.push({ pos: [lensX, hy + 0.3, hz], rotZ: Math.PI / 2 });
         yellowLensSpecs.push({ pos: [lensX, hy, hz], rotZ: Math.PI / 2 });
-        greenLensSpecs.push({ pos: [lensX, hy - 0.32, hz], rotZ: Math.PI / 2 });
-        hoodSpecs.push({ pos: [hoodX, hy + 0.45, hz], rotY: vehRotY });
-        hoodSpecs.push({ pos: [hoodX, hy + 0.13, hz], rotY: vehRotY });
-        hoodSpecs.push({ pos: [hoodX, hy - 0.19, hz], rotY: vehRotY });
+        greenLensSpecs.push({ pos: [lensX, hy - 0.3, hz], rotZ: Math.PI / 2 });
+        hoodSpecs.push({ pos: [hoodX, hy + 0.42, hz], rotY: vehRotY });
+        hoodSpecs.push({ pos: [hoodX, hy + 0.12, hz], rotY: vehRotY });
+        hoodSpecs.push({ pos: [hoodX, hy - 0.18, hz], rotY: vehRotY });
       }
 
-      // Pedestrian Crossing Signal Box (Red Stop / Green Walk) + Yellow Push-Button Box
       const pedRotY = p.armDirZ > 0 ? 0 : Math.PI;
-      const pedX = p.poleX - p.faceDirX * 0.15;
+      const pedX = p.poleX + p.faceDirX * 0.14;
       const pedZ = p.poleZ;
       pedHousingSpecs.push({ pos: [pedX, baseY + 2.48, pedZ], rotY: pedRotY });
-      pedRedSpecs.push({ pos: [pedX, baseY + 2.64, pedZ + p.armDirZ * 0.12], rotY: pedRotY });
-      pedGreenSpecs.push({ pos: [pedX, baseY + 2.32, pedZ + p.armDirZ * 0.12], rotY: pedRotY });
-      btnSpecs.push({ pos: [pedX, baseY + 1.18, pedZ] });
+      pedRedSpecs.push({ pos: [pedX, baseY + 2.63, pedZ + p.armDirZ * 0.12], rotY: pedRotY });
+      pedGreenSpecs.push({ pos: [pedX, baseY + 2.33, pedZ + p.armDirZ * 0.12], rotY: pedRotY });
+      btnSpecs.push({ pos: [pedX, baseY + 1.15, pedZ] });
     }
 
-    // Batch entire twin-pole APILL structure into compact InstancedMesh draw calls!
-    addInstanced(this.group, mats.cyl(0.24, 0.28, 0.42, 10), mats.matConcrete, baseSpecs, { castShadow: true });
-    addInstanced(this.group, mats.cyl(0.115, 0.125, 1.0, 10), mats.awning('#FACC15', '#1F2937'), stripeSpecs);
-    addInstanced(this.group, mats.cyl(0.095, 0.11, 4.45, 10), mats.matDarkMetal, mastSpecs, { castShadow: true });
-    addInstanced(this.group, mats.cyl(0.068, 0.082, armLen, 8), mats.matDarkMetal, armSpecs, { castShadow: true });
-    addInstanced(this.group, mats.cyl(0.036, 0.036, 1.15, 6), mats.matDarkMetal, braceSpecs);
-    addInstanced(this.group, mats.cyl(0.108, 0.108, 0.08, 10), mats.matWhite, collarSpecs);
+    addInstanced(this.group, mats.cyl(0.2, 0.24, 0.36, 10), mats.matConcrete, baseSpecs, { castShadow: true });
+    addInstanced(this.group, mats.cyl(0.1, 0.11, 0.96, 10), mats.awning('#FACC15', '#1F2937'), stripeSpecs);
+    addInstanced(this.group, mats.cyl(0.085, 0.1, 4.95, 10), mats.matDarkMetal, mastSpecs, { castShadow: true });
+    addInstanced(this.group, mats.cyl(0.062, 0.075, armLen, 8), mats.matDarkMetal, armSpecs, { castShadow: true });
+    addInstanced(this.group, mats.cyl(0.032, 0.032, 1.1, 6), mats.matDarkMetal, braceSpecs);
+    addInstanced(this.group, mats.cyl(0.095, 0.095, 0.08, 10), mats.matWhite, collarSpecs);
 
-    addInstanced(this.group, mats.box(0.36, 1.08, 0.34), mats.matRubber, housingSpecs, { castShadow: true });
-    addInstanced(this.group, mats.box(0.46, 1.18, 0.05), mats.solid('#1E293B', 0.7), backPlateSpecs);
-    addInstanced(this.group, mats.box(0.28, 0.045, 0.16), mats.matRubber, hoodSpecs);
+    addInstanced(this.group, mats.box(0.32, 1.0, 0.3), mats.matRubber, housingSpecs, { castShadow: true });
+    addInstanced(this.group, mats.box(0.42, 1.1, 0.045), mats.solid('#1E293B', 0.65), backPlateSpecs);
+    addInstanced(this.group, mats.box(0.26, 0.04, 0.15), mats.matRubber, hoodSpecs);
 
-    const lensGeo = mats.cyl(0.13, 0.13, 0.065, 12);
+    const lensGeo = mats.cyl(0.115, 0.115, 0.06, 12);
     addInstanced(this.group, lensGeo, this.matVehRed, redLensSpecs);
     addInstanced(this.group, lensGeo, this.matVehYellow, yellowLensSpecs);
     addInstanced(this.group, lensGeo, this.matVehGreen, greenLensSpecs);
 
-    addInstanced(this.group, mats.box(0.34, 0.68, 0.24), mats.matRubber, pedHousingSpecs);
-    addInstanced(this.group, mats.box(0.23, 0.23, 0.055), this.matPedRed, pedRedSpecs);
-    addInstanced(this.group, mats.box(0.23, 0.23, 0.055), this.matPedGreen, pedGreenSpecs);
-    addInstanced(this.group, mats.box(0.14, 0.24, 0.14), mats.solid('#FACC15', 0.45), btnSpecs);
+    addInstanced(this.group, mats.box(0.3, 0.64, 0.22), mats.matRubber, pedHousingSpecs);
+    addInstanced(this.group, mats.box(0.21, 0.21, 0.05), this.matPedRed, pedRedSpecs);
+    addInstanced(this.group, mats.box(0.21, 0.21, 0.05), this.matPedGreen, pedGreenSpecs);
+    addInstanced(this.group, mats.box(0.13, 0.22, 0.13), mats.solid('#FACC15', 0.42), btnSpecs);
   }
 
   public shouldVehiclesStop(): boolean {
@@ -211,9 +216,7 @@ export class TrafficLightSystem {
 
     switch (this.phase) {
       case 'VEHICLES_GREEN': {
-        // Real Indonesian Pelican crosswalk logic:
-        // If pedestrians press the button / wait at curb, shorten green smoothly (min 4.8s, else full 11.5s)
-        const minGreen = this.lastPedWaitingCount > 0 ? 5.2 : 11.5;
+        const minGreen = this.lastPedWaitingCount > 0 ? 5.4 : 11.5;
         if (this.phaseTimer >= minGreen) {
           this.phase = 'VEHICLES_YELLOW';
           this.phaseTimer = 0;
@@ -228,7 +231,6 @@ export class TrafficLightSystem {
         break;
       }
       case 'ALL_RED_CLEAR': {
-        // Safety clearance: wait at least 1.4s AND until zero vehicles remain inside the crosswalk!
         if (this.phaseTimer >= 1.4 && (!crosswalkHasVehicle || this.phaseTimer >= 4.5)) {
           this.phase = 'PED_GREEN';
           this.phaseTimer = 0;
@@ -250,7 +252,6 @@ export class TrafficLightSystem {
         break;
       }
       case 'POST_PED_RED': {
-        // Safety interlock: NEVER turn vehicle green while ANY pedestrian is still on the asphalt!
         if (this.phaseTimer >= 1.2 && (!crosswalkHasPed || this.phaseTimer >= 8.0)) {
           this.phase = 'VEHICLES_GREEN';
           this.phaseTimer = 0;
@@ -271,23 +272,24 @@ export class TrafficLightSystem {
     const pedGreenOn = this.phase === 'PED_GREEN' || (this.phase === 'PED_FLASH' && pedBlinkOn);
     const pedRedOn = !pedGreenOn && this.phase !== 'PED_FLASH';
 
-    this.matVehRed.emissiveIntensity = vehRedOn ? 1.65 : 0.04;
+    this.matVehRed.emissiveIntensity = vehRedOn ? 1.85 : 0.04;
     this.matVehRed.color.set(vehRedOn ? '#FF4D4D' : '#3E1414');
 
-    this.matVehYellow.emissiveIntensity = vehYellowOn ? 1.6 : 0.04;
+    this.matVehYellow.emissiveIntensity = vehYellowOn ? 1.75 : 0.04;
     this.matVehYellow.color.set(vehYellowOn ? '#FFD13B' : '#443510');
 
-    this.matVehGreen.emissiveIntensity = vehGreenOn ? 1.55 : 0.04;
+    this.matVehGreen.emissiveIntensity = vehGreenOn ? 1.65 : 0.04;
     this.matVehGreen.color.set(vehGreenOn ? '#22F07A' : '#0E3522');
 
-    this.matPedRed.emissiveIntensity = pedRedOn ? 1.45 : 0.04;
+    this.matPedRed.emissiveIntensity = pedRedOn ? 1.55 : 0.04;
     this.matPedRed.color.set(pedRedOn ? '#FF4D4D' : '#3E1414');
 
-    this.matPedGreen.emissiveIntensity = pedGreenOn ? 1.5 : 0.04;
+    this.matPedGreen.emissiveIntensity = pedGreenOn ? 1.6 : 0.04;
     this.matPedGreen.color.set(pedGreenOn ? '#22F07A' : '#0E3522');
   }
 
   public dispose() {
+    disposeGroupChildren(this.group);
     this.matVehRed.dispose();
     this.matVehYellow.dispose();
     this.matVehGreen.dispose();

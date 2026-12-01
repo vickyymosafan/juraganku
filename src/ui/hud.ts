@@ -626,6 +626,8 @@ export class HudController {
       this.openPanel('plot-detail', pick.id);
     } else if (pick.kind === 'stage-upgrade') {
       this.openPanel('stalls');
+    } else if (pick.kind === 'drama') {
+      this.openPanel('events');
     } else if (pick.kind === 'npc') {
       if (pick.id === 'bang_tigor' && this.store.getUnresolvedEventsCount() > 0) {
         this.openPanel('events');

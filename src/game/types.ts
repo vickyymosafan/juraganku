@@ -416,7 +416,7 @@ export interface WorldSaleBurst {
 }
 
 export interface Interactive3DPick {
-  kind: 'order' | 'stall' | 'plot' | 'ojol' | 'vip' | 'npc' | 'stage-upgrade';
+  kind: 'order' | 'stall' | 'plot' | 'ojol' | 'vip' | 'npc' | 'stage-upgrade' | 'drama';
   id: string;
   label: string;
   sublabel?: string;

@@ -2,16 +2,19 @@ import * as THREE from 'three';
 import { PARTNERS } from '../game/catalog';
 import type { ActiveCustomerOrder, GameState, Interactive3DPick } from '../game/types';
 import {
-  applyWalkPoseToRig,
+  attachCarriedProp,
   computeWalkPose,
   HumanRigLibrary,
   type ArticulatedHumanRig,
+  type CarriedPropKind,
   type HeadwearKind,
+  type HumanAnimator,
   type HumanAppearance,
   type WalkPose,
 } from './humanRig';
 import { addInstanced, disposeGroupChildren, type MaterialLibrary } from './materials';
 import { ROAD_GEOMETRY, type TrafficLightSystem } from './trafficLight';
+import { computeObstacleAvoidance, getSurfaceHeight, SPATIAL } from './world/SpatialLayout';
 
 type PedestrianState = 'sidewalk' | 'approaching_curb' | 'waiting_curb' | 'crossing';
 
@@ -35,6 +38,7 @@ interface Pedestrian {
 interface Vehicle {
   group: THREE.Group;
   wheels: THREE.Object3D[];
+  brakeMesh: THREE.Mesh | null;
   wheelRadius: number;
   halfLength: number;
   isMotor: boolean;
@@ -67,22 +71,37 @@ export interface ActiveRushOrder {
 
 interface QueuedActorSlot {
   orderId: string;
+  stallId: string;
   rig: ArticulatedHumanRig;
+  animator: HumanAnimator;
   ring: THREE.Mesh;
   hitbox: THREE.Mesh;
   curPos: THREE.Vector3;
   targetPos: THREE.Vector3;
   rotY: number;
-  walkPhase: number;
-  walkBlend: number;
+  isWalking: boolean;
   seed: number;
 }
 
 interface StoryNpcRig {
   id: 'pak_harjo' | 'bu_rt' | 'bang_tigor' | 'mbak_rara';
   rig: ArticulatedHumanRig;
+  animator: HumanAnimator;
   beacon: THREE.Mesh;
   seed: number;
+}
+
+interface CrewActor {
+  stallId: string;
+  rig: ArticulatedHumanRig;
+  animator: HumanAnimator;
+  handoverTimer: number;
+  seed: number;
+}
+
+interface AmbientCitizen {
+  rig: ArticulatedHumanRig;
+  animator: HumanAnimator;
 }
 
 const PED_COUNT = 12;
@@ -116,15 +135,10 @@ function lerpAngle(current: number, target: number, alpha: number): number {
   return current + diff * alpha;
 }
 
-function samplePedestrianGroundY(z: number): number {
-  if (z <= 7.08 || z >= 12.92) return 0.16;
-  if (z >= 7.3 && z <= 12.7) return 0.095;
-  if (z < 7.3) {
-    const t = (z - 7.08) / (7.3 - 7.08);
-    return 0.16 + (0.095 - 0.16) * t;
-  }
-  const t = (12.92 - z) / (12.92 - 12.7);
-  return 0.16 + (0.095 - 0.16) * t;
+function propForStall(stallId: string): CarriedPropKind {
+  if (stallId === 'warkop' || stallId === 'rooftop') return 'cup';
+  if (stallId === 'bakso') return 'bowl';
+  return 'bag';
 }
 
 export class DistrictCharacters {
@@ -135,7 +149,7 @@ export class DistrictCharacters {
   private mats: MaterialLibrary;
   private humanLib: HumanRigLibrary;
 
-  // 11 InstancedMesh layers for ALL 12 realistic 2-segment pedestrians (elbows, knees, faces, sneakers, short hair & hijabs!)
+  // 11 InstancedMesh layers for ALL 12 realistic 2-segment pedestrians (elbows, knees, glossy eyes, sneakers, hair & hijabs!)
   private pedestrians: Pedestrian[] = [];
   private pedTorsoInst!: THREE.InstancedMesh;
   private pedPelvisInst!: THREE.InstancedMesh;
@@ -153,8 +167,20 @@ export class DistrictCharacters {
   private queueActors = new Map<string, QueuedActorSlot>();
   private queueHitboxes: THREE.Object3D[] = [];
 
+  // Active Si Juragan (Player Seller!) + Hired Crew + Seated Diners + Ambient Campus/Park Citizens
+  private juraganRig!: ArticulatedHumanRig;
+  private juraganAnimator!: HumanAnimator;
+  private juraganHandoverTimer = 0;
+
   private crewGroup = new THREE.Group();
-  private crewRigs: { rig: ArticulatedHumanRig; seed: number }[] = [];
+  private crewActors: CrewActor[] = [];
+
+  private dinerGroup = new THREE.Group();
+  private dinerActors: AmbientCitizen[] = [];
+
+  private ambientGroup = new THREE.Group();
+  private ambientActors: AmbientCitizen[] = [];
+
   private npcGroup = new THREE.Group();
   private storyNpcs: StoryNpcRig[] = [];
 
@@ -163,13 +189,15 @@ export class DistrictCharacters {
   private vipActorModel!: THREE.Group;
 
   private vehicles: Vehicle[] = [];
+  private vehiclePaintMats: THREE.MeshPhysicalMaterial[] = [];
   private shadowCasters: THREE.Object3D[] = [];
   private coinsMesh: THREE.InstancedMesh;
   private coins: CoinParticle[] = [];
   private dummy = new THREE.Object3D();
   private catAngle = 0;
+  private currentPropertyStage = 0;
 
-  // Reusable zero-allocation scratch math for instanced hierarchical limbs & walking poses
+  // Reusable zero-allocation scratch math for instanced hierarchical limbs & avoidance
   private mRoot = new THREE.Matrix4();
   private mPelvis = new THREE.Matrix4();
   private mTorso = new THREE.Matrix4();
@@ -182,21 +210,8 @@ export class DistrictCharacters {
   private vOne = new THREE.Vector3(1, 1, 1);
   private qRot = new THREE.Quaternion();
   private euler = new THREE.Euler();
+  private avoidVec = new THREE.Vector2();
   private scratchPose: WalkPose = {
-    pelvisY: 0,
-    torsoTwistY: 0,
-    torsoTiltZ: 0,
-    torsoPitchX: 0,
-    lHipX: 0,
-    lKneeX: 0,
-    rHipX: 0,
-    rKneeX: 0,
-    lShoulderX: 0,
-    lElbowX: 0,
-    rShoulderX: 0,
-    rElbowX: 0,
-  };
-  private idlePose: WalkPose = {
     pelvisY: 0,
     torsoTwistY: 0,
     torsoTiltZ: 0,
@@ -242,13 +257,17 @@ export class DistrictCharacters {
 
     this.queueGroup.name = 'active_customer_queue';
     this.crewGroup.name = 'hired_crew_actors';
+    this.dinerGroup.name = 'seated_diners';
+    this.ambientGroup.name = 'ambient_district_citizens';
     this.npcGroup.name = 'story_npcs';
-    this.group.add(this.queueGroup, this.crewGroup, this.npcGroup);
+    this.group.add(this.queueGroup, this.crewGroup, this.dinerGroup, this.ambientGroup, this.npcGroup);
 
+    this.initJuraganSeller();
     this.initPedestrianCrowd();
     this.initVehicles();
     this.rushOrder = this.initRushOrderActor();
     this.initStoryNpcs();
+    this.initAmbientDistrictCitizens();
 
     // Pooled 3D Golden Coin Particles
     const coinCount = 80;
@@ -257,9 +276,9 @@ export class DistrictCharacters {
     const coinMat = new THREE.MeshStandardMaterial({
       color: '#FFD43B',
       emissive: new THREE.Color('#D97706'),
-      emissiveIntensity: 0.48,
-      roughness: 0.26,
-      metalness: 0.68,
+      emissiveIntensity: 0.55,
+      roughness: 0.24,
+      metalness: 0.72,
     });
     this.coinsMesh = new THREE.InstancedMesh(coinGeo, coinMat, coinCount);
     this.coinsMesh.frustumCulled = false;
@@ -281,6 +300,10 @@ export class DistrictCharacters {
     this.group.add(this.coinsMesh);
   }
 
+  public getHumanLib(): HumanRigLibrary {
+    return this.humanLib;
+  }
+
   public getAllPickables(): THREE.Object3D[] {
     return [...this.interactivePicks, ...this.queueHitboxes];
   }
@@ -294,8 +317,144 @@ export class DistrictCharacters {
     };
   }
 
+  private createClearcoatPaint(color: string): THREE.MeshPhysicalMaterial {
+    const m = new THREE.MeshPhysicalMaterial({
+      color,
+      roughness: 0.24,
+      metalness: 0.28,
+      clearcoat: 0.92,
+      clearcoatRoughness: 0.1,
+      envMapIntensity: 1.45,
+    });
+    m.userData.shared = true;
+    this.vehiclePaintMats.push(m);
+    return m;
+  }
+
   /**
-   * Realistic-Stylized Indonesian Motor Matic / Gojek Ojol / VIP Scooter + Seated Helmeted Human Rider!
+   * Builds Si Juragan (the player's active shopkeeper avatar) standing behind the Gerobak,
+   * Warung Tenda, or Ruko Warkop counter so the shop NEVER looks abandoned!
+   */
+  private initJuraganSeller() {
+    this.juraganRig = this.humanLib.buildHumanRig(
+      {
+        shirtColor: '#F59E0B',
+        pantsColor: '#1E293B',
+        skinColor: '#E8BA96',
+        headwear: 'cap',
+        headwearColor: '#1F5C4A',
+        hasApron: true,
+        apronColor: '#1F5C4A',
+      },
+      this.mats,
+    );
+    this.juraganRig.group.name = 'si_juragan_seller';
+    this.juraganRig.group.position.set(0, 0.11, -0.58);
+    this.juraganRig.group.rotation.y = 0; // Face customers (+Z)
+    attachCarriedProp(this.juraganRig, 'cup', this.mats);
+    this.juraganAnimator = this.humanLib.createAnimator(this.juraganRig, 'serve_cook', 0.2);
+    this.group.add(this.juraganRig.group);
+  }
+
+  /**
+   * Triggers a lively serving / handover animation on Si Juragan & the relevant hired crew!
+   */
+  public notifyOrderServed(stallId?: string) {
+    this.juraganHandoverTimer = 1.45;
+    this.juraganAnimator.setState('handover', 0.18);
+    if (stallId) {
+      for (const crew of this.crewActors) {
+        if (crew.stallId === stallId) {
+          crew.handoverTimer = 1.45;
+          crew.animator.setState('handover', 0.18);
+        }
+      }
+    }
+  }
+
+  /**
+   * Populates Kampus Merdeka 2.0 & Taman Warga 2.0 with relaxed ambient Nusantara citizens
+   * (students chatting at Kampus plaza & neighbors relaxing by the Taman fountain & gazebo).
+   */
+  private initAmbientDistrictCitizens() {
+    const specs: {
+      pos: [number, number, number];
+      rotY: number;
+      anim: 'idle' | 'sit_chill';
+      appearance: HumanAppearance;
+      prop?: CarriedPropKind;
+    }[] = [
+      // Kampus Merdeka Students (West Courtyard)
+      {
+        pos: [-32.4, 0.08, -2.2],
+        rotY: 0.72,
+        anim: 'idle',
+        appearance: {
+          shirtColor: '#2563EB',
+          pantsColor: '#1E293B',
+          skinColor: '#ECC09E',
+          headwear: 'short',
+          headwearColor: '#1F1B1C',
+          hasBackpack: true,
+        },
+      },
+      {
+        pos: [-31.1, 0.08, -1.6],
+        rotY: -1.9,
+        anim: 'idle',
+        appearance: {
+          shirtColor: '#0D9488',
+          pantsColor: '#334155',
+          skinColor: '#F1C7A5',
+          headwear: 'hijab',
+          headwearColor: '#0F766E',
+          hasShoulderBag: true,
+        },
+        prop: 'clipboard',
+      },
+      // Taman Warga Citizens (seated squarely on SW backed wooden park bench + standing by fountain!)
+      {
+        pos: [32.72, 0.22, -6.72],
+        rotY: Math.PI * 0.75,
+        anim: 'sit_chill',
+        appearance: {
+          shirtColor: '#D97706',
+          pantsColor: '#374151',
+          skinColor: '#DFAC86',
+          headwear: 'peci',
+        },
+        prop: 'cup',
+      },
+      {
+        pos: [36.8, 0.19, -5.6],
+        rotY: Math.PI * 0.92,
+        anim: 'idle',
+        appearance: {
+          shirtColor: '#DB2777',
+          pantsColor: '#1E293B',
+          skinColor: '#ECC09E',
+          headwear: 'ponytail',
+          headwearColor: '#2E2320',
+          hasShoulderBag: true,
+        },
+      },
+    ];
+
+    for (let i = 0; i < specs.length; i++) {
+      const sp = specs[i];
+      const rig = this.humanLib.buildHumanRig(sp.appearance, this.mats);
+      rig.group.position.set(sp.pos[0], sp.pos[1], sp.pos[2]);
+      rig.group.rotation.y = sp.rotY;
+      if (sp.prop) attachCarriedProp(rig, sp.prop, this.mats);
+      const animator = this.humanLib.createAnimator(rig, sp.anim, i * 0.75);
+      this.ambientGroup.add(rig.group);
+      this.ambientActors.push({ rig, animator });
+    }
+  }
+
+  /**
+   * Photorealistic Indonesian Motor Matic / Gojek Ojol / VIP Scooter + Seated Helmeted Rider.
+   * Clearcoat car-paint fairing, chrome mirrors, brake light, optional parked kickstand & lowered left foot.
    * Oriented along +X (front wheel at +X, rear wheel at -X) so wheels rotate around local Z.
    */
   private buildScooterRig(
@@ -303,15 +462,16 @@ export class DistrictCharacters {
     bodyColor: string,
     jacketColor: string,
     helmetColor: string,
-  ): { group: THREE.Group; wheels: THREE.Object3D[] } {
+    isParked = false,
+  ): { group: THREE.Group; wheels: THREE.Object3D[]; brakeMesh: THREE.Mesh } {
     const g = new THREE.Group();
-    const paintMat = this.mats.solid(bodyColor, 0.32, 0.24);
-    const jacketMat = this.mats.solid(jacketColor, 0.65);
-    const helmetMat = this.mats.solid(helmetColor, 0.25, 0.2);
-    const visorMat = this.mats.solid('#0F172A', 0.12, 0.48);
+    const paintMat = this.createClearcoatPaint(bodyColor);
+    const jacketMat = this.mats.solid(jacketColor, 0.68);
+    const helmetMat = this.createClearcoatPaint(helmetColor);
+    const visorMat = this.mats.matTintedGlass;
     const seatMat = this.mats.solid('#1E242B', 0.72);
-    const skinMat = this.mats.solid('#E5B590', 0.72);
-    const jeansMat = this.mats.solid('#1E293B', 0.82);
+    const skinMat = this.mats.solid('#E5B590', 0.62);
+    const jeansMat = this.mats.solid('#1E293B', 0.84);
 
     // 1. Front & Rear Rubber-Tire Wheel Assemblies
     const wheels: THREE.Object3D[] = [];
@@ -328,7 +488,7 @@ export class DistrictCharacters {
       wheels.push(wGroup);
     }
 
-    // 2. Chrome Front Fork, Fender & Sculpted Motor Matic Fairing
+    // 2. Chrome Front Fork, Fender & Clearcoat Sculpted Motor Matic Fairing
     addInstanced(g, this.mats.cyl(0.024, 0.024, 0.68, 6), this.mats.matChrome, [
       { pos: [0.54, 0.6, -0.09], rotZ: 0.28 },
       { pos: [0.54, 0.6, 0.09], rotZ: 0.28 },
@@ -337,7 +497,7 @@ export class DistrictCharacters {
     frontFender.position.set(0.64, 0.56, 0);
     frontFender.rotation.z = -0.2;
 
-    const frontShield = new THREE.Mesh(this.mats.box(0.32, 0.62, 0.44), paintMat);
+    const frontShield = new THREE.Mesh(this.mats.box(0.32, 0.64, 0.44), paintMat);
     frontShield.position.set(0.45, 0.72, 0);
     frontShield.rotation.z = 0.24;
     frontShield.castShadow = true;
@@ -375,16 +535,28 @@ export class DistrictCharacters {
     muffler.rotation.z = Math.PI / 2 - 0.18;
     muffler.position.set(-0.5, 0.34, 0.24);
 
-    const taillight = new THREE.Mesh(this.mats.box(0.06, 0.12, 0.24), this.mats.matTaillight);
-    taillight.position.set(-0.86, 0.72, 0);
+    // Indonesian black license plate on rear mudguard
+    const plate = new THREE.Mesh(this.mats.box(0.02, 0.1, 0.22), this.mats.matDarkMetal);
+    plate.position.set(-0.88, 0.55, 0);
 
-    g.add(frontFender, frontShield, headlight, visor, handlebar, floorboard, rearBody, seat, muffler, taillight);
+    const brakeMesh = new THREE.Mesh(this.mats.box(0.06, 0.12, 0.24), this.mats.matTaillight);
+    brakeMesh.position.set(-0.86, 0.72, 0);
+
+    g.add(frontFender, frontShield, headlight, visor, handlebar, floorboard, rearBody, seat, muffler, plate, brakeMesh);
+
+    if (isParked) {
+      const kickstand = new THREE.Mesh(this.mats.cyl(0.015, 0.015, 0.36, 6), this.mats.matDarkMetal);
+      kickstand.position.set(-0.08, 0.16, -0.22);
+      kickstand.rotation.x = 0.45;
+      kickstand.rotation.z = 0.25;
+      g.add(kickstand);
+    }
 
     // 3. Variant-Specific Rear Cargo
     if (variant === 'ojol') {
       const rack = new THREE.Mesh(this.mats.box(0.54, 0.06, 0.48), this.mats.matDarkMetal);
       rack.position.set(-0.76, 0.9, 0);
-      const box = new THREE.Mesh(this.mats.box(0.56, 0.5, 0.52), this.mats.solid('#16A34A', 0.42, 0.1));
+      const box = new THREE.Mesh(this.mats.box(0.56, 0.5, 0.52), this.mats.solid('#16A34A', 0.4, 0.12));
       box.position.set(-0.76, 1.18, 0);
       box.castShadow = true;
       const stripe = new THREE.Mesh(this.mats.box(0.58, 0.1, 0.54), this.mats.matWhite);
@@ -423,15 +595,15 @@ export class DistrictCharacters {
       { pos: [0.31, 1.04, 0.29] },
     ]);
 
-    // Rider Thighs, Shins & Sneakers resting cleanly on floorboard
+    // Rider Thighs, Shins & Sneakers (when parked, left foot lowers cleanly onto asphalt!)
     addInstanced(g, this.mats.capsule(0.065, 0.34, 4, 6), jeansMat, [
-      { pos: [-0.04, 0.82, -0.17], rotZ: -1.16 },
+      { pos: [-0.04, 0.82, isParked ? -0.25 : -0.17], rotZ: isParked ? -0.68 : -1.16 },
       { pos: [-0.04, 0.82, 0.17], rotZ: -1.16 },
-      { pos: [0.14, 0.57, -0.19], rotZ: 0.18 },
+      { pos: [isParked ? -0.02 : 0.14, isParked ? 0.36 : 0.57, isParked ? -0.34 : -0.19], rotZ: isParked ? 0.05 : 0.18 },
       { pos: [0.14, 0.57, 0.19], rotZ: 0.18 },
     ]);
     addInstanced(g, this.humanLib.shoeGeo, this.humanLib.matShoe, [
-      { pos: [0.17, 0.45, -0.19], rotY: Math.PI / 2 },
+      { pos: [isParked ? -0.02 : 0.17, isParked ? 0.08 : 0.45, isParked ? -0.34 : -0.19], rotY: Math.PI / 2 },
       { pos: [0.17, 0.45, 0.19], rotY: Math.PI / 2 },
     ]);
 
@@ -451,7 +623,7 @@ export class DistrictCharacters {
     g.add(riderTorso, riderHead, helmet, helmetVisor);
     this.shadowCasters.push(frontShield, rearBody, riderTorso, helmet);
 
-    return { group: g, wheels };
+    return { group: g, wheels, brakeMesh };
   }
 
   private initStoryNpcs() {
@@ -467,7 +639,7 @@ export class DistrictCharacters {
         id: 'pak_harjo',
         name: '👴 Pak Harjo (Mentor)',
         sub: 'Klik untuk baca cerita & misi Bab aktif',
-        pos: [-3.15, 0.14, 1.45],
+        pos: [-3.35, 0.14, 1.65],
         rotY: 0.65,
         style: {
           shirtColor: '#B45309',
@@ -483,8 +655,8 @@ export class DistrictCharacters {
         id: 'bu_rt',
         name: '👩‍💼 Bu Sari (Bu RT)',
         sub: 'Klik untuk info izin & drama warga Kalibaru',
-        pos: [4.25, 0.14, 4.4],
-        rotY: -0.6,
+        pos: [5.4, 0.16, 4.35],
+        rotY: -0.7,
         style: {
           shirtColor: '#047857',
           pantsColor: '#1E293B',
@@ -498,7 +670,7 @@ export class DistrictCharacters {
         id: 'bang_tigor',
         name: '🕶️ Bang Tigor',
         sub: 'Ada Drama Warga menunggu keputusanmu!',
-        pos: [-7.2, 0.14, 5.4],
+        pos: [-7.2, 0.16, 4.55],
         rotY: 0.45,
         style: {
           shirtColor: '#1F2937',
@@ -513,8 +685,8 @@ export class DistrictCharacters {
         id: 'mbak_rara',
         name: '👩‍🎨 Mbak Rara',
         sub: 'Barista & Kreator Distrik Kalibaru',
-        pos: [6.8, 0.14, 4.4],
-        rotY: -0.8,
+        pos: [7.1, 0.16, 4.35],
+        rotY: -0.85,
         style: {
           shirtColor: '#DB2777',
           pantsColor: '#334155',
@@ -532,6 +704,8 @@ export class DistrictCharacters {
       rig.group.position.set(d.pos[0], d.pos[1], d.pos[2]);
       rig.group.rotation.y = d.rotY;
 
+      const animator = this.humanLib.createAnimator(rig, 'idle', idx * 0.65);
+
       const beacon = new THREE.Mesh(this.sharedBeaconGeo, this.sharedBeaconMat);
       beacon.position.y = 2.15;
       rig.group.add(beacon);
@@ -548,32 +722,50 @@ export class DistrictCharacters {
       this.interactivePicks.push(hitbox);
 
       this.npcGroup.add(rig.group);
-      this.storyNpcs.push({ id: d.id, rig, beacon, seed: idx * 1.9 });
+      this.storyNpcs.push({ id: d.id, rig, animator, beacon, seed: idx * 1.9 });
     }
   }
 
-  public syncCrewAndNpcs(state: GameState, crewSlots: Map<string, THREE.Vector3>) {
-    // 1. Update Story NPC visibility based on active chapter & unresolved drama
+  public syncCrewAndNpcs(
+    state: GameState,
+    crewSlots: Map<string, THREE.Vector3>,
+    juraganSlot?: THREE.Vector3,
+    dinerSeats?: { pos: THREE.Vector3; rotY: number }[],
+    activeDramaDefIds: string[] = [],
+  ) {
+    this.currentPropertyStage = state.propertyStage;
+
+    // 1. Place Si Juragan behind the active Gerobak / Warung / Ruko Warkop counter!
+    if (juraganSlot) {
+      this.juraganRig.group.position.copy(juraganSlot);
+      this.juraganRig.group.rotation.y = 0;
+    }
+
+    // 2. Story NPC visibility (avoid duplicating Bang Tigor or Bu RT when Live Drama Staging shows them!)
     const hasDrama = state.events.some((e) => !e.resolved);
+    const tigorStaged = activeDramaDefIds.includes('preman_pungli');
+    const buRtStaged = activeDramaDefIds.includes('emak_arisan');
     for (const npc of this.storyNpcs) {
       if (npc.id === 'pak_harjo') {
         npc.rig.group.visible = state.storyChapter <= 1 || state.storyChapter >= 4;
         npc.beacon.visible = state.storyChapter === 0 || state.storyChapter === 4;
       } else if (npc.id === 'bu_rt') {
-        npc.rig.group.visible = state.storyChapter >= 1;
+        npc.rig.group.visible = state.storyChapter >= 1 && !buRtStaged;
         npc.beacon.visible = state.storyChapter === 1 || state.storyChapter === 5;
       } else if (npc.id === 'bang_tigor') {
-        npc.rig.group.visible = hasDrama;
-        npc.beacon.visible = hasDrama;
+        npc.rig.group.visible = hasDrama && !tigorStaged;
+        npc.beacon.visible = hasDrama && !tigorStaged;
       } else if (npc.id === 'mbak_rara') {
         npc.rig.group.visible = state.storyChapter >= 3;
         npc.beacon.visible = state.storyChapter === 3;
       }
     }
 
-    // 2. Rebuild Realistic 3D Crew standing behind assigned stalls!
+    // 3. Rebuild Realistic 3D Crew standing behind assigned stalls with active serve_cook animation!
+    for (const c of this.crewActors) c.animator.dispose();
+    this.crewActors.length = 0;
     disposeGroupChildren(this.crewGroup);
-    this.crewRigs.length = 0;
+
     let idx = 0;
     for (const [stallId, pos] of crewSlots.entries()) {
       const st = state.stalls[stallId];
@@ -595,16 +787,83 @@ export class DistrictCharacters {
         this.mats,
       );
       crewRig.group.position.copy(pos);
-      crewRig.group.rotation.y = 0; // Face customers
+      crewRig.group.rotation.y = 0;
+      attachCarriedProp(crewRig, stallId === 'bakso' ? 'ladle' : stallId === 'warkop' ? 'cup' : null, this.mats);
+      const animator = this.humanLib.createAnimator(crewRig, 'serve_cook', idx * 0.65);
       this.crewGroup.add(crewRig.group);
-      this.crewRigs.push({ rig: crewRig, seed: idx * 2.3 });
+      this.crewActors.push({ stallId, rig: crewRig, animator, handoverTimer: 0, seed: idx * 2.3 });
       idx++;
+    }
+
+    // 4. Rebuild Relaxed Seated Diners at Gerobak bench / Warung Tenda / Warkop & Bakso terrace tables!
+    for (const d of this.dinerActors) d.animator.dispose();
+    this.dinerActors.length = 0;
+    disposeGroupChildren(this.dinerGroup);
+
+    if (dinerSeats && dinerSeats.length > 0) {
+      const dinerStyles: { appearance: HumanAppearance; prop: CarriedPropKind }[] = [
+        {
+          appearance: {
+            shirtColor: '#2A9D8F',
+            pantsColor: '#1E293B',
+            skinColor: '#ECC09E',
+            headwear: 'short',
+            headwearColor: '#1F1B1C',
+          },
+          prop: 'cup',
+        },
+        {
+          appearance: {
+            shirtColor: '#E76F51',
+            pantsColor: '#334155',
+            skinColor: '#F1C7A5',
+            headwear: 'hijab',
+            headwearColor: '#B45309',
+          },
+          prop: 'cup',
+        },
+        {
+          appearance: {
+            shirtColor: '#2563EB',
+            pantsColor: '#27272A',
+            skinColor: '#DFAC86',
+            headwear: 'cap',
+            headwearColor: '#1E293B',
+          },
+          prop: 'bowl',
+        },
+        {
+          appearance: {
+            shirtColor: '#7C3AED',
+            pantsColor: '#374151',
+            skinColor: '#CE966F',
+            headwear: 'ponytail',
+            headwearColor: '#2E2320',
+          },
+          prop: 'bowl',
+        },
+      ];
+
+      // Seat up to 3 diners depending on available terrace seats so tables look naturally lively (not overcrowded)
+      const seatLimit = Math.min(dinerSeats.length, state.propertyStage >= 2 ? 3 : 2);
+      for (let i = 0; i < seatLimit; i++) {
+        const seat = dinerSeats[i];
+        const st = dinerStyles[i % dinerStyles.length];
+        const rig = this.humanLib.buildHumanRig(st.appearance, this.mats);
+        rig.group.position.copy(seat.pos);
+        rig.group.rotation.y = seat.rotY;
+        attachCarriedProp(rig, st.prop, this.mats);
+        const animator = this.humanLib.createAnimator(rig, 'sit_chill', i * 0.9);
+        this.dinerGroup.add(rig.group);
+        this.dinerActors.push({ rig, animator });
+      }
     }
   }
 
   /**
    * Synchronizes realistic 2-segment queued customer rigs with `state.activeOrders`!
-   * Customers walk calmly at natural human pace (~1.35 m/s) with real knee/elbow articulation.
+   * Customers walk calmly with AnimationMixer crossFadeTo(), carry food/cups while being served,
+   * and wear diverse Nusantara casual looks (ZERO cloned backpacks!).
    */
   public syncActiveOrders(orders: ActiveCustomerOrder[], queueAnchors: THREE.Vector3[]) {
     const activeIds = new Set(orders.map((o) => o.id));
@@ -614,6 +873,7 @@ export class DistrictCharacters {
     // Remove finished / departed customers cleanly (zero GPU leak!)
     for (const [id, slot] of this.queueActors.entries()) {
       if (!activeIds.has(id)) {
+        slot.animator.dispose();
         disposeGroupChildren(slot.rig.group);
         this.queueGroup.remove(slot.rig.group);
         this.queueActors.delete(id);
@@ -621,7 +881,9 @@ export class DistrictCharacters {
     }
 
     for (const ord of orders) {
-      const anchor = queueAnchors[ord.slotIndex % Math.max(1, queueAnchors.length)] ?? new THREE.Vector3(0, 0.14, 2.7);
+      const anchor =
+        queueAnchors[ord.slotIndex % Math.max(1, queueAnchors.length)] ??
+        new THREE.Vector3(0, SPATIAL.plazaSurfaceY, 4.65);
       let slot = this.queueActors.get(ord.id);
       if (!slot) {
         const seed = ord.slotIndex + ord.customerName.length;
@@ -629,23 +891,24 @@ export class DistrictCharacters {
         const rig = this.humanLib.buildHumanRig(
           {
             shirtColor: shirtColors[ord.slotIndex % shirtColors.length],
-            pantsColor: seed % 2 === 0 ? '#334155' : '#1E293B',
+            pantsColor: PANTS_PALETTE[seed % PANTS_PALETTE.length],
             skinColor: SKIN_PALETTE[seed % SKIN_PALETTE.length],
             headwear: hw,
             headwearColor:
               hw === 'hijab' ? HIJAB_PALETTE[seed % HIJAB_PALETTE.length] : HAIR_PALETTE[seed % HAIR_PALETTE.length],
-            hasBackpack: seed % 3 === 0,
+            hasShoulderBag: seed % 4 === 1,
+            hasGlasses: seed % 5 === 2,
           },
           this.mats,
         );
 
         const ring = new THREE.Mesh(
-          this.mats.ring(0.44, 0.64, 20),
+          this.mats.ring(0.42, 0.6, 20),
           new THREE.MeshBasicMaterial({
             color: '#16A34A',
             side: THREE.DoubleSide,
             transparent: true,
-            opacity: 0.9,
+            opacity: 0.88,
           }),
         );
         ring.rotation.x = -Math.PI / 2;
@@ -657,27 +920,38 @@ export class DistrictCharacters {
         rig.group.add(hitbox);
 
         // Spawn cleanly on north sidewalk so customer walks calmly up to the counter!
-        const startPos = new THREE.Vector3(anchor.x + (ord.slotIndex % 2 === 0 ? -2.8 : 2.8), anchor.y, 5.95);
+        const startX = anchor.x + (ord.slotIndex % 2 === 0 ? -2.4 : 2.4);
+        const startZ = SPATIAL.northSidewalkZ;
+        const startY = getSurfaceHeight(startX, startZ, this.currentPropertyStage);
+        const startPos = new THREE.Vector3(startX, startY, startZ);
         rig.group.position.copy(startPos);
         const initRotY = Math.atan2(anchor.x - startPos.x, anchor.z - startPos.z);
         rig.group.rotation.y = initRotY;
+        const animator = this.humanLib.createAnimator(rig, 'walk', ord.slotIndex * 0.35);
         this.queueGroup.add(rig.group);
 
         slot = {
           orderId: ord.id,
+          stallId: ord.stallId,
           rig,
+          animator,
           ring,
           hitbox,
           curPos: startPos,
           targetPos: anchor.clone(),
           rotY: initRotY,
-          walkPhase: ord.slotIndex * 1.4,
-          walkBlend: 1,
+          isWalking: true,
           seed: seed * 1.37,
         };
         this.queueActors.set(ord.id, slot);
       } else {
         slot.targetPos.copy(anchor);
+      }
+
+      // Attach carried cup/bowl/bag when order is being served!
+      if (ord.status === 'serving') {
+        attachCarriedProp(slot.rig, propForStall(ord.stallId), this.mats);
+        if (!slot.isWalking) slot.animator.setState('handover', 0.22);
       }
 
       const ringMat = slot.ring.material as THREE.MeshBasicMaterial;
@@ -756,20 +1030,19 @@ export class DistrictCharacters {
     for (let i = 0; i < PED_COUNT; i++) {
       const side: 'north' | 'south' = i % 2 === 0 ? 'north' : 'south';
       const slotX = CROSSWALK_SLOTS_X[i % CROSSWALK_SLOTS_X.length];
-      // Start 2 pedestrians already heading toward the zebra crosswalk so crosswalk activity happens right away!
       const wantsCrossNow = i === 2 || i === 5 || i === 8;
       const startX = wantsCrossNow
         ? slotX + (i % 2 === 0 ? -3.4 : 3.4)
         : -18 + i * 3.3;
       const baseZ = side === 'north' ? ROAD_GEOMETRY.northSidewalkZ : ROAD_GEOMETRY.southSidewalkZ;
-      const startZ = baseZ + ((i % 3) - 1) * 0.18;
+      const startZ = baseZ + ((i % 3) - 1) * 0.16;
 
       const targetX = wantsCrossNow ? slotX : this.pickSidewalkX(startX);
       const targetZ = wantsCrossNow
         ? side === 'north'
           ? ROAD_GEOMETRY.northCurbWaitZ
           : ROAD_GEOMETRY.southCurbWaitZ
-        : baseZ + (Math.random() - 0.5) * 0.36;
+        : baseZ + (Math.random() - 0.5) * 0.3;
 
       this.pedestrians.push({
         x: startX,
@@ -780,7 +1053,7 @@ export class DistrictCharacters {
         targetX,
         targetZ,
         crossSlotX: slotX,
-        walkSpeed: 1.14 + (i % 4) * 0.065, // Calm realistic human walking: 1.14–1.34 m/s (NEVER running!)
+        walkSpeed: 1.14 + (i % 4) * 0.065,
         currentSpeed: 1.14,
         walkPhase: i * 1.27,
         walkBlend: 1,
@@ -833,7 +1106,6 @@ export class DistrictCharacters {
   }
 
   private pickSidewalkX(currentX: number): number {
-    // Stay neatly within north/south district sidewalks (-20.5 .. +20.5), avoiding cross streets
     const candidates = [-19.5, -13.5, -8.0, -3.5, 4.2, 9.5, 15.0, 19.5];
     for (let tries = 0; tries < 5; tries++) {
       const pick = candidates[Math.floor(Math.random() * candidates.length)] + (Math.random() - 0.5) * 2.2;
@@ -852,10 +1124,6 @@ export class DistrictCharacters {
     return false;
   }
 
-  /**
-   * Composes exact 2-segment hierarchical Matrix4 transforms for all 12 pedestrians
-   * matching HumanRigLibrary proportions bit-for-bit with zero per-frame heap allocations!
-   */
   private syncPedestrianMatrices(elapsed: number) {
     const pose = this.scratchPose;
     const mRoot = this.mRoot;
@@ -874,21 +1142,18 @@ export class DistrictCharacters {
     for (let i = 0; i < this.pedestrians.length; i++) {
       const p = this.pedestrians[i];
       computeWalkPose(p.walkPhase, p.walkBlend, pose);
-      const groundY = samplePedestrianGroundY(p.z);
+      const groundY = getSurfaceHeight(p.x, p.z, 0);
       const breath = Math.sin(elapsed * 2.1 + p.seed) * 0.007;
 
-      // 1. Root transform at groundY + gentle ~1.5cm pelvic walking oscillation (ZERO hopping!)
       vPos.set(p.x, groundY + pose.pelvisY, p.z);
       euler.set(0, p.rotY, 0, 'YXZ');
       qRot.setFromEuler(euler);
       mRoot.compose(vPos, qRot, vOne);
 
-      // 2. Pelvis (at y = 0.85)
       mTemp.makeTranslation(0, 0.85, 0);
       mPelvis.multiplyMatrices(mRoot, mTemp);
       this.pedPelvisInst.setMatrixAt(i, mPelvis);
 
-      // 3. Torso (at y = 0.87 + breath, subtle natural walk twist & lean)
       vPos.set(0, 0.87 + breath, 0);
       euler.set(pose.torsoPitchX, pose.torsoTwistY, pose.torsoTiltZ, 'XYZ');
       qRot.setFromEuler(euler);
@@ -896,7 +1161,6 @@ export class DistrictCharacters {
       mTorso.multiplyMatrices(mRoot, mTemp);
       this.pedTorsoInst.setMatrixAt(i, mTorso);
 
-      // 4. Head, Face & Hair/Hijab (counter-rotated slightly so gaze stays steady while walking)
       vPos.set(0, 0.55, 0);
       euler.set(0, -pose.torsoTwistY * 0.65, 0, 'XYZ');
       qRot.setFromEuler(euler);
@@ -911,7 +1175,6 @@ export class DistrictCharacters {
         this.pedHairHijabInst.setMatrixAt(i >> 1, mHead);
       }
 
-      // 5. Left (-1) & Right (+1) 2-Segment Legs (Hip -> Thigh -> Knee -> Shin -> Shoe) & Arms (Shoulder -> Elbow)
       for (let sideIdx = 0; sideIdx < 2; sideIdx++) {
         const side = sideIdx === 0 ? -1 : 1;
         const limbSlot = i * 2 + sideIdx;
@@ -920,7 +1183,6 @@ export class DistrictCharacters {
         const shoulderX = sideIdx === 0 ? pose.lShoulderX : pose.rShoulderX;
         const elbowX = sideIdx === 0 ? pose.lElbowX : pose.rElbowX;
 
-        // Hip -> Thigh
         vPos.set(side * 0.095, 0.85, 0);
         euler.set(hipX, 0, 0, 'XYZ');
         qRot.setFromEuler(euler);
@@ -928,7 +1190,6 @@ export class DistrictCharacters {
         mJoint.multiplyMatrices(mRoot, mTemp);
         this.pedThighInst.setMatrixAt(limbSlot, mJoint);
 
-        // Knee -> Shin
         vPos.set(0, -0.4, 0);
         euler.set(kneeX, 0, 0, 'XYZ');
         qRot.setFromEuler(euler);
@@ -936,12 +1197,10 @@ export class DistrictCharacters {
         mChild.multiplyMatrices(mJoint, mTemp);
         this.pedShinInst.setMatrixAt(limbSlot, mChild);
 
-        // Ankle -> Sculpted Sneaker
         mTemp.makeTranslation(0, -0.37, 0);
         mFoot.multiplyMatrices(mChild, mTemp);
         this.pedShoeInst.setMatrixAt(limbSlot, mFoot);
 
-        // Shoulder -> Upper Arm
         vPos.set(side * 0.204, 0.495, 0);
         euler.set(shoulderX, 0, 0, 'XYZ');
         qRot.setFromEuler(euler);
@@ -949,7 +1208,6 @@ export class DistrictCharacters {
         mJoint.multiplyMatrices(mTorso, mTemp);
         this.pedUpperArmInst.setMatrixAt(limbSlot, mJoint);
 
-        // Elbow -> Forearm + Hand
         vPos.set(0, -0.27, 0);
         euler.set(elbowX, 0, 0, 'XYZ');
         qRot.setFromEuler(euler);
@@ -983,9 +1241,9 @@ export class DistrictCharacters {
   }
 
   private initVehicles() {
-    // Non-overlapping Indonesian left-hand traffic lanes:
-    // Westbound (-X): Cars at z = 8.95, Motors at z = 7.68 (left curbside)
-    // Eastbound (+X): Cars at z = 11.05, Motors at z = 12.32 (left curbside)
+    // Authentic Indonesian Left-Hand Traffic (Lajur Kiri — strictly synced with SPATIAL / ROAD_GEOMETRY!):
+    // Eastbound (+X, left->right) travels on NORTH half: Cars z = 9.05, Motors z = 8.25, Stop Line x = -4.25
+    // Westbound (-X, right->left) travels on SOUTH half: Cars z = 10.95, Motors z = 11.82, Stop Line x = +4.25
     const configs: {
       kind: 'angkot' | 'mpv' | 'pickup' | 'ojol_motor' | 'motor';
       color: string;
@@ -999,7 +1257,7 @@ export class DistrictCharacters {
     }[] = [
       {
         kind: 'angkot',
-        color: '#29B6F6',
+        color: '#0EA5E9',
         laneZ: ROAD_GEOMETRY.westboundCarZ,
         dir: -1,
         startX: 22,
@@ -1063,6 +1321,7 @@ export class DistrictCharacters {
       const cfg = configs[idx];
       let g: THREE.Group;
       let wheels: THREE.Object3D[] = [];
+      let brakeMesh: THREE.Mesh | null = null;
       let wheelRadius = 0.3;
       const isMotor = cfg.kind === 'motor' || cfg.kind === 'ojol_motor';
 
@@ -1072,19 +1331,21 @@ export class DistrictCharacters {
           cfg.color,
           cfg.jacket ?? '#1E293B',
           cfg.helmet ?? '#1E293B',
+          false,
         );
         g = res.group;
         wheels = res.wheels;
+        brakeMesh = res.brakeMesh;
         wheelRadius = 0.29;
       } else {
         g = new THREE.Group();
-        const paint = this.mats.solid(cfg.color, 0.34, 0.22);
+        const paint = this.createClearcoatPaint(cfg.color);
 
         if (cfg.kind === 'angkot') {
           const lower = new THREE.Mesh(this.mats.box(3.75, 0.78, 1.66), paint);
           lower.position.set(0, 0.68, 0);
           lower.castShadow = true;
-          const stripe = new THREE.Mesh(this.mats.box(3.78, 0.16, 1.69), this.mats.solid('#FACC15', 0.45));
+          const stripe = new THREE.Mesh(this.mats.box(3.78, 0.16, 1.69), this.mats.solid('#FACC15', 0.4));
           stripe.position.set(0, 0.52, 0);
           const upper = new THREE.Mesh(this.mats.box(3.48, 0.82, 1.56), paint);
           upper.position.set(-0.1, 1.44, 0);
@@ -1104,8 +1365,16 @@ export class DistrictCharacters {
           hl.position.set(1.88, 0.74, 0);
           const tl = new THREE.Mesh(this.mats.box(0.08, 0.16, 1.28), this.mats.matTaillight);
           tl.position.set(-1.88, 0.74, 0);
+          brakeMesh = tl;
+          // Side mirrors + Indonesian black plates
+          addInstanced(g, this.mats.box(0.1, 0.14, 0.12), this.mats.matDarkMetal, [
+            { pos: [1.58, 1.18, -0.88] },
+            { pos: [1.58, 1.18, 0.88] },
+          ]);
+          const plateF = new THREE.Mesh(this.mats.box(0.04, 0.12, 0.42), this.mats.matDarkMetal);
+          plateF.position.set(1.98, 0.4, 0);
           this.shadowCasters.push(lower, upper);
-          g.add(lower, stripe, upper, glassBand, frontGlass, roofSign, bumperF, bumperR, hl, tl);
+          g.add(lower, stripe, upper, glassBand, frontGlass, roofSign, bumperF, bumperR, hl, tl, plateF);
         } else if (cfg.kind === 'pickup') {
           const chassis = new THREE.Mesh(this.mats.box(3.65, 0.44, 1.62), this.mats.matDarkMetal);
           chassis.position.set(0, 0.48, 0);
@@ -1115,19 +1384,20 @@ export class DistrictCharacters {
           const cabGlass = new THREE.Mesh(this.mats.box(0.14, 0.56, 1.42), this.mats.matTintedGlass);
           cabGlass.position.set(1.78, 1.4, 0);
           cabGlass.rotation.z = 0.14;
-          const bed = new THREE.Mesh(this.mats.box(2.12, 0.52, 1.6), this.mats.solid('#334155', 0.7));
+          const bed = new THREE.Mesh(this.mats.box(2.12, 0.52, 1.6), this.mats.solid('#334155', 0.72));
           bed.position.set(-0.76, 0.9, 0);
           bed.castShadow = true;
           const crateA = new THREE.Mesh(this.mats.box(0.75, 0.55, 0.72), this.mats.matWood);
           crateA.position.set(-0.35, 1.24, -0.32);
           const crateB = new THREE.Mesh(this.mats.box(0.7, 0.46, 0.7), this.mats.solid('#D97706', 0.65));
           crateB.position.set(-1.18, 1.18, 0.25);
-          const gallon = new THREE.Mesh(this.mats.cyl(0.22, 0.22, 0.5, 10), this.mats.solid('#38BDF8', 0.25));
+          const gallon = new THREE.Mesh(this.mats.cyl(0.22, 0.22, 0.5, 10), this.mats.matGalonBlue);
           gallon.position.set(-0.38, 1.22, 0.42);
           const hl = new THREE.Mesh(this.mats.box(0.08, 0.16, 1.24), this.mats.matHeadlight);
           hl.position.set(1.8, 0.76, 0);
           const tl = new THREE.Mesh(this.mats.box(0.08, 0.14, 1.26), this.mats.matTaillight);
           tl.position.set(-1.84, 0.7, 0);
+          brakeMesh = tl;
           this.shadowCasters.push(cab, bed);
           g.add(chassis, cab, cabGlass, bed, crateA, crateB, gallon, hl, tl);
         } else {
@@ -1144,12 +1414,19 @@ export class DistrictCharacters {
           frontWin.rotation.z = 0.45;
           const grille = new THREE.Mesh(this.mats.box(0.08, 0.24, 0.88), this.mats.matChrome);
           grille.position.set(1.78, 0.58, 0);
+          const bumperF = new THREE.Mesh(this.mats.box(0.14, 0.2, 1.66), this.mats.matRubber);
+          bumperF.position.set(1.8, 0.34, 0);
           const hl = new THREE.Mesh(this.mats.box(0.08, 0.16, 1.32), this.mats.matHeadlight);
           hl.position.set(1.78, 0.74, 0);
           const tl = new THREE.Mesh(this.mats.box(0.08, 0.16, 1.32), this.mats.matTaillight);
           tl.position.set(-1.78, 0.74, 0);
+          brakeMesh = tl;
+          addInstanced(g, this.mats.box(0.1, 0.1, 0.16), paint, [
+            { pos: [0.68, 1.04, -0.84] },
+            { pos: [0.68, 1.04, 0.84] },
+          ]);
           this.shadowCasters.push(body, cabin);
-          g.add(body, cabin, sideGlass, frontWin, grille, hl, tl);
+          g.add(body, cabin, sideGlass, frontWin, grille, bumperF, hl, tl);
         }
 
         for (const [wx, wz] of [
@@ -1165,12 +1442,13 @@ export class DistrictCharacters {
         }
       }
 
-      g.position.set(cfg.startX, 0.08, cfg.laneZ);
+      g.position.set(cfg.startX, SPATIAL.roadSurfaceY, cfg.laneZ);
       g.rotation.y = cfg.dir === 1 ? 0 : Math.PI;
       this.group.add(g);
       this.vehicles.push({
         group: g,
         wheels,
+        brakeMesh,
         wheelRadius,
         halfLength: cfg.halfLength,
         isMotor,
@@ -1183,31 +1461,36 @@ export class DistrictCharacters {
     }
   }
 
+  /**
+   * Interactive Rush Order (Ojol / VIP) — ALWAYS parks cleanly in the painted
+   * `OJOL DROP-OFF` asphalt bay (`x = -6.8, z = 7.62, y = 0.08`) with lowered foot & kickstand!
+   * ZERO clipping with north sidewalk pedestrians (`z = 6.12`), planters (`z = 4.65`), or APILL poles!
+   */
   private initRushOrderActor(): ActiveRushOrder {
     const g = new THREE.Group();
     g.name = 'interactive_rush_order';
 
     const ring = new THREE.Mesh(
-      this.mats.ring(0.92, 1.34, 24),
-      new THREE.MeshBasicMaterial({ color: '#10B981', side: THREE.DoubleSide, transparent: true, opacity: 0.9 }),
+      this.mats.ring(0.75, 1.02, 24),
+      new THREE.MeshBasicMaterial({ color: '#10B981', side: THREE.DoubleSide, transparent: true, opacity: 0.85 }),
     );
     ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.06;
+    ring.position.y = 0.025;
     g.add(ring);
 
-    const ojolBuilt = this.buildScooterRig('ojol', '#16A34A', '#16A34A', '#16A34A');
+    const ojolBuilt = this.buildScooterRig('ojol', '#16A34A', '#16A34A', '#16A34A', true);
     this.ojolActorModel = ojolBuilt.group;
-    this.ojolActorModel.rotation.y = -0.35;
+    this.ojolActorModel.rotation.y = 0.08; // Parked parallel along north curb facing +X (Eastbound Lajur Kiri!)
     g.add(this.ojolActorModel);
 
-    const vipBuilt = this.buildScooterRig('vip', '#F59E0B', '#D97706', '#EAB308');
+    const vipBuilt = this.buildScooterRig('vip', '#F59E0B', '#D97706', '#EAB308', true);
     this.vipActorModel = vipBuilt.group;
-    this.vipActorModel.rotation.y = -0.35;
+    this.vipActorModel.rotation.y = 0.08;
     this.vipActorModel.visible = false;
     g.add(this.vipActorModel);
 
     const beacon = new THREE.Mesh(this.sharedBeaconGeo, this.sharedBeaconMat);
-    beacon.scale.set(1.55, 1.55, 1.55);
+    beacon.scale.set(1.45, 1.45, 1.45);
     beacon.position.y = 2.65;
 
     const hitbox = new THREE.Mesh(this.mats.cyl(1.25, 1.25, 3.1, 10), this.sharedHitboxMat);
@@ -1222,7 +1505,7 @@ export class DistrictCharacters {
     this.interactivePicks.push(hitbox);
 
     g.add(beacon, hitbox);
-    const pos = new THREE.Vector3(2.4, 0.16, 5.25);
+    const pos = new THREE.Vector3(SPATIAL.ojolBayX, SPATIAL.roadSurfaceY, SPATIAL.ojolBayZ);
     g.position.copy(pos);
     g.visible = false;
     this.group.add(g);
@@ -1239,10 +1522,12 @@ export class DistrictCharacters {
     };
   }
 
-  public previewRushOrder(kind: 'ojol' | 'vip' = 'ojol', x = 2.4) {
+  public previewRushOrder(kind: 'ojol' | 'vip' = 'ojol', x: number = SPATIAL.ojolBayX) {
     const ro = this.rushOrder;
     ro.kind = kind;
-    ro.position.set(x, 0.16, 5.25);
+    // Clamp strictly inside the painted Ojol Drop-Off bay so Ojol NEVER clips sidewalks or planters!
+    const safeX = THREE.MathUtils.clamp(x, SPATIAL.ojolBayX - 0.55, SPATIAL.ojolBayX + 0.55);
+    ro.position.set(safeX, SPATIAL.roadSurfaceY, SPATIAL.ojolBayZ);
     ro.group.position.copy(ro.position);
     this.ojolActorModel.visible = kind === 'ojol';
     this.vipActorModel.visible = kind === 'vip';
@@ -1259,32 +1544,29 @@ export class DistrictCharacters {
   }
 
   /**
-   * Deterministically stages realistic road scenarios for visual QA verification:
-   * - 'ped_crossing': APILL RED for vehicles / GREEN for pedestrians, cars/motors stopped cleanly behind stop lines,
-   *   and 4 realistic pedestrians calmly walking across the zebra crossing!
-   * - 'veh_green': APILL GREEN for vehicles / RED for pedestrians, vehicles cruising cleanly in lanes,
-   *   and pedestrians standing patiently behind the yellow tactile crosswalk curb!
+   * Deterministically stages realistic Indonesian Left-Hand Traffic scenarios for visual QA:
+   * - 'ped_crossing': APILL RED for vehicles / GREEN for pedestrians, cars stopped cleanly behind x = ±4.25
+   * - 'veh_green': APILL GREEN for vehicles / RED for pedestrians, pedestrians patiently waiting behind yellow curbs
    */
   public setupRoadQaScenario(mode: 'ped_crossing' | 'veh_green', trafficLight: TrafficLightSystem) {
     if (mode === 'ped_crossing') {
       trafficLight.forcePhase('PED_GREEN');
-      // Place vehicles cleanly stopped behind their respective stop lines (eastboundStopX = -3.65, westboundStopX = +3.65)
-      const eastX = [-6.1, -11.4, -5.2];
-      const westX = [6.1, 5.2, 9.6];
+      const eastX = [-7.1, -13.0, -5.6];
+      const westX = [7.1, 5.7, 10.6];
       let ei = 0;
       let wi = 0;
       for (const v of this.vehicles) {
         if (v.dir === 1) {
-          v.group.position.x = v.isMotor ? -5.1 : eastX[ei++ % eastX.length];
+          v.group.position.x = v.isMotor ? -5.5 : eastX[ei++ % eastX.length];
         } else {
-          v.group.position.x = v.isMotor ? (wi === 0 ? 5.1 : 9.4) : westX[0];
+          v.group.position.x = v.isMotor ? (wi === 0 ? 5.6 : 10.4) : westX[0];
           wi++;
         }
         v.currentSpeed = 0;
+        if (v.brakeMesh) v.brakeMesh.material = this.mats.matBrakelight;
       }
-      // Place 4 pedestrians calmly mid-stride across the zebra crossing (northbound & southbound)
       const crossingConfigs: { idx: number; x: number; z: number; toSouth: boolean; phase: number }[] = [
-        { idx: 0, x: -1.35, z: 9.2, toSouth: true, phase: 0.6 },
+        { idx: 0, x: -1.35, z: 9.1, toSouth: true, phase: 0.6 },
         { idx: 1, x: -0.4, z: 10.6, toSouth: true, phase: 2.1 },
         { idx: 2, x: 0.55, z: 10.9, toSouth: false, phase: 1.2 },
         { idx: 3, x: 1.45, z: 8.6, toSouth: false, phase: 3.0 },
@@ -1307,13 +1589,13 @@ export class DistrictCharacters {
       }
     } else {
       trafficLight.forcePhase('VEHICLES_GREEN');
-      // Vehicles cruising smoothly with generous spacing across the road
-      const presetX = [7.5, -6.5, 1.5, -15.5, 4.5, -11.0];
+      const presetX = [8.5, -7.2, 2.0, -15.5, 4.5, -11.0];
       for (let i = 0; i < this.vehicles.length; i++) {
-        this.vehicles[i].group.position.x = presetX[i % presetX.length];
-        this.vehicles[i].currentSpeed = this.vehicles[i].maxSpeed * 0.9;
+        const veh = this.vehicles[i];
+        veh.group.position.x = presetX[i % presetX.length];
+        veh.currentSpeed = veh.maxSpeed * 0.9;
+        if (veh.brakeMesh) veh.brakeMesh.material = this.mats.matTaillight;
       }
-      // Place 4 pedestrians waiting calmly BEHIND the yellow tactile curb lines facing the crosswalk!
       const waitConfigs: { idx: number; x: number; side: 'north' | 'south' }[] = [
         { idx: 0, x: -1.25, side: 'north' },
         { idx: 1, x: 0.6, side: 'north' },
@@ -1364,6 +1646,7 @@ export class DistrictCharacters {
     if (!this.rushOrder.active) return null;
     const kind = this.rushOrder.kind;
     this.spawnCoinBurst(this.rushOrder.position, 22);
+    this.notifyOrderServed();
     this.rushOrder.active = false;
     this.rushOrder.group.visible = false;
     this.rushOrder.cooldown = 16 + Math.random() * 8;
@@ -1381,22 +1664,55 @@ export class DistrictCharacters {
   ) {
     const clampedDt = Math.min(dt, 0.08);
 
-    // 1. Animate Queued Customers with CALM natural 2-segment human walking (~1.35 m/s, zero running, zero hopping!)
+    // 1. Animate Si Juragan (active player seller behind counter!) & Hired Crew
+    const hasActiveOrders = this.queueActors.size > 0;
+    if (this.juraganHandoverTimer > 0) {
+      this.juraganHandoverTimer -= clampedDt;
+      if (this.juraganHandoverTimer <= 0) {
+        this.juraganAnimator.setState(hasActiveOrders || hasStock ? 'serve_cook' : 'idle', 0.25);
+      }
+    } else {
+      this.juraganAnimator.setState(hasActiveOrders || hasStock ? 'serve_cook' : 'idle', 0.35);
+    }
+    this.juraganAnimator.update(clampedDt);
+
+    for (const crew of this.crewActors) {
+      if (crew.handoverTimer > 0) {
+        crew.handoverTimer -= clampedDt;
+        if (crew.handoverTimer <= 0) {
+          crew.animator.setState('serve_cook', 0.25);
+        }
+      }
+      crew.animator.update(clampedDt);
+    }
+
+    // 2. Animate Seated Diners & Ambient Campus/Park Citizens
+    for (const d of this.dinerActors) d.animator.update(clampedDt);
+    for (const a of this.ambientActors) a.animator.update(clampedDt);
+
+    // 3. Animate Queued Customers via AnimationMixer crossFadeTo()!
     for (const slot of this.queueActors.values()) {
       const dx = slot.targetPos.x - slot.curPos.x;
       const dz = slot.targetPos.z - slot.curPos.z;
       const dist = Math.hypot(dx, dz);
       if (dist > 0.06) {
-        const calmSpeed = 1.35;
+        const calmSpeed = 1.32;
         const step = Math.min(dist, calmSpeed * clampedDt);
         slot.curPos.x += (dx / dist) * step;
         slot.curPos.z += (dz / dist) * step;
-        slot.walkBlend = Math.min(1, slot.walkBlend + clampedDt * 4.2);
-        slot.walkPhase += step * 5.2;
+        slot.curPos.y = getSurfaceHeight(slot.curPos.x, slot.curPos.z, this.currentPropertyStage);
+        if (!slot.isWalking) {
+          slot.isWalking = true;
+          slot.animator.setState('walk', 0.22);
+        }
         const desiredRot = Math.atan2(dx, dz);
         slot.rotY = lerpAngle(slot.rotY, desiredRot, Math.min(1, clampedDt * 8.5));
       } else {
-        slot.walkBlend = Math.max(0, slot.walkBlend - clampedDt * 4.5);
+        if (slot.isWalking) {
+          slot.isWalking = false;
+          slot.animator.setState(slot.rig.currentProp ? 'handover' : 'idle', 0.25);
+        }
+        slot.curPos.y = slot.targetPos.y;
         slot.rotY = lerpAngle(slot.rotY, Math.PI, Math.min(1, clampedDt * 6.5));
         const pulse = 1 + Math.sin(elapsed * 4.8 + slot.seed) * 0.09;
         slot.ring.scale.set(pulse, pulse, 1);
@@ -1404,24 +1720,20 @@ export class DistrictCharacters {
 
       slot.rig.group.position.copy(slot.curPos);
       slot.rig.group.rotation.y = slot.rotY;
-      computeWalkPose(slot.walkPhase, slot.walkBlend, this.scratchPose);
-      applyWalkPoseToRig(slot.rig, this.scratchPose, elapsed, slot.seed);
+      slot.animator.update(clampedDt);
     }
 
-    // 2. Story NPCs & Hired Crew subtle natural breathing idle + beacon float
+    // 4. Story NPCs natural breathing idle + beacon float
     for (const npc of this.storyNpcs) {
       if (!npc.rig.group.visible) continue;
-      applyWalkPoseToRig(npc.rig, this.idlePose, elapsed, npc.seed);
+      npc.animator.update(clampedDt);
       if (npc.beacon.visible) {
         npc.beacon.position.y = 2.18 + Math.sin(elapsed * 4.2 + npc.seed) * 0.14;
         npc.beacon.rotation.y = elapsed * 2.2;
       }
     }
-    for (const crew of this.crewRigs) {
-      applyWalkPoseToRig(crew.rig, this.idlePose, elapsed, crew.seed);
-    }
 
-    // 3. Sense crosswalk occupancy for real APILL Traffic Light state machine!
+    // 5. Sense crosswalk occupancy for real APILL Traffic Light state machine!
     let pedWaitingCount = 0;
     let crosswalkHasPed = false;
     let crossingCount = 0;
@@ -1430,14 +1742,14 @@ export class DistrictCharacters {
       if (p.state === 'crossing') crossingCount++;
       if (p.z > 7.05 && p.z < 12.95) crosswalkHasPed = true;
     }
-    const crosswalkHasVehicle = this.hasVehicleNearCrosswalk(2.85);
+    const crosswalkHasVehicle = this.hasVehicleNearCrosswalk(2.9);
     this.lastWaitingCount = pedWaitingCount;
     this.lastCrossingCount = crossingCount;
 
     trafficLight.update(clampedDt, elapsed, pedWaitingCount, crosswalkHasPed, crosswalkHasVehicle);
 
-    // 4. Update Pedestrians (strict crosswalk rules, calm walking pace, zero jaywalking, soft anti-overlap!)
-    const canStartCross = trafficLight.canPedestrianStartCrossing() && !this.hasVehicleNearCrosswalk(3.25);
+    // 6. Update Pedestrians (strict crosswalk rules, calm walking pace, obstacle-free sidewalks!)
+    const canStartCross = trafficLight.canPedestrianStartCrossing() && !this.hasVehicleNearCrosswalk(3.3);
 
     for (let i = 0; i < this.pedestrians.length; i++) {
       const p = this.pedestrians[i];
@@ -1475,14 +1787,12 @@ export class DistrictCharacters {
           p.z = p.targetZ;
           p.currentSpeed = 0;
         } else if (p.state === 'crossing') {
-          // Safely reached opposite sidewalk! Flip side and resume calm sidewalk strolling
           p.side = p.side === 'north' ? 'south' : 'north';
           p.state = 'sidewalk';
           p.targetX = this.pickSidewalkX(p.x);
           const swZ = p.side === 'north' ? ROAD_GEOMETRY.northSidewalkZ : ROAD_GEOMETRY.southSidewalkZ;
-          p.targetZ = swZ + (Math.random() - 0.5) * 0.36;
+          p.targetZ = swZ + (Math.random() - 0.5) * 0.3;
         } else {
-          // Finished a sidewalk segment -> pause briefly, then either stroll or head to crosswalk!
           p.pauseTimer = 0.6 + Math.random() * 1.4;
           const wantsToCross = Math.random() < 0.45;
           if (wantsToCross) {
@@ -1493,13 +1803,12 @@ export class DistrictCharacters {
           } else {
             p.targetX = this.pickSidewalkX(p.x);
             const swZ = p.side === 'north' ? ROAD_GEOMETRY.northSidewalkZ : ROAD_GEOMETRY.southSidewalkZ;
-            p.targetZ = swZ + (Math.random() - 0.5) * 0.36;
+            p.targetZ = swZ + (Math.random() - 0.5) * 0.3;
           }
         }
         continue;
       }
 
-      // Calm realistic walking speed (slightly purposeful 1.36 m/s while crossing crosswalk, never running!)
       const desiredSpeed = p.state === 'crossing' ? Math.max(1.32, p.walkSpeed + 0.14) : p.walkSpeed;
       p.currentSpeed += (desiredSpeed - p.currentSpeed) * Math.min(1, clampedDt * 6.0);
       const step = Math.min(dist, p.currentSpeed * clampedDt);
@@ -1507,28 +1816,24 @@ export class DistrictCharacters {
       let nextX = p.x + (dx / dist) * step;
       let nextZ = p.z + (dz / dist) * step;
 
-      // Hard safety clamp: non-crossing pedestrians NEVER step off the curb onto the asphalt!
+      // Hard safety clamp: non-crossing pedestrians NEVER step off the curb onto asphalt!
       if (p.state !== 'crossing') {
         if (p.side === 'north') {
-          nextZ = Math.max(5.85, Math.min(ROAD_GEOMETRY.northCurbWaitZ, nextZ));
+          nextZ = Math.max(5.65, Math.min(ROAD_GEOMETRY.northCurbWaitZ, nextZ));
         } else {
-          nextZ = Math.min(14.55, Math.max(ROAD_GEOMETRY.southCurbWaitZ, nextZ));
+          nextZ = Math.min(14.65, Math.max(ROAD_GEOMETRY.southCurbWaitZ, nextZ));
         }
       }
 
       p.x = nextX;
       p.z = nextZ;
       p.walkBlend = Math.min(1, p.walkBlend + clampedDt * 4.2);
-      p.walkPhase += step * 5.3; // Speed-locked cadence -> zero foot sliding!
+      p.walkPhase += step * 5.3;
       const desiredRot = Math.atan2(dx, dz);
       p.rotY = lerpAngle(p.rotY, desiredRot, Math.min(1, clampedDt * 8.0));
     }
 
-    // Soft Pedestrian-to-Pedestrian & Obstacle Anti-Clipping Separation (zero pass-through!)
-    const poleObstacles: [number, number][] = [
-      [3.15, 6.9],
-      [-3.15, 13.1],
-    ];
+    // Soft Pedestrian-to-Pedestrian & Static Obstacle Avoidance (APILL poles & plaza planters!)
     for (let i = 0; i < this.pedestrians.length; i++) {
       const a = this.pedestrians[i];
       for (let j = i + 1; j < this.pedestrians.length; j++) {
@@ -1544,46 +1849,36 @@ export class DistrictCharacters {
           const nz = dz / d;
           a.x -= nx * push;
           b.x += nx * push;
-          // Only push along Z if it won't push a sidewalk/waiting pedestrian onto the road
-          if (a.state === 'crossing' || (a.side === 'north' ? a.z - nz * push <= ROAD_GEOMETRY.northCurbWaitZ : a.z - nz * push >= ROAD_GEOMETRY.southCurbWaitZ)) {
+          if (
+            a.state === 'crossing' ||
+            (a.side === 'north' ? a.z - nz * push <= ROAD_GEOMETRY.northCurbWaitZ : a.z - nz * push >= ROAD_GEOMETRY.southCurbWaitZ)
+          ) {
             a.z -= nz * push;
           }
-          if (b.state === 'crossing' || (b.side === 'north' ? b.z + nz * push <= ROAD_GEOMETRY.northCurbWaitZ : b.z + nz * push >= ROAD_GEOMETRY.southCurbWaitZ)) {
+          if (
+            b.state === 'crossing' ||
+            (b.side === 'north' ? b.z + nz * push <= ROAD_GEOMETRY.northCurbWaitZ : b.z + nz * push >= ROAD_GEOMETRY.southCurbWaitZ)
+          ) {
             b.z += nz * push;
           }
         }
       }
-      // Keep clear of APILL traffic light pole bases
-      for (const [ox, oz] of poleObstacles) {
-        const dx = a.x - ox;
-        const dz = a.z - oz;
-        const d = Math.hypot(dx, dz);
-        if (d > 0.001 && d < 0.68) {
-          const push = 0.68 - d;
-          a.x += (dx / d) * push;
-          if (a.state !== 'crossing') {
-            a.z = a.side === 'north'
-              ? Math.min(ROAD_GEOMETRY.northCurbWaitZ, a.z + (dz / d) * push)
-              : Math.max(ROAD_GEOMETRY.southCurbWaitZ, a.z + (dz / d) * push);
-          }
-        }
-      }
-      // Keep clear of parked Ojol/VIP rush scooter when active
-      if (this.rushOrder.active && a.state !== 'crossing' && a.side === 'north') {
-        const dx = a.x - this.rushOrder.position.x;
-        const dz = a.z - this.rushOrder.position.z;
-        const d = Math.hypot(dx, dz);
-        if (d > 0.001 && d < 1.48) {
-          const push = 1.48 - d;
-          a.x += (dx / d) * push * 0.45;
-          a.z = Math.min(ROAD_GEOMETRY.northCurbWaitZ, Math.max(6.2, a.z + Math.abs(dz / d) * push * 0.85));
+
+      computeObstacleAvoidance(a.x, a.z, 0.36, this.avoidVec);
+      if (this.avoidVec.lengthSq() > 0.0001) {
+        a.x += this.avoidVec.x * 0.25;
+        if (a.state !== 'crossing') {
+          a.z =
+            a.side === 'north'
+              ? Math.max(5.65, Math.min(ROAD_GEOMETRY.northCurbWaitZ, a.z + this.avoidVec.y * 0.25))
+              : Math.min(14.65, Math.max(ROAD_GEOMETRY.southCurbWaitZ, a.z + this.avoidVec.y * 0.25));
         }
       }
     }
 
     this.syncPedestrianMatrices(elapsed);
 
-    // 5. Collision-Proof Road Vehicles & Motorcycles (APILL Stop-Line Braking + Same-Lane Queueing + Pedestrian Shield!)
+    // 7. Collision-Proof Indonesian Left-Hand Traffic Vehicles (APILL Stop-Line + Brake Lights + Queueing + Pedestrian Shield!)
     const mustStopForLight = trafficLight.shouldVehiclesStop();
     let stoppedCount = 0;
     let minVehGap = 99;
@@ -1593,11 +1888,9 @@ export class DistrictCharacters {
       let targetSpeed = v.maxSpeed;
       let emergencyBrake = false;
 
-      // (A) Stop cleanly behind painted Stop Line when APILL is Yellow/Red or pedestrian occupies crosswalk
       if (mustStopForLight) {
         const stopX = v.dir === 1 ? ROAD_GEOMETRY.eastboundStopX : ROAD_GEOMETRY.westboundStopX;
         const distToStop = (stopX - v.group.position.x) * v.dir - v.halfLength;
-        // Only stop if front bumper has NOT already entered the crosswalk past the stop line!
         if (distToStop > -0.3 && distToStop < 16.5) {
           if (distToStop <= 0.42) {
             targetSpeed = 0;
@@ -1609,7 +1902,6 @@ export class DistrictCharacters {
         }
       }
 
-      // (B) Bumper-to-bumper safe queueing behind ANY vehicle ahead in the same sub-lane (ZERO vehicle clipping!)
       for (let j = 0; j < this.vehicles.length; j++) {
         if (i === j) continue;
         const other = this.vehicles[j];
@@ -1635,7 +1927,6 @@ export class DistrictCharacters {
         }
       }
 
-      // (C) Hard Emergency Pedestrian Shield — NEVER hit or pass through ANY pedestrian on the asphalt!
       for (const p of this.pedestrians) {
         if (p.z <= 6.95 || p.z >= 13.05) continue;
         if (Math.abs(p.z - v.laneZ) > 1.45) continue;
@@ -1648,7 +1939,7 @@ export class DistrictCharacters {
         }
       }
 
-      // Smooth physical acceleration (3.6 m/s²) and braking (7.2 m/s², emergency 16 m/s²)
+      const isBraking = targetSpeed < v.currentSpeed - 0.35 || (targetSpeed === 0 && v.currentSpeed < 0.25);
       if (v.currentSpeed < targetSpeed) {
         v.currentSpeed = Math.min(targetSpeed, v.currentSpeed + 3.6 * clampedDt);
       } else {
@@ -1660,12 +1951,19 @@ export class DistrictCharacters {
         stoppedCount++;
       }
 
+      // Dynamic Glowing Brake Lights when slowing down or stopped at red APILL!
+      if (v.brakeMesh) {
+        const wantedMat = isBraking || v.currentSpeed === 0 ? this.mats.matBrakelight : this.mats.matTaillight;
+        if (v.brakeMesh.material !== wantedMat) {
+          v.brakeMesh.material = wantedMat;
+        }
+      }
+
       const dx = v.currentSpeed * clampedDt;
       v.group.position.x += v.dir * dx;
       if (v.dir === 1 && v.group.position.x > ROAD_HALF_LEN) v.group.position.x -= ROAD_TOTAL_LEN;
       if (v.dir === -1 && v.group.position.x < -ROAD_HALF_LEN) v.group.position.x += ROAD_TOTAL_LEN;
 
-      // Sync wheel rotation strictly to actual rolling distance (wheels stop completely at red light!)
       if (dx > 0) {
         const wheelRot = -(dx / v.wheelRadius);
         for (let wi = 0; wi < v.wheels.length; wi++) {
@@ -1673,22 +1971,22 @@ export class DistrictCharacters {
         }
       }
       if (v.isMotor) {
-        const vibAmp = v.currentSpeed > 0.2 ? 0.012 : 0.005;
-        v.group.position.y = 0.08 + Math.sin(elapsed * 18 + v.bobPhase) * vibAmp;
+        const vibAmp = v.currentSpeed > 0.2 ? 0.011 : 0.004;
+        v.group.position.y = SPATIAL.roadSurfaceY + Math.sin(elapsed * 18 + v.bobPhase) * vibAmp;
       }
     }
     this.lastStoppedVehicles = stoppedCount;
     this.lastMinVehicleGap = minVehGap;
 
-    // 6. Rush Order (Ojol/VIP)
+    // 8. Rush Order (Ojol/VIP parked cleanly inside painted Ojol Drop-Off Bay!)
     const ro = this.rushOrder;
     if (ro.active) {
       ro.timer -= clampedDt;
-      const pulse = 1 + Math.sin(elapsed * 6.2) * 0.16;
+      const pulse = 1 + Math.sin(elapsed * 6.2) * 0.14;
       ro.ring.scale.set(pulse, pulse, 1);
-      ro.beacon.position.y = 2.68 + Math.sin(elapsed * 5.0) * 0.2;
+      ro.beacon.position.y = 2.68 + Math.sin(elapsed * 5.0) * 0.18;
       ro.beacon.rotation.y = elapsed * 2.8;
-      const idleY = Math.sin(elapsed * 22) * 0.01;
+      const idleY = Math.sin(elapsed * 22) * 0.008;
       this.ojolActorModel.position.y = idleY;
       this.vipActorModel.position.y = idleY;
       if (ro.timer <= 0) {
@@ -1700,13 +1998,12 @@ export class DistrictCharacters {
       ro.cooldown -= clampedDt;
       if (ro.cooldown <= 0) {
         const isVip = storyChapter >= 1 && Math.random() < 0.28;
-        const spots = [-4.6, 4.6, -7.2, 6.4];
-        this.previewRushOrder(isVip ? 'vip' : 'ojol', spots[Math.floor(Math.random() * spots.length)]);
+        this.previewRushOrder(isVip ? 'vip' : 'ojol', SPATIAL.ojolBayX + (Math.random() - 0.5) * 0.4);
         ro.timer = 26;
       }
     }
 
-    // 7. Pooled Golden Coin Particles
+    // 9. Pooled Golden Coin Particles
     let coinsDirty = false;
     for (let i = 0; i < this.coins.length; i++) {
       const c = this.coins[i];
@@ -1737,7 +2034,7 @@ export class DistrictCharacters {
     }
     if (coinsDirty) this.coinsMesh.instanceMatrix.needsUpdate = true;
 
-    // 8. Mascot Kucing Oren subtle playful tail wag & idle breath
+    // 10. Mascot Kucing Oren subtle playful tail wag & idle breath
     if (mascotCat && mascotCat.visible) {
       this.catAngle += clampedDt * 3.8;
       const tail = mascotCat.getObjectByName('cat_tail');
@@ -1747,14 +2044,22 @@ export class DistrictCharacters {
   }
 
   public dispose() {
-    disposeGroupChildren(this.queueGroup);
-    disposeGroupChildren(this.crewGroup);
-    disposeGroupChildren(this.npcGroup);
+    this.juraganAnimator.dispose();
+    for (const s of this.queueActors.values()) s.animator.dispose();
+    for (const c of this.crewActors) c.animator.dispose();
+    for (const d of this.dinerActors) d.animator.dispose();
+    for (const a of this.ambientActors) a.animator.dispose();
+    for (const n of this.storyNpcs) n.animator.dispose();
+
+    disposeGroupChildren(this.group);
     this.humanLib.dispose();
+    for (const m of this.vehiclePaintMats) m.dispose();
+    this.vehiclePaintMats.length = 0;
     this.sharedBeaconGeo.dispose();
     this.sharedHitboxMat.dispose();
     this.sharedBeaconMat.dispose();
     this.coinsMesh.geometry.dispose();
     (this.coinsMesh.material as THREE.Material).dispose();
+    this.group.parent?.remove(this.group);
   }
 }

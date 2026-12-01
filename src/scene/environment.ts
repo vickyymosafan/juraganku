@@ -1,482 +1,360 @@
 import * as THREE from 'three';
-import { addInstanced, type InstSpec, type MaterialLibrary } from './materials';
+import { addInstanced, disposeGroupChildren, type InstSpec, type MaterialLibrary } from './materials';
 import { createRiverWaterMaterial, type RiverWaterHandles } from './shaders';
-import { ROAD_GEOMETRY, TrafficLightSystem } from './trafficLight';
-
-export interface CloudSeed {
-  x: number;
-  y: number;
-  z: number;
-  sx: number;
-  sy: number;
-  sz: number;
-  speed: number;
-}
+import { TrafficLightSystem } from './trafficLight';
+import {
+  buildIndonesianNeighborhood,
+  buildKampusMerdeka,
+  buildTamanWarga,
+  buildTropicalPlanters,
+  buildTropicalTreesInstanced,
+  buildUrbanHorizon,
+  type HouseBlueprintSpec,
+  type TreeSpec,
+} from './world/BuildingBlueprints';
+import { SPATIAL } from './world/SpatialLayout';
 
 export interface EnvironmentHandles {
   group: THREE.Group;
   riverWater: RiverWaterHandles;
-  cloudsMesh: THREE.InstancedMesh;
-  cloudSeeds: CloudSeed[];
   fountainJet: THREE.Mesh;
   trafficLight: TrafficLightSystem;
+  dispose: () => void;
 }
 
 /**
- * Full 3D overhaul of Distrik Kalibaru:
- * tiered grounds, batu-kali river embankments + bollards, custom GLSL river water,
- * detailed Jl. Kalibaru Raya + sidewalks + curbs + gooseneck Indonesian lamps,
- * Kampus Merdeka (joglo-modern hall + grand gate), Taman Warga (tiered fountain + pergola),
- * pitched-roof neighborhood houses, and multi-canopy tropical trees & bougainvillea planters.
+ * Full Photorealistic Distrik Kalibaru Environment (Stage 2 Overhaul):
+ * - Authentic Indonesian Left-Hand Traffic (Jl. Kalibaru Raya + Ojol Drop-Off & Grosir Loading bays)
+ * - Continuous through-roads (Jl. Kampus Barat, Jl. Taman Timur, Jl. Tepi Sungai Selatan — zero dead ends!)
+ * - 14+ varied Indonesian neighborhood houses (4 archetypes, reflective framed windows, fences, carports)
+ * - Kampus Merdeka 2.0 (gate, courtyard, unobstructed flagpole plaza, bike parking)
+ * - Taman Warga 2.0 (3-tier PBR stone fountain, jogging track, wooden gazebo, backed benches)
+ * - Branching tropical foliage trees (InstancedMesh alphaTest leaves — zero cartoon spheres!)
+ * - Urban Horizon Skyline + extended terrain (zero floating Monopoly-board edges!)
+ * - Zero opaque clay clouds blocking top-down views (volumetric clouds live in SkyDome shader!)
  */
 export function buildDistrictEnvironment(scene: THREE.Scene, mats: MaterialLibrary): EnvironmentHandles {
   const group = new THREE.Group();
   group.name = 'distrik_kalibaru_env';
   scene.add(group);
 
-  // ==================== 1. TERRAIN & SUNGAI KALIBARU ====================
-  const northGround = new THREE.Mesh(mats.box(122, 1.2, 58), mats.matGrass);
-  northGround.position.set(0, -0.6, -13);
+  // ==================== 1. EXTENDED TERRAIN, HORIZON SKYLINE & SUNGAI KALIBARU ====================
+  buildUrbanHorizon(group, mats);
+
+  const northGround = new THREE.Mesh(mats.box(134, 1.2, 74), mats.matGrass);
+  northGround.position.set(0, -0.6, -21);
   northGround.receiveShadow = true;
   group.add(northGround);
 
-  const southGround = new THREE.Mesh(mats.box(122, 1.2, 36), mats.matGrass);
-  southGround.position.set(0, -0.6, 44);
+  const southGround = new THREE.Mesh(mats.box(134, 1.2, 46), mats.matGrass);
+  southGround.position.set(0, -0.6, 49);
   southGround.receiveShadow = true;
   group.add(southGround);
 
-  // Riverbed & Custom GLSL Animated Water Surface
-  const riverBedGeo = new THREE.PlaneGeometry(122, 12);
+  // Riverbed & Photorealistic Capillary-Wave River Water
+  const riverBedGeo = new THREE.PlaneGeometry(134, 12);
   riverBedGeo.userData.shared = true;
-  const riverBed = new THREE.Mesh(riverBedGeo, mats.solid('#164E63', 0.92, 0.0));
+  const riverBed = new THREE.Mesh(riverBedGeo, mats.solid('#0C394A', 0.94, 0.0));
   riverBed.rotation.x = -Math.PI / 2;
   riverBed.position.set(0, -0.82, 21.0);
   group.add(riverBed);
 
   const riverWater = createRiverWaterMaterial();
-  const riverGeo = new THREE.PlaneGeometry(122, 10.6, 64, 14);
+  const riverGeo = new THREE.PlaneGeometry(134, 10.6, 72, 16);
   const riverMesh = new THREE.Mesh(riverGeo, riverWater.material);
   riverMesh.name = 'sungai_kalibaru_water';
   riverMesh.rotation.x = -Math.PI / 2;
-  riverMesh.position.set(0, -0.22, 21.0);
+  riverMesh.position.set(0, -0.2, 21.0);
   group.add(riverMesh);
 
-  // Sculpted Batu Kali Stone Embankments + Top Coping + Riverside Bollards
+  // Sculpted Batu Kali Stone Embankments + Concrete Coping + Riverside Safety Bollards
   addInstanced(
     group,
-    mats.box(122, 0.9, 0.85),
+    mats.box(134, 0.92, 0.88),
     mats.matStoneWall,
     [
-      { pos: [0, -0.18, 15.85] },
-      { pos: [0, -0.18, 26.15] },
+      { pos: [0, -0.18, 15.82] },
+      { pos: [0, -0.18, 26.18] },
     ],
     { castShadow: true, receiveShadow: true },
   );
   addInstanced(
     group,
-    mats.box(122, 0.16, 1.02),
+    mats.box(134, 0.16, 1.04),
     mats.matConcrete,
     [
-      { pos: [0, 0.28, 15.85] },
-      { pos: [0, 0.28, 26.15] },
+      { pos: [0, 0.28, 15.82] },
+      { pos: [0, 0.28, 26.18] },
     ],
     { castShadow: true, receiveShadow: true },
   );
 
-  // Riverside Safety Bollards along Promenade
   const bollardSpecs: InstSpec[] = [];
-  for (let x = -42; x <= 42; x += 4.5) {
-    // Leave clean opening around Dermaga (-11.5) and Bridge (+11.5)
-    if (Math.abs(x - -11.5) < 5.5 || Math.abs(x - 11.5) < 4.5) continue;
+  for (let x = -46; x <= 46; x += 4.5) {
+    if (Math.abs(x - -11.5) < 5.8 || Math.abs(x - 11.5) < 4.5) continue;
     bollardSpecs.push({ pos: [x, 0.56, 15.65] });
   }
-  addInstanced(group, mats.cyl(0.11, 0.13, 0.56, 8), mats.matDarkMetal, bollardSpecs, {
-    castShadow: true,
-  });
+  addInstanced(group, mats.cyl(0.09, 0.11, 0.54, 8), mats.matDarkMetal, bollardSpecs, { castShadow: true });
 
-  // ==================== 2. ROADS, SIDEWALKS, CURBS & ZEBRA CROSSINGS ====================
-  const mainRoad = new THREE.Mesh(mats.box(122, 0.08, 5.6), mats.matAsphalt);
-  mainRoad.position.set(0, 0.04, 10.0);
+  // ==================== 2. ROADS (INDONESIAN LEFT-HAND TRAFFIC), T-JUNCTIONS & SIDEWALKS ====================
+  // Primary Arterial: Jl. Kalibaru Raya (Wet-Capable PBR Asphalt)
+  const mainRoad = new THREE.Mesh(mats.box(134, 0.08, 5.5), mats.matAsphalt);
+  mainRoad.position.set(0, 0.04, SPATIAL.roadCenterZ);
   mainRoad.receiveShadow = true;
   group.add(mainRoad);
 
-  // Cross Streets (West Campus Lane & East Park Lane)
+  // Continuous North-South Cross Streets (West Campus Road & East Park Road — zero dead ends!)
   addInstanced(
     group,
-    mats.box(4.6, 0.075, 44),
-    mats.solid('#434B57', 0.9, 0.02),
+    mats.box(4.8, 0.078, 66),
+    mats.matAsphaltSide,
     [
-      { pos: [-24.5, 0.038, -13] },
-      { pos: [24.5, 0.038, -13] },
+      { pos: [SPATIAL.westRoadX, 0.039, -25.6] },
+      { pos: [SPATIAL.eastRoadX, 0.039, -25.6] },
     ],
     { receiveShadow: true },
   );
 
-  // Sidewalks with raised concrete curbs (kanstin)
-  const northWalk = new THREE.Mesh(mats.box(46, 0.16, 2.2), mats.matSidewalk);
+  // Northern Neighborhood Connector Avenue (z = -24.8 connecting West & East roads behind plots!)
+  const northLane = new THREE.Mesh(mats.box(134, 0.076, 4.0), mats.matAsphaltSide);
+  northLane.position.set(0, 0.038, -24.8);
+  northLane.receiveShadow = true;
+  group.add(northLane);
+
+  // South Riverbank Road (Jl. Tepi Sungai Selatan — fronts all 6 southern neighborhood houses cleanly!)
+  const southRiverRoad = new THREE.Mesh(mats.box(134, 0.078, 3.8), mats.matAsphaltSide);
+  southRiverRoad.position.set(0, 0.039, SPATIAL.southRiverRoadZ);
+  southRiverRoad.receiveShadow = true;
+  group.add(southRiverRoad);
+
+  // Obstacle-Free North & South Sidewalks (PBR tiled concrete)
+  const northWalk = new THREE.Mesh(mats.box(44.2, 0.16, 2.05), mats.matSidewalk);
   northWalk.position.set(0, 0.08, 6.2);
   northWalk.receiveShadow = true;
   group.add(northWalk);
 
-  const southWalk = new THREE.Mesh(mats.box(122, 0.16, 2.6), mats.matSidewalk);
-  southWalk.position.set(0, 0.08, 14.1);
+  // Outer west & east continuation of north sidewalk past T-junctions
+  addInstanced(
+    group,
+    mats.box(38, 0.16, 2.05),
+    mats.matSidewalk,
+    [
+      { pos: [-46, 0.08, 6.2] },
+      { pos: [46, 0.08, 6.2] },
+    ],
+    { receiveShadow: true },
+  );
+
+  const southWalk = new THREE.Mesh(mats.box(134, 0.16, 2.7), mats.matSidewalk);
+  southWalk.position.set(0, 0.08, 14.15);
   southWalk.receiveShadow = true;
   group.add(southWalk);
 
-  // Black-and-white Indonesian curb stripes (kanstin) along BOTH north & south sidewalks (with crosswalk ramp gaps!)
+  // Black-and-white Indonesian curb stripes (kanstin) with clean openings at crosswalk, T-junctions & bays
   const curbSpecs: InstSpec[] = [];
-  for (let i = -18; i <= 18; i++) {
+  for (let i = -24; i <= 24; i++) {
     const cx = i * 1.2;
-    if (Math.abs(cx) < 2.2) continue; // Clean dropped curb opening at zebra crossing!
-    curbSpecs.push({
-      pos: [cx, 0.1, 7.26],
-      color: i % 2 === 0 ? '#F4F1EA' : '#2C343F',
-    });
-    curbSpecs.push({
-      pos: [cx, 0.1, 12.74],
-      color: i % 2 === 0 ? '#2C343F' : '#F4F1EA',
-    });
+    const isCrosswalk = Math.abs(cx) < 2.3;
+    const isCrossStreet = Math.abs(cx - SPATIAL.westRoadX) < 2.8 || Math.abs(cx - SPATIAL.eastRoadX) < 2.8;
+    if (!isCrosswalk && !isCrossStreet) {
+      curbSpecs.push({
+        pos: [cx, 0.1, 7.22],
+        color: i % 2 === 0 ? '#F4F1EA' : '#262D37',
+      });
+    }
+    if (!isCrosswalk) {
+      curbSpecs.push({
+        pos: [cx, 0.1, 12.78],
+        color: i % 2 === 0 ? '#262D37' : '#F4F1EA',
+      });
+    }
   }
-  addInstanced(group, mats.box(1.18, 0.18, 0.18), mats.solid('#FFFFFF', 0.8), curbSpecs);
+  addInstanced(group, mats.box(1.18, 0.18, 0.16), mats.solid('#FFFFFF', 0.78), curbSpecs);
 
-  // Yellow Tactile Crosswalk Curb Ramps (Ubin Pemandu) at North & South Pedestrian Waiting Zones
-  addInstanced(group, mats.box(3.8, 0.04, 0.42), mats.solid('#FACC15', 0.65), [
-    { pos: [0, 0.17, 7.05] },
-    { pos: [0, 0.17, 12.95] },
+  // Dedicated Painted Roadside Bays (100% ON ASPHALT, ZERO sidewalk/planter clipping!):
+  // 1. Ojol Drop-Off Bay (West, x = -6.8, z = 7.62) — emerald green box with yellow border
+  const ojolBayPlane = new THREE.Mesh(
+    mats.plane(3.2, 1.02),
+    mats.sign('ojol_bay_marking_v2', 'OJOL', 'DROP-OFF', '#14532D', '#FFFFFF', '#FACC15'),
+  );
+  ojolBayPlane.rotation.x = -Math.PI / 2;
+  ojolBayPlane.position.set(SPATIAL.ojolBayX, 0.089, SPATIAL.ojolBayZ);
+  group.add(ojolBayPlane);
+
+  // 2. Grosir Loading Bay (East, x = +7.6, z = 7.62) — amber box for Live 3D Supplier Truck!
+  const grosirBayPlane = new THREE.Mesh(
+    mats.plane(3.6, 1.02),
+    mats.sign('grosir_bay_marking_v2', 'BONGKAR MUAT', 'GROSIR', '#78350F', '#FEF08A', '#F59E0B'),
+  );
+  grosirBayPlane.rotation.x = -Math.PI / 2;
+  grosirBayPlane.position.set(SPATIAL.grosirBayX, 0.089, SPATIAL.grosirBayZ);
+  group.add(grosirBayPlane);
+
+  // Yellow Tactile Crosswalk Curb Ramps (Ubin Pemandu)
+  addInstanced(group, mats.box(3.9, 0.035, 0.4), mats.solid('#FACC15', 0.65), [
+    { pos: [0, 0.172, 7.0] },
+    { pos: [0, 0.172, 13.0] },
   ]);
 
-  // Crisp Zebra Crossing Stripes spanning Jl. Kalibaru Raya (x in [-2.1, +2.1])
+  // Crisp Zebra Crossing Stripes spanning Jl. Kalibaru Raya
   addInstanced(
     group,
-    mats.box(4.0, 0.025, 0.44),
+    mats.box(4.0, 0.02, 0.44),
     mats.matWhite,
-    [-2.15, -1.43, -0.72, 0, 0.72, 1.43, 2.15].map((dz) => ({
-      pos: [0, 0.092, ROAD_GEOMETRY.roadCenterZ + dz] as [number, number, number],
+    [-2.12, -1.41, -0.71, 0, 0.71, 1.41, 2.12].map((dz) => ({
+      pos: [0, 0.09, SPATIAL.roadCenterZ + dz] as [number, number, number],
     })),
   );
 
-  // Crisp White Stop Lines (Garis Henti) BEFORE the zebra crossing on both approaches!
-  addInstanced(group, mats.box(0.38, 0.025, 2.55), mats.matWhite, [
-    { pos: [ROAD_GEOMETRY.eastboundStopX, 0.092, 11.4] },
-    { pos: [ROAD_GEOMETRY.westboundStopX, 0.092, 8.6] },
+  // T-Junction Pedestrian Crossings at Jl. Kampus Barat & Jl. Taman Timur
+  const tjCrossSpecs: InstSpec[] = [];
+  for (const rx of [SPATIAL.westRoadX, SPATIAL.eastRoadX]) {
+    for (const dx of [-1.6, -0.8, 0, 0.8, 1.6]) {
+      tjCrossSpecs.push({ pos: [rx + dx, 0.09, 6.2] });
+    }
+  }
+  addInstanced(group, mats.box(0.42, 0.02, 1.6), mats.matWhite, tjCrossSpecs);
+
+  // Crisp White Stop Lines BEFORE Zebra Crossing (Authentic Indonesian Left-Hand Traffic!)
+  // - North half (Eastbound -> +X): stops at x = -4.25
+  // - South half (Westbound <- -X): stops at x = +4.25
+  addInstanced(group, mats.box(0.38, 0.02, 2.45), mats.matWhite, [
+    { pos: [SPATIAL.eastboundStopX, 0.09, 8.65] },
+    { pos: [SPATIAL.westboundStopX, 0.09, 11.35] },
   ]);
 
-  // Painted Directional Lane Arrows (Eastbound -> at z = 11.05, Westbound <- at z = 8.95)
+  // Authentic Indonesian Left-Hand Traffic Directional Arrows:
+  // - North lane (z = 9.05): Eastbound -> (+X)
+  // - South lane (z = 10.95): Westbound <- (-X)
   const arrowShaftSpecs: InstSpec[] = [
-    { pos: [-7.4, 0.092, ROAD_GEOMETRY.eastboundCarZ] },
-    { pos: [7.4, 0.092, ROAD_GEOMETRY.westboundCarZ] },
-    { pos: [-16.5, 0.092, ROAD_GEOMETRY.eastboundCarZ] },
-    { pos: [16.5, 0.092, ROAD_GEOMETRY.westboundCarZ] },
+    { pos: [-11.5, 0.09, SPATIAL.eastboundCarZ] },
+    { pos: [11.5, 0.09, SPATIAL.eastboundCarZ] },
+    { pos: [-11.5, 0.09, SPATIAL.westboundCarZ] },
+    { pos: [11.5, 0.09, SPATIAL.westboundCarZ] },
   ];
   const arrowHeadSpecs: InstSpec[] = [
-    { pos: [-6.35, 0.094, ROAD_GEOMETRY.eastboundCarZ], rotZ: -Math.PI / 2, scale: [0.05, 1, 1] },
-    { pos: [6.35, 0.094, ROAD_GEOMETRY.westboundCarZ], rotZ: Math.PI / 2, scale: [0.05, 1, 1] },
-    { pos: [-15.45, 0.094, ROAD_GEOMETRY.eastboundCarZ], rotZ: -Math.PI / 2, scale: [0.05, 1, 1] },
-    { pos: [15.45, 0.094, ROAD_GEOMETRY.westboundCarZ], rotZ: Math.PI / 2, scale: [0.05, 1, 1] },
+    { pos: [-10.45, 0.092, SPATIAL.eastboundCarZ], rotZ: -Math.PI / 2, scale: [0.05, 1, 1] },
+    { pos: [12.55, 0.092, SPATIAL.eastboundCarZ], rotZ: -Math.PI / 2, scale: [0.05, 1, 1] },
+    { pos: [-12.55, 0.092, SPATIAL.westboundCarZ], rotZ: Math.PI / 2, scale: [0.05, 1, 1] },
+    { pos: [10.45, 0.092, SPATIAL.westboundCarZ], rotZ: Math.PI / 2, scale: [0.05, 1, 1] },
   ];
-  addInstanced(group, mats.box(1.55, 0.02, 0.24), mats.matWhite, arrowShaftSpecs);
+  addInstanced(group, mats.box(1.55, 0.018, 0.24), mats.matWhite, arrowShaftSpecs);
   addInstanced(group, mats.cone(0.36, 0.65, 3), mats.matWhite, arrowHeadSpecs);
 
-  // Roadside Steel Stormwater Drainage Grates along gutter edges
+  // Stormwater Drainage Grates along gutters
   addInstanced(
     group,
-    mats.box(0.7, 0.025, 0.34),
+    mats.box(0.68, 0.02, 0.32),
     mats.matDarkMetal,
-    [-12, -5.2, 5.2, 12].flatMap((gx) => [
-      { pos: [gx, 0.092, 7.45] as [number, number, number] },
-      { pos: [gx, 0.092, 12.55] as [number, number, number] },
+    [-16, -11, 11.5, 16].flatMap((gx) => [
+      { pos: [gx, 0.088, 7.45] as [number, number, number] },
+      { pos: [gx, 0.088, 12.55] as [number, number, number] },
     ]),
   );
 
-  // Authentic Indonesian APILL Pelican Traffic Light System (Twin Cantilevered Poles + Pedestrian Signals)
+  // Twin Cantilevered Indonesian APILL Traffic Light System
   const trafficLight = new TrafficLightSystem(group, mats);
 
-  // ==================== 3. KAMPUS MERDEKA (WEST LANDMARK — JOGLO MODERN) ====================
-  const kampus = new THREE.Group();
-  kampus.name = 'landmark_kampus_merdeka';
-  kampus.position.set(-34.5, 0, -9.5);
+  // ==================== 3. LANDMARKS: KAMPUS MERDEKA 2.0 & TAMAN WARGA 2.0 ====================
+  buildKampusMerdeka(group, mats);
+  const { fountainJet } = buildTamanWarga(group, mats);
 
-  const kPlinth = new THREE.Mesh(mats.box(15.2, 0.45, 11.6), mats.matConcrete);
-  kPlinth.position.y = 0.22;
-  kPlinth.receiveShadow = true;
-  kampus.add(kPlinth);
+  // ==================== 4. 14 VARIED INDONESIAN NEIGHBORHOOD HOUSES (4 ARCHETYPES!) ====================
+  const houses: HouseBlueprintSpec[] = [
+    // Permukiman Utara (North of Connector Avenue z = -24.8, facing South toward the road!)
+    { x: -34.0, z: -34.2, rotY: 0, archetype: 'indekos2lt', wallColor: '#F2E7D5', roofColor: '#B54B2E', accentColor: '#2E5B88' },
+    { x: -16.5, z: -34.0, rotY: 0, archetype: 'minimalis', wallColor: '#EFECE6', roofColor: '#3B4B5E', accentColor: '#1F5C4A' },
+    { x: -5.5, z: -34.5, rotY: 0, archetype: 'nusantara', wallColor: '#F5E6CC', roofColor: '#C15435', accentColor: '#7C4F32' },
+    { x: 5.5, z: -34.0, rotY: 0, archetype: 'indekos2lt', wallColor: '#E9EFEA', roofColor: '#9F4228', accentColor: '#3F6E4C' },
+    { x: 16.5, z: -34.4, rotY: 0, archetype: 'minimalis', wallColor: '#F6EDE0', roofColor: '#374759', accentColor: '#8B4530' },
+    { x: 35.0, z: -34.0, rotY: 0, archetype: 'nusantara', wallColor: '#F2E3CA', roofColor: '#B64C2C', accentColor: '#1F5C4A' },
 
-  const kBody = new THREE.Mesh(mats.box(13.6, 5.8, 9.8), mats.solid('#F4EBD7', 0.82));
-  kBody.position.y = 3.35;
-  kBody.castShadow = true;
-  kBody.receiveShadow = true;
-  kampus.add(kBody);
+    // Flanking Outer West & East Kios / Houses facing Main Street
+    { x: -46.5, z: -2.0, rotY: 0, archetype: 'kios', wallColor: '#F4E8D4', roofColor: '#B84A2D', accentColor: '#1D6E96' },
+    { x: 47.0, z: -2.0, rotY: 0, archetype: 'kios', wallColor: '#EEF2EA', roofColor: '#3C5266', accentColor: '#D97706' },
 
-  // Upper cornice trim
-  const kTrim = new THREE.Mesh(mats.box(14.3, 0.36, 10.5), mats.solid('#1D4E89', 0.6));
-  kTrim.position.y = 6.35;
-  kTrim.castShadow = true;
-  kampus.add(kTrim);
+    // Permukiman Seberang Sungai Selatan (North-facing onto Jl. Tepi Sungai Selatan z = 28.4 — varied staggered heights!)
+    { x: -33.5, z: 36.2, rotY: Math.PI, archetype: 'nusantara', wallColor: '#F4E5CE', roofColor: '#BC5132', accentColor: '#7C4F32' },
+    { x: -20.5, z: 36.8, rotY: Math.PI, archetype: 'indekos2lt', wallColor: '#ECEFE9', roofColor: '#394D63', accentColor: '#2E6A56' },
+    { x: -7.5, z: 36.0, rotY: Math.PI, archetype: 'minimalis', wallColor: '#F5EFE4', roofColor: '#A9442A', accentColor: '#374151' },
+    { x: 4.5, z: 36.5, rotY: Math.PI, archetype: 'kios', wallColor: '#F8ECD6', roofColor: '#C55A38', accentColor: '#B45309' },
+    { x: 19.5, z: 36.2, rotY: Math.PI, archetype: 'indekos2lt', wallColor: '#F0ECE4', roofColor: '#3A4A5D', accentColor: '#1F5C4A' },
+    { x: 33.0, z: 36.6, rotY: Math.PI, archetype: 'minimalis', wallColor: '#F5E7D3', roofColor: '#B4492C', accentColor: '#4B5563' },
+  ];
+  buildIndonesianNeighborhood(group, mats, houses);
 
-  // Tiered Nusantara Joglo-style terracotta roof (lower skirt + steeper upper pyramid)
-  const kRoofLower = new THREE.Mesh(mats.cone(10.6, 2.2, 4), mats.matTerracotta);
-  kRoofLower.rotation.y = Math.PI / 4;
-  kRoofLower.position.y = 7.6;
-  kRoofLower.castShadow = true;
-  kampus.add(kRoofLower);
+  // ==================== 5. GOOSENECK PJU STREET LAMPS (CLEAN OUTER CURB VERGE!) ====================
+  const lampXs = [-32, -18, -11.5, 11.8, 18.5, 32];
+  const lampPoleSpecs: InstSpec[] = [];
+  const lampArmSpecs: InstSpec[] = [];
+  const lampBulbSpecs: InstSpec[] = [];
+  for (const lx of lampXs) {
+    // North verge lamps (z = 7.08 — completely clear of sidewalk center z = 6.12, Ojol bay, & crosswalk!)
+    lampPoleSpecs.push({ pos: [lx, 2.55, 7.08] });
+    lampArmSpecs.push({ pos: [lx, 4.92, 7.52], rotX: Math.PI / 2 });
+    lampBulbSpecs.push({ pos: [lx, 4.82, 7.92] });
 
-  const kRoofUpper = new THREE.Mesh(mats.cone(5.6, 2.6, 4), mats.matTerracotta);
-  kRoofUpper.rotation.y = Math.PI / 4;
-  kRoofUpper.position.y = 9.45;
-  kRoofUpper.castShadow = true;
-  kampus.add(kRoofUpper);
-
-  // Front White Colonnade Pillars
-  addInstanced(
-    kampus,
-    mats.cyl(0.28, 0.32, 5.8, 10),
-    mats.matWhite,
-    [-5.4, -2.7, 0, 2.7, 5.4].map((x) => ({ pos: [x, 3.35, 5.35] as [number, number, number] })),
-    { castShadow: true },
-  );
-
-  // Recessed Glowing Windows (2 rows)
-  const kWinSpecs: InstSpec[] = [];
-  for (let row = 0; row < 2; row++) {
-    for (let col = -2; col <= 2; col++) {
-      kWinSpecs.push({ pos: [col * 2.4, 2.1 + row * 2.2, 4.94] });
-    }
+    // South verge lamps (z = 12.92 — completely clear of south sidewalk z = 14.1!)
+    lampPoleSpecs.push({ pos: [lx, 2.55, 12.92] });
+    lampArmSpecs.push({ pos: [lx, 4.92, 12.48], rotX: Math.PI / 2 });
+    lampBulbSpecs.push({ pos: [lx, 4.82, 12.08] });
   }
-  addInstanced(kampus, mats.box(1.45, 1.35, 0.14), mats.matWindowGlow, kWinSpecs);
+  addInstanced(group, mats.cyl(0.06, 0.085, 4.9, 8), mats.matDarkMetal, lampPoleSpecs, { castShadow: true });
+  addInstanced(group, mats.cyl(0.045, 0.045, 0.95, 6), mats.matDarkMetal, lampArmSpecs);
+  addInstanced(group, mats.box(0.32, 0.1, 0.2), mats.matLampBulb, lampBulbSpecs);
 
-  // Grand Signboard
-  const kSign = new THREE.Mesh(
-    mats.box(9.2, 1.65, 0.28),
-    mats.sign('kampus_v2', 'KAMPUS MERDEKA', 'SUMBER PELANGGAN MAHASISWA', '#1D4E89', '#FFFFFF', '#FFD166'),
-  );
-  kSign.position.set(0, 5.55, 5.45);
-  kSign.castShadow = true;
-  kampus.add(kSign);
+  // ==================== 6. REALISTIC TROPICAL FOLIAGE TREES & CLEAN PLAZA PLANTERS ====================
+  const trees: TreeSpec[] = [
+    // Street-flanking shade trees (strictly OUTSIDE sidewalks, roadways & plot pads!)
+    { x: -20.8, z: 4.5, scale: 1.05 },
+    { x: -10.0, z: 4.2, scale: 0.92 },
+    { x: 10.0, z: 4.2, scale: 0.95 },
+    { x: 20.8, z: 4.5, scale: 1.08 },
+    // Kampus Merdeka perimeter trees
+    { x: -46.5, z: -18.0, scale: 1.2 },
+    { x: -46.5, z: -9.5, scale: 1.1 },
+    { x: -29.2, z: -20.0, scale: 1.05 },
+    { x: -29.0, z: 3.4, scale: 0.98 },
+    // Taman Warga shade canopy (clear of signboard & walkways!)
+    { x: 29.0, z: -19.5, scale: 1.18 },
+    { x: 45.8, z: -17.5, scale: 1.22 },
+    { x: 46.2, z: -8.0, scale: 1.12 },
+    { x: 44.5, z: 2.2, scale: 1.06 },
+    { x: 28.8, z: 2.8, scale: 0.96 },
+    // North neighborhood shade trees
+    { x: -26.5, z: -31.5, scale: 1.15 },
+    { x: -11.0, z: -30.5, scale: 1.0 },
+    { x: 11.2, z: -30.5, scale: 1.05 },
+    { x: 27.5, z: -31.5, scale: 1.18 },
+    // Riverside South promenade & southern neighborhood trees (never clipping house roofs!)
+    { x: -39.5, z: 14.8, scale: 1.0 },
+    { x: -25.5, z: 14.8, scale: 1.05 },
+    { x: 24.5, z: 14.8, scale: 1.02 },
+    { x: 39.5, z: 14.8, scale: 1.08 },
+    { x: -27.2, z: 33.8, scale: 1.1 },
+    { x: -14.2, z: 33.6, scale: 1.0 },
+    { x: 11.8, z: 33.6, scale: 1.04 },
+    { x: 26.8, z: 33.8, scale: 1.12 },
+  ];
+  buildTropicalTreesInstanced(group, mats, trees);
 
-  // Flagpole with Merah-Putih Pennant
-  const pole = new THREE.Mesh(mats.cyl(0.06, 0.09, 7.5, 8), mats.matWhite);
-  pole.position.set(6.8, 3.75, 6.2);
-  const flagRed = new THREE.Mesh(mats.box(1.5, 0.45, 0.06), mats.solid('#DC2626', 0.7));
-  flagRed.position.set(7.55, 7.15, 6.2);
-  const flagWhite = new THREE.Mesh(mats.box(1.5, 0.45, 0.06), mats.matWhite);
-  flagWhite.position.set(7.55, 6.7, 6.2);
-  kampus.add(pole, flagRed, flagWhite);
-  group.add(kampus);
-
-  // ==================== 4. TAMAN WARGA KALIBARU (EAST LANDMARK) ====================
-  const taman = new THREE.Group();
-  taman.name = 'landmark_taman_warga';
-  taman.position.set(34.5, 0, -8.5);
-
-  const parkPad = new THREE.Mesh(mats.cyl(8.0, 8.3, 0.22, 12), mats.matCobble);
-  parkPad.position.y = 0.11;
-  parkPad.receiveShadow = true;
-  taman.add(parkPad);
-
-  // Two-tier Sculpted Stone Fountain
-  const fRim = new THREE.Mesh(mats.cyl(2.6, 2.8, 0.68, 16), mats.matWhite);
-  fRim.position.y = 0.48;
-  fRim.castShadow = true;
-  const fPool = new THREE.Mesh(mats.cyl(2.25, 2.25, 0.56, 16), mats.solid('#38BDF8', 0.15, 0.1));
-  fPool.position.y = 0.52;
-  const fTier1 = new THREE.Mesh(mats.cyl(0.32, 0.52, 1.5, 10), mats.matWhite);
-  fTier1.position.y = 1.25;
-  const fBowl = new THREE.Mesh(mats.cyl(1.1, 0.45, 0.38, 14), mats.matWhite);
-  fBowl.position.y = 1.9;
-  const fountainJet = new THREE.Mesh(
-    mats.cyl(0.18, 0.34, 1.15, 10),
-    new THREE.MeshStandardMaterial({
-      color: '#BAE6FD',
-      emissive: new THREE.Color('#38BDF8'),
-      emissiveIntensity: 0.25,
-      transparent: true,
-      opacity: 0.78,
-      roughness: 0.1,
-    }),
-  );
-  fountainJet.position.y = 2.55;
-  taman.add(fRim, fPool, fTier1, fBowl, fountainJet);
-
-  // Park Benches around Fountain
-  addInstanced(
-    taman,
-    mats.box(2.1, 0.42, 0.68),
-    mats.matWood,
-    [
-      { pos: [-4.6, 0.42, 0], rotY: Math.PI / 2 },
-      { pos: [4.6, 0.42, 0], rotY: -Math.PI / 2 },
-      { pos: [0, 0.42, -4.6], rotY: 0 },
-    ],
-    { castShadow: true },
-  );
-
-  // Wooden Pergola Arch & Sign
-  const pSign = new THREE.Mesh(
-    mats.box(5.8, 1.35, 0.24),
-    mats.sign('taman_v2', 'TAMAN KALIBARU', 'RUANG HIJAU WARGA', '#1E6F50', '#FFFFFF', '#FDE047'),
-  );
-  pSign.position.set(0, 2.15, 7.6);
-  pSign.castShadow = true;
-  addInstanced(taman, mats.cyl(0.12, 0.14, 2.4, 8), mats.matWoodDark, [
-    { pos: [-2.4, 1.2, 7.6] },
-    { pos: [2.4, 1.2, 7.6] },
+  // Ornamental Planters ONLY flanking main plaza outer corners (100% off sidewalk & Ojol bay!)
+  buildTropicalPlanters(group, mats, [
+    [-8.6, 0.16, 4.65],
+    [8.6, 0.16, 4.65],
   ]);
-  taman.add(pSign);
-  group.add(taman);
-
-  // ==================== 5. SCULPTED NEIGHBORHOOD HOUSES (INSTANCED) ====================
-  const wallPalette = ['#F6DEC2', '#DFEBDB', '#F8E4DB', '#DAE7F3', '#F6EED1', '#EFE3D0'];
-  const roofPalette = ['#C85630', '#A23E29', '#3D6A8A', '#B55B2A', '#7F3F2B'];
-  const houseCoords: [number, number, number, number][] = [
-    [-35, -27.5, 7.4, 5.2], [-22, -29.5, 8.2, 5.8], [-9, -30.5, 7.8, 5.0],
-    [10, -30.5, 8.0, 5.5], [22.5, -29.5, 7.4, 5.4], [35.5, -27.5, 8.0, 5.8],
-    [-34, 31.5, 7.6, 5.4], [-20.5, 31.5, 8.0, 5.5], [-7, 32.5, 7.5, 5.2],
-    [7, 32.5, 8.2, 5.6], [21.5, 31.5, 7.6, 5.5], [34.5, 31.5, 8.0, 5.8],
-  ];
-
-  const hWalls: InstSpec[] = [];
-  const hRoofs: InstSpec[] = [];
-  const hTrim: InstSpec[] = [];
-  const hWins: InstSpec[] = [];
-
-  houseCoords.forEach(([x, z, w, h], idx) => {
-    hWalls.push({ pos: [x, h / 2, z], scale: [w, h, 5.8], color: wallPalette[idx % wallPalette.length] });
-    hTrim.push({ pos: [x, h + 0.12, z], scale: [w + 0.45, 0.25, 6.2] });
-    hRoofs.push({
-      pos: [x, h + 1.35, z],
-      scale: [w * 1.05, 2.4, w * 1.05],
-      rotY: Math.PI / 4,
-      color: roofPalette[idx % roofPalette.length],
-    });
-    const faceZ = z < 0 ? z + 2.96 : z - 2.96;
-    hWins.push({ pos: [x - w * 0.22, h * 0.58, faceZ] });
-    hWins.push({ pos: [x + w * 0.22, h * 0.58, faceZ] });
-  });
-
-  addInstanced(group, mats.box(1, 1, 1), mats.solid('#FFFFFF', 0.82), hWalls, {
-    castShadow: true,
-    receiveShadow: true,
-  });
-  addInstanced(group, mats.box(1, 1, 1), mats.matWhite, hTrim);
-  addInstanced(group, mats.cone(0.72, 1, 4), mats.solid('#FFFFFF', 0.72), hRoofs, {
-    castShadow: true,
-  });
-  addInstanced(group, mats.box(1.3, 1.25, 0.16), mats.matWindowGlow, hWins);
-
-  // ==================== 6. MULTI-CANOPY TROPICAL TREES, PALMS & BOUGAINVILLEA ====================
-  // Placed cleanly outside pedestrian sidewalk corridors and crosswalk/APILL sightlines!
-  const treeCoords: [number, number, number][] = [
-    [-20.8, 0, 5.15], [-10.8, 0, 5.15], [10.8, 0, 5.15], [20.8, 0, 5.15],
-    [-29.0, 0, 5.15], [29.0, 0, 5.15], [-39.0, 0, 5.15], [39.0, 0, 5.15],
-    [-29.5, 0, 14.95], [-22.5, 0, 14.95], [-14.2, 0, 14.95], [14.2, 0, 14.95], [22.5, 0, 14.95], [30.5, 0, 14.95],
-    [-21.8, 0, -21.5], [-10.8, 0, -23.0], [10.8, 0, -23.0], [21.8, 0, -21.5],
-    [29.5, 0, -15.5], [40.0, 0, -15.5], [29.5, 0, -1.0], [40.5, 0, -1.0],
-    [-40.0, 0, -18.5], [-29.5, 0, -19.5], [-41.0, 0, -2.0],
-    [-38.5, 0, 28.2], [-26.5, 0, 28.2], [-14.5, 0, 28.2], [-1.0, 0, 28.2], [26.5, 0, 28.2], [38.5, 0, 28.2],
-  ];
-
-  const foliageGeo = new THREE.DodecahedronGeometry(1.32, 1);
-  foliageGeo.userData.shared = true;
-  const leafPalette = ['#428C46', '#52A14E', '#387A40', '#62B056'];
-  const trunkSpecs: InstSpec[] = [];
-  const crownSpecs: InstSpec[] = [];
-
-  treeCoords.forEach(([x, y, z], i) => {
-    const s = 0.85 + ((i * 37) % 10) * 0.04;
-    trunkSpecs.push({ pos: [x, y + 1.0 * s, z], scale: [s, s, s], rotY: i * 0.9 });
-    // Sculpted 3-cluster tropical Ketapang canopy per tree!
-    crownSpecs.push({
-      pos: [x, y + 2.55 * s, z],
-      scale: [s * 1.15, s * 0.95, s * 1.15],
-      rotY: i * 0.7,
-      color: leafPalette[i % leafPalette.length],
-    });
-    crownSpecs.push({
-      pos: [x + 0.58 * s, y + 2.25 * s, z + 0.35 * s],
-      scale: [s * 0.78, s * 0.72, s * 0.78],
-      rotY: i * 1.3,
-      color: leafPalette[(i + 1) % leafPalette.length],
-    });
-    crownSpecs.push({
-      pos: [x - 0.52 * s, y + 2.35 * s, z - 0.32 * s],
-      scale: [s * 0.75, s * 0.7, s * 0.75],
-      rotY: i * 2.1,
-      color: leafPalette[(i + 2) % leafPalette.length],
-    });
-  });
-
-  addInstanced(group, mats.cyl(0.2, 0.32, 2.0, 8), mats.matWoodDark, trunkSpecs, { castShadow: true });
-  addInstanced(group, foliageGeo, mats.solid('#FFFFFF', 0.85), crownSpecs, { castShadow: true });
-
-  // Bougainvillea Planter Boxes along Main Plaza Front
-  const planterXs = [-8.6, -5.8, 5.8, 8.6];
-  addInstanced(
-    group,
-    mats.box(1.15, 0.48, 0.62),
-    mats.matTerracotta,
-    planterXs.map((x) => ({ pos: [x, 0.38, 5.25] as [number, number, number] })),
-    { castShadow: true },
-  );
-  addInstanced(
-    group,
-    mats.sphere(0.38, 8, 6),
-    mats.solid('#FFFFFF', 0.82),
-    planterXs.flatMap((x, i) => [
-      { pos: [x - 0.25, 0.78, 5.25] as [number, number, number], color: i % 2 === 0 ? '#E11D48' : '#F43F5E' },
-      { pos: [x + 0.25, 0.82, 5.25] as [number, number, number], color: '#3F8E47' },
-    ]),
-  );
-
-  // ==================== 7. GOOSENECK INDONESIAN STREET LAMPS ====================
-  const lampXs = [-32, -20, -12.2, 12.2, 20, 32];
-  const poleSpecs: InstSpec[] = [];
-  const armSpecs: InstSpec[] = [];
-  const bulbSpecs: InstSpec[] = [];
-  for (const x of lampXs) {
-    for (const z of [6.8, 13.3]) {
-      const dir = z < 10 ? 1 : -1;
-      poleSpecs.push({ pos: [x, 2.25, z] });
-      armSpecs.push({ pos: [x, 4.45, z + dir * 0.45] });
-      bulbSpecs.push({ pos: [x, 4.28, z + dir * 0.82] });
-    }
-  }
-  addInstanced(group, mats.cyl(0.09, 0.14, 4.5, 8), mats.matDarkMetal, poleSpecs, { castShadow: true });
-  addInstanced(group, mats.box(0.12, 0.12, 0.95), mats.matDarkMetal, armSpecs);
-  addInstanced(group, mats.sphere(0.26, 8, 8), mats.matLampBulb, bulbSpecs);
-
-  // ==================== 8. VOLUMETRIC DRIFTING CLOUDS ====================
-  const cloudSeeds: CloudSeed[] = [];
-  for (let i = 0; i < 14; i++) {
-    cloudSeeds.push({
-      x: -52 + i * 8.2 + (i % 3) * 2,
-      y: 23 + (i % 4) * 2.6,
-      z: -34 + (i % 5) * 14,
-      sx: 3.6 + (i % 3) * 1.5,
-      sy: 1.15 + (i % 2) * 0.48,
-      sz: 2.3 + (i % 3) * 0.75,
-      speed: 0.42 + (i % 4) * 0.16,
-    });
-  }
-  const cloudsMesh = addInstanced(
-    group,
-    mats.sphere(1, 10, 8),
-    new THREE.MeshStandardMaterial({
-      color: '#FFFFFF',
-      roughness: 0.95,
-      metalness: 0,
-      transparent: true,
-      opacity: 0.84,
-    }),
-    cloudSeeds.map((c) => ({ pos: [c.x, c.y, c.z] as [number, number, number], scale: [c.sx, c.sy, c.sz] })),
-  )!;
-  cloudsMesh.frustumCulled = false;
 
   return {
     group,
     riverWater,
-    cloudsMesh,
-    cloudSeeds,
     fountainJet,
     trafficLight,
+    dispose: () => {
+      trafficLight.dispose();
+      riverGeo.dispose();
+      riverWater.material.dispose();
+      disposeGroupChildren(group);
+      scene.remove(group);
+    },
   };
 }

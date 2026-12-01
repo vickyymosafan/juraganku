@@ -70,54 +70,86 @@ function buildForSalePlot(
   const [w, d] = plot.size;
   const [px, py, pz] = plot.position;
   const isBridge = plot.visualType === 'jembatan';
+  const isDermaga = plot.visualType === 'dermaga';
 
-  const pad = new THREE.Mesh(
-    mats.box(w, 0.14, d),
-    mats.solid(isBridge ? '#3B6A82' : '#8EB86B', 0.92),
-  );
-  pad.position.y = isBridge ? -0.14 : 0.07;
-  pad.receiveShadow = true;
-  pad.userData.pick = pick;
-  pickables.push(pad);
-  group.add(pad);
+  // Clean subtle ground pad — NEVER float a giant grey slab over the river before purchase!
+  if (!isBridge && !isDermaga) {
+    const pad = new THREE.Mesh(mats.box(w, 0.08, d), mats.solid('#729958', 0.94));
+    pad.position.y = 0.04;
+    pad.receiveShadow = true;
+    pad.userData.pick = pick;
+    pickables.push(pad);
+    group.add(pad);
 
-  if (!isBridge) {
-    const hw = w / 2 - 0.35;
-    const hd = d / 2 - 0.35;
+    // Neat low perimeter boundary rail + corner posts (replaces ugly bare sticks)
+    const hw = w / 2 - 0.3;
+    const hd = d / 2 - 0.3;
     for (const [cx, cz] of [
       [-hw, -hd],
       [hw, -hd],
       [-hw, hd],
       [hw, hd],
     ]) {
-      outStakes.push({ pos: [px + cx, py + 0.46, pz + cz] });
+      outStakes.push({ pos: [px + cx, py + 0.42, pz + cz] });
     }
-  } else {
-    addInstanced(group, mats.box(w * 0.86, 0.72, 1.45), mats.matStoneWall, [
-      { pos: [0, 0.25, -d / 2 + 0.85] },
-      { pos: [0, 0.25, d / 2 - 0.85] },
+    addInstanced(group, mats.box(w - 0.6, 0.08, 0.06), mats.matWood, [
+      { pos: [0, 0.62, -hd] },
+      { pos: [0, 0.62, hd] },
     ]);
+    addInstanced(group, mats.box(0.06, 0.08, d - 0.6), mats.matWood, [
+      { pos: [-hw, 0.62, 0] },
+      { pos: [hw, 0.62, 0] },
+    ]);
+  } else if (isBridge) {
+    // Clean stone bridge abutments on BOTH riverbanks (water stays 100% open & unobstructed!)
+    const abutN = new THREE.Mesh(mats.box(w * 0.85, 0.56, 1.35), mats.matStoneWall);
+    abutN.position.set(0, 0.22, -d / 2 + 0.55);
+    abutN.receiveShadow = true;
+    abutN.userData.pick = pick;
+    pickables.push(abutN);
+    const abutS = new THREE.Mesh(mats.box(w * 0.85, 0.56, 1.35), mats.matStoneWall);
+    abutS.position.set(0, 0.22, d / 2 - 0.55);
+    abutS.receiveShadow = true;
+    group.add(abutN, abutS);
+  } else {
+    // Dermaga sits neatly along the stone river edge, ZERO overlap with south pedestrian sidewalk!
+    const bankDeck = new THREE.Mesh(mats.box(w * 0.88, 0.14, 1.8), mats.matWood);
+    bankDeck.position.set(0, 0.26, 0.65);
+    bankDeck.receiveShadow = true;
+    bankDeck.userData.pick = pick;
+    pickables.push(bankDeck);
+    group.add(bankDeck);
   }
 
+  // During Bab 0–3 (lockedChapter), keep sign compact & unobtrusive so it never photobombs Gerobak/Ruko!
+  // Once Bab 4 unlocks, show full high-visibility DIJUAL KAVLING board!
+  const scale = lockedChapter ? 0.56 : 0.92;
+  const boardZ = isBridge ? -d / 2 + 0.45 : isDermaga ? 0.65 : 0;
+  const boardY = lockedChapter ? 1.25 : 2.05;
+  const rotY = isBridge || isDermaga ? 0 : 0.22;
+
   const lockedText = lockedChapter ? `BAB ${plot.minChapter}` : undefined;
-  const boardFrame = new THREE.Mesh(mats.box(4.65, 2.38, 0.18), mats.matWoodDark);
-  boardFrame.position.set(0, 2.25, 0);
-  boardFrame.rotation.y = 0.28;
+  const boardFrame = new THREE.Mesh(mats.box(4.2 * scale, 2.15 * scale, 0.14), mats.matWoodDark);
+  boardFrame.position.set(0, boardY, boardZ);
+  boardFrame.rotation.y = rotY;
   boardFrame.castShadow = true;
 
   const board = new THREE.Mesh(
-    mats.box(4.45, 2.2, 0.24),
+    mats.box(4.0 * scale, 1.98 * scale, 0.18),
     mats.forSaleSign(plot.name, formatRp(plot.cost, true), lockedText),
   );
-  board.position.set(0, 2.25, 0);
-  board.rotation.y = 0.28;
+  board.position.set(0, boardY, boardZ);
+  board.rotation.y = rotY;
   board.castShadow = true;
   board.userData.pick = pick;
   pickables.push(board);
   group.add(boardFrame, board);
 
-  for (const lx of [-1.45, 1.45]) {
-    outLegs.push({ pos: [px + lx * Math.cos(0.28), py + 0.88, pz - lx * Math.sin(0.28)] });
+  for (const lx of [-1.2 * scale, 1.2 * scale]) {
+    outLegs.push({
+      pos: [px + lx * Math.cos(rotY), py + boardY * 0.45, pz + boardZ - lx * Math.sin(rotY)],
+      scale: [0.8, scale, 0.8],
+    });
   }
 }
 
