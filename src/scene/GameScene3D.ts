@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import { LAND_PLOTS, PARTNERS } from '../game/catalog';
 import type { GameStore } from '../game/store';
-import type { GraphicsQuality, Interactive3DPick, WorldSaleBurst } from '../game/types';
+import type { GraphicsQuality, Interactive3DPick, PropertyStage, StoryChapter, WorldSaleBurst } from '../game/types';
 import { formatRp } from '../ui/format';
 import { CameraDirector, type ChapterCameraFocus } from './cameraDirector';
 import { DistrictCharacters } from './characters';
@@ -629,6 +630,8 @@ export class GameScene3D {
       }
     }
 
+    const placedBubbles: { btn: HTMLButtonElement; sx: number; sy: number }[] = [];
+
     for (const ord of orders) {
       let btn = this.orderBubbleEls.get(ord.id);
       if (!btn) {
@@ -655,14 +658,34 @@ export class GameScene3D {
         continue;
       }
       const sx = (this.scratchVec.x * 0.5 + 0.5) * w;
-      const sy = (-this.scratchVec.y * 0.5 + 0.5) * h;
-      const padX = w < 520 ? 52 : 74;
-      const padTop = w < 520 ? 94 : 110;
-      const padBot = w < 520 ? 84 : 104;
+      let sy = (-this.scratchVec.y * 0.5 + 0.5) * h;
+      const padX = w < 520 ? 58 : 78;
+      const padTop = w < 520 ? 124 : 114;
+      const padBot = w < 520 ? 96 : 108;
       if (sx < padX || sx > w - padX || sy < padTop || sy > h - padBot) {
         btn.style.display = 'none';
         continue;
       }
+
+      // De-collide nearby 2D projected customer speech bubbles so none overlap or occlude!
+      const minDx = w < 520 ? 116 : 122;
+      const minDy = 48;
+      for (let pass = 0; pass < 3; pass++) {
+        let moved = false;
+        for (const prev of placedBubbles) {
+          if (Math.abs(sx - prev.sx) < minDx && Math.abs(sy - prev.sy) < minDy) {
+            sy = prev.sy - minDy;
+            moved = true;
+          }
+        }
+        if (!moved) break;
+      }
+      if (sy < padTop) {
+        btn.style.display = 'none';
+        continue;
+      }
+      placedBubbles.push({ btn, sx, sy });
+
       const isServing = ord.status === 'serving';
       const patPct = Math.max(0, Math.min(100, Math.round((ord.patienceLeft / Math.max(1, ord.maxPatience)) * 100)));
       const fillPct = isServing ? Math.round(ord.serveProgress * 100) : patPct;
@@ -819,6 +842,128 @@ export class GameScene3D {
     win.__SET_CAMERA_PRESET__ = (preset: 'isometric' | 'front' | 'top' | 'side') => {
       this.setCameraPreset(preset);
     };
+    win.__SPAWN_OJOL_PREVIEW__ = (kind: 'ojol' | 'vip' = 'ojol', x = 2.6) => {
+      this.characters.previewRushOrder(kind, x);
+      if (this.renderer.shadowMap.enabled) this.renderer.shadowMap.needsUpdate = true;
+    };
+    win.__PREVIEW_STAGE__ = (
+      stage: number,
+      opts?: {
+        chapter?: number;
+        unlockAllStalls?: boolean;
+        unlockAllPlots?: boolean;
+        hireCrew?: boolean;
+        spawnOjol?: 'ojol' | 'vip';
+        hour?: number;
+        cameraPos?: [number, number, number];
+        cameraTarget?: [number, number, number];
+      },
+    ) => {
+      const s = this.store.state;
+      s.propertyStage = Math.max(0, Math.min(4, stage)) as PropertyStage;
+      s.storyChapter = (opts?.chapter ?? Math.min(5, stage)) as StoryChapter;
+      if (stage >= 1) s.cartOwned = true;
+      if (opts?.unlockAllStalls) {
+        const partnerIds = PARTNERS.map((p) => p.id);
+        let pi = 0;
+        for (const st of Object.values(s.stalls)) {
+          st.unlocked = true;
+          st.level = Math.max(st.level, stage >= 4 ? 3 : 2);
+          if (opts.hireCrew) {
+            st.partnerId = partnerIds[pi % partnerIds.length];
+            pi++;
+          }
+        }
+        for (const p of Object.values(s.products)) {
+          p.stock = Math.max(p.stock, 20);
+        }
+      }
+      if (stage >= 4) {
+        s.hasRoofNeon = true;
+        s.hasFairyLights = true;
+        s.hasMascotCat = true;
+        for (const f of ['genset_auto', 'wifi_fiber', 'ac_central', 'cctv_smart', 'qris_pos']) {
+          if (!s.ownedFacilities.includes(f)) s.ownedFacilities.push(f);
+        }
+      }
+      if (opts?.unlockAllPlots) {
+        s.unlockedPlots = LAND_PLOTS.map((lp) => lp.id);
+      }
+      if (typeof opts?.hour === 'number') {
+        s.hour = opts.hour;
+      }
+      this.syncWorld(false);
+      this.camDir.resetForStage(s.propertyStage);
+      if (opts?.spawnOjol) {
+        this.characters.previewRushOrder(opts.spawnOjol, 2.8);
+      }
+      if (opts?.cameraPos && opts?.cameraTarget) {
+        this.camDir.snapTo(
+          new THREE.Vector3(opts.cameraTarget[0], opts.cameraTarget[1], opts.cameraTarget[2]),
+          new THREE.Vector3(opts.cameraPos[0], opts.cameraPos[1], opts.cameraPos[2]),
+        );
+      }
+      if (this.renderer.shadowMap.enabled) this.renderer.shadowMap.needsUpdate = true;
+    };
+
+    // Dev-only URL QA stage preview hook (stripped completely from production builds)
+    const isDev = Boolean((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV);
+    if (isDev) {
+      const params = new URLSearchParams(window.location.search);
+      const qaStageRaw = params.get('qaStage');
+      if (qaStageRaw !== null) {
+        const stNum = Number(qaStageRaw);
+        const qaOjol = params.get('qaOjol') as 'ojol' | 'vip' | null;
+        const qaPlots = params.get('qaPlots') === '1';
+        const qaCam = params.get('qaCam');
+        let cameraPos: [number, number, number] | undefined;
+        let cameraTarget: [number, number, number] | undefined;
+        if (qaCam === 'ojol') {
+          cameraPos = [7.6, 4.2, 11.4];
+          cameraTarget = [1.8, 1.2, 5.2];
+        } else if (qaCam === 'stage1') {
+          cameraPos = [11.0, 8.0, 14.2];
+          cameraTarget = [0, 1.8, 0.2];
+        } else if (qaCam === 'stage2') {
+          cameraPos = [13.5, 8.8, 17.5];
+          cameraTarget = [0, 2.2, 0.4];
+        } else if (qaCam === 'stage3') {
+          cameraPos = [15.5, 11.2, 19.5];
+          cameraTarget = [0, 3.6, 0.0];
+        } else if (qaCam === 'stage4') {
+          cameraPos = [18.5, 13.8, 23.5];
+          cameraTarget = [0, 5.2, -0.8];
+        } else if (qaCam === 'district') {
+          cameraPos = [25.0, 22.0, 34.0];
+          cameraTarget = [2.0, 2.5, 6.0];
+        }
+        (win.__PREVIEW_STAGE__ as (s: number, o?: Record<string, unknown>) => void)(stNum, {
+          chapter: Math.min(5, stNum + (qaPlots ? 1 : 0)),
+          unlockAllStalls: stNum >= 2,
+          unlockAllPlots: qaPlots,
+          hireCrew: stNum >= 2,
+          spawnOjol: qaOjol ?? undefined,
+          hour: 10.5,
+          cameraPos,
+          cameraTarget,
+        });
+        // Hide intro cutscene overlay in QA stage preview mode so 3D architecture is unobstructed
+        const applyQaOverlayHide = () => {
+          const skipBtn = document.getElementById('btn-cutscene-skip');
+          if (skipBtn) skipBtn.click();
+          const cut = document.getElementById('cutscene-overlay');
+          if (cut) cut.hidden = true;
+          if (cameraPos && cameraTarget) {
+            this.camDir.snapTo(
+              new THREE.Vector3(cameraTarget[0], cameraTarget[1], cameraTarget[2]),
+              new THREE.Vector3(cameraPos[0], cameraPos[1], cameraPos[2]),
+            );
+          }
+        };
+        setTimeout(applyQaOverlayHide, 350);
+        setTimeout(applyQaOverlayHide, 1100);
+      }
+    }
   }
 
   public dispose() {
@@ -828,6 +973,7 @@ export class GameScene3D {
     this.canvas.removeEventListener('pointermove', this.onPointerMove);
     this.canvas.removeEventListener('pointerup', this.onPointerUp);
     this.canvas.removeEventListener('click', this.onCanvasClick);
+    this.characters.dispose();
     this.camDir.dispose();
     this.steam.dispose();
     this.rain.dispose();

@@ -70,6 +70,14 @@ export class CameraDirector {
     this.focusCamPos = camPos.clone();
   }
 
+  public snapTo(target: THREE.Vector3, camPos: THREE.Vector3) {
+    this.focusTarget = null;
+    this.focusCamPos = null;
+    this.camera.position.copy(camPos);
+    this.controls.target.copy(target);
+    this.controls.update();
+  }
+
   public focusChapter(focus: ChapterCameraFocus) {
     switch (focus) {
       case 'gerobak':

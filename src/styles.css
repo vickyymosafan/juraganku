@@ -54,6 +54,7 @@ body,
   overflow: clip;
   overflow-wrap: break-word;
   font-family: var(--font-sans);
+  line-height: 1.5;
   color: var(--ink);
   background: #8ed6f5;
   -webkit-font-smoothing: antialiased;
@@ -303,6 +304,7 @@ body,
 
 .topbar {
   pointer-events: auto;
+  contain: layout style;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -611,6 +613,7 @@ body,
 }
 
 .hud-ticker {
+  contain: layout style paint;
   background: rgba(25, 36, 31, 0.9);
   color: #fef9e7;
   padding: 5px 13px;
@@ -708,6 +711,7 @@ body,
 /* ==================== COMPACT STORY & NEXT-STEP QUEST GUIDE ==================== */
 .quest-guide {
   pointer-events: auto;
+  contain: layout style paint;
   inline-size: min(286px, 100%);
   max-block-size: 100%;
   overflow-y: auto;
@@ -1196,6 +1200,7 @@ dialog::backdrop {
   margin: 0;
   font-size: 13.5px;
   line-height: 1.55;
+  max-inline-size: 62ch;
 }
 
 .story-sec-title {
@@ -1381,6 +1386,7 @@ dialog::backdrop {
 .event-popup-body {
   font-size: 14px;
   line-height: 1.55;
+  max-inline-size: 62ch;
   margin: 0 0 16px;
   color: var(--ink);
 }
@@ -2406,6 +2412,7 @@ dialog::backdrop {
 /* Active Serving Queue Strip (Right Side in Row 2) */
 .queue-strip {
   pointer-events: auto;
+  contain: layout style paint;
   inline-size: min(296px, 100%);
   background: var(--paper);
   backdrop-filter: blur(12px);
@@ -2560,6 +2567,7 @@ dialog::backdrop {
 /* Cutscene Story Dialogue Overlay (Row 3 above Dock — never overlaps Dock!) */
 .cutscene-overlay {
   pointer-events: auto;
+  contain: layout style paint;
   inline-size: min(680px, 100%);
   background: rgba(252, 248, 239, 0.98);
   border: 2.5px solid var(--emerald);
@@ -2623,6 +2631,7 @@ dialog::backdrop {
   margin: 0;
   font-size: 14px;
   line-height: 1.55;
+  max-inline-size: 62ch;
   color: var(--ink);
   user-select: text;
 }

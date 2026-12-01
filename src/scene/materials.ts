@@ -14,6 +14,9 @@ export class MaterialLibrary {
   private cylGeos = new Map<string, THREE.CylinderGeometry>();
   private coneGeos = new Map<string, THREE.ConeGeometry>();
   private sphereGeos = new Map<string, THREE.SphereGeometry>();
+  private capsuleGeos = new Map<string, THREE.CapsuleGeometry>();
+  private torusGeos = new Map<string, THREE.TorusGeometry>();
+  private ringGeos = new Map<string, THREE.RingGeometry>();
 
   public readonly nightEmissiveMaterials: THREE.MeshStandardMaterial[] = [];
 
@@ -21,17 +24,25 @@ export class MaterialLibrary {
   public readonly matAsphalt: THREE.MeshStandardMaterial;
   public readonly matSidewalk: THREE.MeshStandardMaterial;
   public readonly matCobble: THREE.MeshStandardMaterial;
+  public readonly matCeramicTile: THREE.MeshStandardMaterial;
   public readonly matStoneWall: THREE.MeshStandardMaterial;
   public readonly matWood: THREE.MeshStandardMaterial;
   public readonly matWoodDark: THREE.MeshStandardMaterial;
+  public readonly matTeakLouver: THREE.MeshStandardMaterial;
   public readonly matTerracotta: THREE.MeshStandardMaterial;
   public readonly matConcrete: THREE.MeshStandardMaterial;
   public readonly matDarkMetal: THREE.MeshStandardMaterial;
+  public readonly matChrome: THREE.MeshStandardMaterial;
+  public readonly matRubber: THREE.MeshStandardMaterial;
   public readonly matWhite: THREE.MeshStandardMaterial;
   public readonly matGold: THREE.MeshStandardMaterial;
+  public readonly matBrass: THREE.MeshStandardMaterial;
   public readonly matGlassClear: THREE.MeshStandardMaterial;
+  public readonly matTintedGlass: THREE.MeshStandardMaterial;
   public readonly matWindowGlow: THREE.MeshStandardMaterial;
   public readonly matLampBulb: THREE.MeshStandardMaterial;
+  public readonly matHeadlight: THREE.MeshStandardMaterial;
+  public readonly matTaillight: THREE.MeshStandardMaterial;
 
   // Theme-reactive materials mutated in place when decor theme changes
   public readonly matThemeWall: THREE.MeshStandardMaterial;
@@ -43,6 +54,7 @@ export class MaterialLibrary {
     const grassTex = this.createGrassTexture();
     const asphaltTex = this.createAsphaltTexture();
     const cobbleTex = this.createCobblestoneTexture();
+    const ceramicTex = this.createCeramicTileTexture();
     const woodTex = this.createWoodPlankTexture();
     const roofTileTex = this.createTerracottaTileTexture();
     const stoneTex = this.createRiverStoneTexture();
@@ -65,6 +77,15 @@ export class MaterialLibrary {
         metalness: 0.03,
       }),
     );
+    this.matCeramicTile = this.registerShared(
+      new THREE.MeshStandardMaterial({
+        map: ceramicTex,
+        bumpMap: ceramicTex,
+        bumpScale: 0.03,
+        roughness: 0.48,
+        metalness: 0.05,
+      }),
+    );
     this.matStoneWall = this.registerShared(
       new THREE.MeshStandardMaterial({
         map: stoneTex,
@@ -79,7 +100,7 @@ export class MaterialLibrary {
         map: woodTex,
         bumpMap: woodTex,
         bumpScale: 0.05,
-        roughness: 0.76,
+        roughness: 0.74,
         metalness: 0.04,
       }),
     );
@@ -87,16 +108,24 @@ export class MaterialLibrary {
       new THREE.MeshStandardMaterial({
         map: woodTex,
         color: '#7C4F32',
-        roughness: 0.78,
+        roughness: 0.76,
         metalness: 0.04,
+      }),
+    );
+    this.matTeakLouver = this.registerShared(
+      new THREE.MeshStandardMaterial({
+        map: woodTex,
+        color: '#A56336',
+        roughness: 0.64,
+        metalness: 0.06,
       }),
     );
     this.matTerracotta = this.registerShared(
       new THREE.MeshStandardMaterial({
         map: roofTileTex,
         bumpMap: roofTileTex,
-        bumpScale: 0.08,
-        roughness: 0.72,
+        bumpScale: 0.09,
+        roughness: 0.7,
         metalness: 0.05,
       }),
     );
@@ -104,21 +133,39 @@ export class MaterialLibrary {
       new THREE.MeshStandardMaterial({ color: '#CFC8BC', roughness: 0.86, metalness: 0.02 }),
     );
     this.matDarkMetal = this.registerShared(
-      new THREE.MeshStandardMaterial({ color: '#2F3845', roughness: 0.44, metalness: 0.58 }),
+      new THREE.MeshStandardMaterial({ color: '#2B3340', roughness: 0.42, metalness: 0.62 }),
+    );
+    this.matChrome = this.registerShared(
+      new THREE.MeshStandardMaterial({ color: '#E2E8F0', roughness: 0.18, metalness: 0.88 }),
+    );
+    this.matRubber = this.registerShared(
+      new THREE.MeshStandardMaterial({ color: '#1B1F26', roughness: 0.92, metalness: 0.04 }),
     );
     this.matWhite = this.registerShared(
       new THREE.MeshStandardMaterial({ color: '#FBF7EE', roughness: 0.75, metalness: 0.03 }),
     );
     this.matGold = this.registerShared(
-      new THREE.MeshStandardMaterial({ color: '#E9B434', roughness: 0.34, metalness: 0.62 }),
+      new THREE.MeshStandardMaterial({ color: '#E9B434', roughness: 0.3, metalness: 0.68 }),
+    );
+    this.matBrass = this.registerShared(
+      new THREE.MeshStandardMaterial({ color: '#C98E2C', roughness: 0.34, metalness: 0.72 }),
     );
     this.matGlassClear = this.registerShared(
       new THREE.MeshStandardMaterial({
         color: '#CBEBF7',
-        roughness: 0.14,
-        metalness: 0.18,
+        roughness: 0.12,
+        metalness: 0.22,
         transparent: true,
-        opacity: 0.48,
+        opacity: 0.46,
+      }),
+    );
+    this.matTintedGlass = this.registerShared(
+      new THREE.MeshStandardMaterial({
+        color: '#5B9BB4',
+        roughness: 0.1,
+        metalness: 0.38,
+        transparent: true,
+        opacity: 0.68,
       }),
     );
     this.matWindowGlow = this.registerShared(
@@ -137,6 +184,24 @@ export class MaterialLibrary {
         emissiveIntensity: 0.35,
         roughness: 0.2,
         metalness: 0.0,
+      }),
+    );
+    this.matHeadlight = this.registerShared(
+      new THREE.MeshStandardMaterial({
+        color: '#FFFDF0',
+        emissive: new THREE.Color('#FFE999'),
+        emissiveIntensity: 0.75,
+        roughness: 0.15,
+        metalness: 0.1,
+      }),
+    );
+    this.matTaillight = this.registerShared(
+      new THREE.MeshStandardMaterial({
+        color: '#F87171',
+        emissive: new THREE.Color('#DC2626'),
+        emissiveIntensity: 0.7,
+        roughness: 0.22,
+        metalness: 0.1,
       }),
     );
     this.nightEmissiveMaterials.push(this.matWindowGlow, this.matLampBulb);
@@ -205,6 +270,45 @@ export class MaterialLibrary {
       g = new THREE.SphereGeometry(r, wSeg, hSeg);
       g.userData.shared = true;
       this.sphereGeos.set(k, g);
+    }
+    return g;
+  }
+
+  public capsule(r: number, length: number, capSeg = 4, radialSeg = 8): THREE.CapsuleGeometry {
+    const k = `${r.toFixed(3)}_${length.toFixed(3)}_${capSeg}_${radialSeg}`;
+    let g = this.capsuleGeos.get(k);
+    if (!g) {
+      g = new THREE.CapsuleGeometry(r, length, capSeg, radialSeg);
+      g.userData.shared = true;
+      this.capsuleGeos.set(k, g);
+    }
+    return g;
+  }
+
+  public torus(
+    r: number,
+    tube: number,
+    radialSeg = 8,
+    tubularSeg = 16,
+    arc = Math.PI * 2,
+  ): THREE.TorusGeometry {
+    const k = `${r.toFixed(3)}_${tube.toFixed(3)}_${radialSeg}_${tubularSeg}_${arc.toFixed(3)}`;
+    let g = this.torusGeos.get(k);
+    if (!g) {
+      g = new THREE.TorusGeometry(r, tube, radialSeg, tubularSeg, arc);
+      g.userData.shared = true;
+      this.torusGeos.set(k, g);
+    }
+    return g;
+  }
+
+  public ring(innerR: number, outerR: number, seg = 16): THREE.RingGeometry {
+    const k = `${innerR.toFixed(3)}_${outerR.toFixed(3)}_${seg}`;
+    let g = this.ringGeos.get(k);
+    if (!g) {
+      g = new THREE.RingGeometry(innerR, outerR, seg);
+      g.userData.shared = true;
+      this.ringGeos.set(k, g);
     }
     return g;
   }
@@ -391,6 +495,31 @@ export class MaterialLibrary {
     );
   }
 
+  private createCeramicTileTexture(): THREE.CanvasTexture {
+    return this.makeCanvas(
+      'ceramic_tile_v1',
+      256,
+      256,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#C9BBA3';
+        ctx.fillRect(0, 0, w, h);
+        const cells = 4;
+        const cw = w / cells;
+        const ch = h / cells;
+        for (let r = 0; r < cells; r++) {
+          for (let c = 0; c < cells; c++) {
+            const checker = (r + c) % 2 === 0;
+            ctx.fillStyle = checker ? '#EFE6D5' : '#E5D8C1';
+            ctx.fillRect(c * cw + 2, r * ch + 2, cw - 4, ch - 4);
+            ctx.fillStyle = 'rgba(255,255,255,0.22)';
+            ctx.fillRect(c * cw + 2, r * ch + 2, cw - 4, 3);
+          }
+        }
+      },
+      [6, 4],
+    );
+  }
+
   private createWoodPlankTexture(): THREE.CanvasTexture {
     return this.makeCanvas(
       'wood_v2',
@@ -562,23 +691,37 @@ export class MaterialLibrary {
     this.coneGeos.clear();
     for (const g of this.sphereGeos.values()) g.dispose();
     this.sphereGeos.clear();
+    for (const g of this.capsuleGeos.values()) g.dispose();
+    this.capsuleGeos.clear();
+    for (const g of this.torusGeos.values()) g.dispose();
+    this.torusGeos.clear();
+    for (const g of this.ringGeos.values()) g.dispose();
+    this.ringGeos.clear();
 
     const builtins = [
       this.matGrass,
       this.matAsphalt,
       this.matSidewalk,
       this.matCobble,
+      this.matCeramicTile,
       this.matStoneWall,
       this.matWood,
       this.matWoodDark,
+      this.matTeakLouver,
       this.matTerracotta,
       this.matConcrete,
       this.matDarkMetal,
+      this.matChrome,
+      this.matRubber,
       this.matWhite,
       this.matGold,
+      this.matBrass,
       this.matGlassClear,
+      this.matTintedGlass,
       this.matWindowGlow,
       this.matLampBulb,
+      this.matHeadlight,
+      this.matTaillight,
       this.matThemeWall,
       this.matThemeTrim,
       this.matThemeRoof,
