@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { addInstanced, type InstSpec, type MaterialLibrary } from './materials';
 import { createRiverWaterMaterial, type RiverWaterHandles } from './shaders';
+import { ROAD_GEOMETRY, TrafficLightSystem } from './trafficLight';
 
 export interface CloudSeed {
   x: number;
@@ -18,6 +19,7 @@ export interface EnvironmentHandles {
   cloudsMesh: THREE.InstancedMesh;
   cloudSeeds: CloudSeed[];
   fountainJet: THREE.Mesh;
+  trafficLight: TrafficLightSystem;
 }
 
 /**
@@ -121,23 +123,73 @@ export function buildDistrictEnvironment(scene: THREE.Scene, mats: MaterialLibra
   southWalk.receiveShadow = true;
   group.add(southWalk);
 
-  // Black-and-white Indonesian curb stripes along north sidewalk
+  // Black-and-white Indonesian curb stripes (kanstin) along BOTH north & south sidewalks (with crosswalk ramp gaps!)
   const curbSpecs: InstSpec[] = [];
   for (let i = -18; i <= 18; i++) {
+    const cx = i * 1.2;
+    if (Math.abs(cx) < 2.2) continue; // Clean dropped curb opening at zebra crossing!
     curbSpecs.push({
-      pos: [i * 1.2, 0.1, 7.26],
+      pos: [cx, 0.1, 7.26],
       color: i % 2 === 0 ? '#F4F1EA' : '#2C343F',
+    });
+    curbSpecs.push({
+      pos: [cx, 0.1, 12.74],
+      color: i % 2 === 0 ? '#2C343F' : '#F4F1EA',
     });
   }
   addInstanced(group, mats.box(1.18, 0.18, 0.18), mats.solid('#FFFFFF', 0.8), curbSpecs);
 
-  // Zebra Crossing Stripes in front of player lot
+  // Yellow Tactile Crosswalk Curb Ramps (Ubin Pemandu) at North & South Pedestrian Waiting Zones
+  addInstanced(group, mats.box(3.8, 0.04, 0.42), mats.solid('#FACC15', 0.65), [
+    { pos: [0, 0.17, 7.05] },
+    { pos: [0, 0.17, 12.95] },
+  ]);
+
+  // Crisp Zebra Crossing Stripes spanning Jl. Kalibaru Raya (x in [-2.1, +2.1])
   addInstanced(
     group,
-    mats.box(0.46, 0.02, 4.4),
+    mats.box(4.0, 0.025, 0.44),
     mats.matWhite,
-    [-2, -1, 0, 1, 2].map((i) => ({ pos: [i * 0.9, 0.09, 10.0] as [number, number, number] })),
+    [-2.15, -1.43, -0.72, 0, 0.72, 1.43, 2.15].map((dz) => ({
+      pos: [0, 0.092, ROAD_GEOMETRY.roadCenterZ + dz] as [number, number, number],
+    })),
   );
+
+  // Crisp White Stop Lines (Garis Henti) BEFORE the zebra crossing on both approaches!
+  addInstanced(group, mats.box(0.38, 0.025, 2.55), mats.matWhite, [
+    { pos: [ROAD_GEOMETRY.eastboundStopX, 0.092, 11.4] },
+    { pos: [ROAD_GEOMETRY.westboundStopX, 0.092, 8.6] },
+  ]);
+
+  // Painted Directional Lane Arrows (Eastbound -> at z = 11.05, Westbound <- at z = 8.95)
+  const arrowShaftSpecs: InstSpec[] = [
+    { pos: [-7.4, 0.092, ROAD_GEOMETRY.eastboundCarZ] },
+    { pos: [7.4, 0.092, ROAD_GEOMETRY.westboundCarZ] },
+    { pos: [-16.5, 0.092, ROAD_GEOMETRY.eastboundCarZ] },
+    { pos: [16.5, 0.092, ROAD_GEOMETRY.westboundCarZ] },
+  ];
+  const arrowHeadSpecs: InstSpec[] = [
+    { pos: [-6.35, 0.094, ROAD_GEOMETRY.eastboundCarZ], rotZ: -Math.PI / 2, scale: [0.05, 1, 1] },
+    { pos: [6.35, 0.094, ROAD_GEOMETRY.westboundCarZ], rotZ: Math.PI / 2, scale: [0.05, 1, 1] },
+    { pos: [-15.45, 0.094, ROAD_GEOMETRY.eastboundCarZ], rotZ: -Math.PI / 2, scale: [0.05, 1, 1] },
+    { pos: [15.45, 0.094, ROAD_GEOMETRY.westboundCarZ], rotZ: Math.PI / 2, scale: [0.05, 1, 1] },
+  ];
+  addInstanced(group, mats.box(1.55, 0.02, 0.24), mats.matWhite, arrowShaftSpecs);
+  addInstanced(group, mats.cone(0.36, 0.65, 3), mats.matWhite, arrowHeadSpecs);
+
+  // Roadside Steel Stormwater Drainage Grates along gutter edges
+  addInstanced(
+    group,
+    mats.box(0.7, 0.025, 0.34),
+    mats.matDarkMetal,
+    [-12, -5.2, 5.2, 12].flatMap((gx) => [
+      { pos: [gx, 0.092, 7.45] as [number, number, number] },
+      { pos: [gx, 0.092, 12.55] as [number, number, number] },
+    ]),
+  );
+
+  // Authentic Indonesian APILL Pelican Traffic Light System (Twin Cantilevered Poles + Pedestrian Signals)
+  const trafficLight = new TrafficLightSystem(group, mats);
 
   // ==================== 3. KAMPUS MERDEKA (WEST LANDMARK — JOGLO MODERN) ====================
   const kampus = new THREE.Group();
@@ -312,10 +364,11 @@ export function buildDistrictEnvironment(scene: THREE.Scene, mats: MaterialLibra
   addInstanced(group, mats.box(1.3, 1.25, 0.16), mats.matWindowGlow, hWins);
 
   // ==================== 6. MULTI-CANOPY TROPICAL TREES, PALMS & BOUGAINVILLEA ====================
+  // Placed cleanly outside pedestrian sidewalk corridors and crosswalk/APILL sightlines!
   const treeCoords: [number, number, number][] = [
-    [-20.8, 0, 5.6], [-10.8, 0, 5.6], [10.8, 0, 5.6], [20.8, 0, 5.6],
-    [-29.0, 0, 5.6], [29.0, 0, 5.6], [-39.0, 0, 5.6], [39.0, 0, 5.6],
-    [-29.5, 0, 14.3], [-22.5, 0, 14.3], [-2.5, 0, 14.3], [5.2, 0, 14.3], [22.5, 0, 14.3], [30.5, 0, 14.3],
+    [-20.8, 0, 5.15], [-10.8, 0, 5.15], [10.8, 0, 5.15], [20.8, 0, 5.15],
+    [-29.0, 0, 5.15], [29.0, 0, 5.15], [-39.0, 0, 5.15], [39.0, 0, 5.15],
+    [-29.5, 0, 14.95], [-22.5, 0, 14.95], [-14.2, 0, 14.95], [14.2, 0, 14.95], [22.5, 0, 14.95], [30.5, 0, 14.95],
     [-21.8, 0, -21.5], [-10.8, 0, -23.0], [10.8, 0, -23.0], [21.8, 0, -21.5],
     [29.5, 0, -15.5], [40.0, 0, -15.5], [29.5, 0, -1.0], [40.5, 0, -1.0],
     [-40.0, 0, -18.5], [-29.5, 0, -19.5], [-41.0, 0, -2.0],
@@ -424,5 +477,6 @@ export function buildDistrictEnvironment(scene: THREE.Scene, mats: MaterialLibra
     cloudsMesh,
     cloudSeeds,
     fountainJet,
+    trafficLight,
   };
 }

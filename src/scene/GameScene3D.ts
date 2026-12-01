@@ -771,7 +771,7 @@ export class GameScene3D {
       }
     }
 
-    // 5. Atmosphere & Characters
+    // 5. Atmosphere & Characters (including real APILL traffic light + crosswalk AI)
     this.updateAtmosphere(this.store.state.hour);
     const hasStock = Object.values(this.store.state.products).some((p) => p.stock + p.consignedStock > 0);
     if (!this.store.state.sessionPaused) {
@@ -781,6 +781,7 @@ export class GameScene3D {
         this.store.getTrafficMultiplier(),
         this.store.state.storyChapter,
         hasStock,
+        this.env.trafficLight,
         this.mascotCat,
       );
     }
@@ -837,6 +838,8 @@ export class GameScene3D {
         activeOrdersCount: this.store.state.activeOrders.length,
         sessionPaused: this.store.state.sessionPaused,
         cash: this.store.state.cash,
+        trafficPhase: this.env.trafficLight.phase,
+        roadMetrics: this.characters.getRoadMetrics(),
       };
     };
     win.__SET_CAMERA_PRESET__ = (preset: 'isometric' | 'front' | 'top' | 'side') => {
@@ -915,12 +918,22 @@ export class GameScene3D {
         const stNum = Number(qaStageRaw);
         const qaOjol = params.get('qaOjol') as 'ojol' | 'vip' | null;
         const qaPlots = params.get('qaPlots') === '1';
+        const qaTraffic = params.get('qaTraffic') as 'red' | 'green' | null;
         const qaCam = params.get('qaCam');
         let cameraPos: [number, number, number] | undefined;
         let cameraTarget: [number, number, number] | undefined;
         if (qaCam === 'ojol') {
           cameraPos = [7.6, 4.2, 11.4];
           cameraTarget = [1.8, 1.2, 5.2];
+        } else if (qaCam === 'road') {
+          cameraPos = [12.0, 8.2, 23.6];
+          cameraTarget = [0.0, 1.2, 10.0];
+        } else if (qaCam === 'human') {
+          cameraPos = [-0.6, 2.2, 5.4];
+          cameraTarget = [-2.2, 1.15, 2.4];
+        } else if (qaCam === 'crosswalk_close') {
+          cameraPos = [5.2, 2.8, 15.8];
+          cameraTarget = [0.0, 1.05, 9.8];
         } else if (qaCam === 'stage1') {
           cameraPos = [11.0, 8.0, 14.2];
           cameraTarget = [0, 1.8, 0.2];
@@ -947,12 +960,22 @@ export class GameScene3D {
           cameraPos,
           cameraTarget,
         });
+        if (qaTraffic === 'red') {
+          this.characters.setupRoadQaScenario('ped_crossing', this.env.trafficLight);
+        } else if (qaTraffic === 'green') {
+          this.characters.setupRoadQaScenario('veh_green', this.env.trafficLight);
+        }
         // Hide intro cutscene overlay in QA stage preview mode so 3D architecture is unobstructed
         const applyQaOverlayHide = () => {
           const skipBtn = document.getElementById('btn-cutscene-skip');
           if (skipBtn) skipBtn.click();
           const cut = document.getElementById('cutscene-overlay');
           if (cut) cut.hidden = true;
+          if (qaTraffic === 'red') {
+            this.characters.setupRoadQaScenario('ped_crossing', this.env.trafficLight);
+          } else if (qaTraffic === 'green') {
+            this.characters.setupRoadQaScenario('veh_green', this.env.trafficLight);
+          }
           if (cameraPos && cameraTarget) {
             this.camDir.snapTo(
               new THREE.Vector3(cameraTarget[0], cameraTarget[1], cameraTarget[2]),
@@ -974,6 +997,7 @@ export class GameScene3D {
     this.canvas.removeEventListener('pointerup', this.onPointerUp);
     this.canvas.removeEventListener('click', this.onCanvasClick);
     this.characters.dispose();
+    this.env.trafficLight.dispose();
     this.camDir.dispose();
     this.steam.dispose();
     this.rain.dispose();
