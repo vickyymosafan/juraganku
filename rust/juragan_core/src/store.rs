@@ -103,6 +103,8 @@ pub fn default_save_path() -> PathBuf {
     PathBuf::new()
 }
 
+pub const UNLIMITED_CASH_FLOOR: f64 = 999_000_000_000.0;
+
 #[derive(Debug, Clone)]
 pub struct GameStore {
     pub state: GameState,
@@ -117,6 +119,7 @@ pub struct GameStore {
     save_accumulator: f64,
     uid_counter: u64,
     rng: DeterministicRng,
+    unlimited_cash: bool,
     pub needs_ui_sync: bool,
     pub orders_dirty: bool,
 }
@@ -135,6 +138,7 @@ impl GameStore {
             save_accumulator: 0.0,
             uid_counter: 100,
             rng,
+            unlimited_cash: false,
             needs_ui_sync: true,
             orders_dirty: true,
         };
@@ -364,6 +368,7 @@ impl GameStore {
         self.market_accumulator = 0.0;
         self.event_accumulator = 0.0;
         self.save_accumulator = 0.0;
+        self.unlimited_cash = false;
         self.spawn_customer_order();
         self.spawn_customer_order();
         self.outbox
@@ -376,6 +381,9 @@ impl GameStore {
     }
 
     fn emit(&mut self) {
+        if self.unlimited_cash && self.state.cash < UNLIMITED_CASH_FLOOR {
+            self.state.cash = UNLIMITED_CASH_FLOOR;
+        }
         self.needs_ui_sync = true;
         self.orders_dirty = true;
     }
@@ -418,6 +426,26 @@ impl GameStore {
             self.outbox.push(OutboxEvent::RequestSave);
             self.emit();
         }
+    }
+
+    pub fn dev_set_cash(&mut self, amount: f64) {
+        let safe = if amount.is_finite() {
+            amount.max(0.0)
+        } else {
+            UNLIMITED_CASH_FLOOR
+        };
+        self.state.cash = safe;
+        self.outbox.push(OutboxEvent::RequestSave);
+        self.emit();
+    }
+
+    pub fn dev_set_unlimited_cash(&mut self, enabled: bool) {
+        self.unlimited_cash = enabled;
+        if enabled && self.state.cash < UNLIMITED_CASH_FLOOR {
+            self.state.cash = UNLIMITED_CASH_FLOOR;
+        }
+        self.outbox.push(OutboxEvent::RequestSave);
+        self.emit();
     }
 
     // ==================== DERIVED METRICS ====================
@@ -1031,6 +1059,9 @@ impl GameStore {
         }
 
         // Note: continuous clock/bar updates travel zero-copy via linear memory (no 4Hz full JSON dump!).
+        if self.unlimited_cash && self.state.cash < UNLIMITED_CASH_FLOOR {
+            self.state.cash = UNLIMITED_CASH_FLOOR;
+        }
         self.save_accumulator += clamped_dt;
         if self.save_accumulator >= 18.0 {
             self.save_accumulator = 0.0;
@@ -2625,5 +2656,26 @@ mod tests {
             }
         }
         assert!(seen.len() >= 2);
+    }
+
+    #[test]
+    fn dev_unlimited_cash_tops_up_after_purchases_and_resets_cleanly() {
+        let mut store = GameStore::new_deterministic(55);
+        store.dev_set_unlimited_cash(true);
+        assert!(store.state.cash >= UNLIMITED_CASH_FLOOR);
+        assert!(store.buyout_cart());
+        assert!(store.upgrade_property_stage());
+        assert_eq!(store.state.property_stage, 1);
+        assert!(store.state.cash >= UNLIMITED_CASH_FLOOR);
+
+        store.dev_set_cash(5_000_000.0);
+        assert_eq!(store.state.cash, UNLIMITED_CASH_FLOOR);
+
+        store.dev_set_unlimited_cash(false);
+        store.dev_set_cash(2_500_000.0);
+        assert_eq!(store.state.cash, 2_500_000.0);
+
+        store.reset_game();
+        assert_eq!(store.state.cash, 0.0);
     }
 }

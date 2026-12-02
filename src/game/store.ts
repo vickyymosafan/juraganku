@@ -253,6 +253,18 @@ export class GameStore {
     this.save();
   }
 
+  public devSetCash(amount: number) {
+    this.wasm.dev_set_cash(amount);
+    this.flushSync(true);
+    this.save();
+  }
+
+  public devSetUnlimitedCash(enabled = true) {
+    this.wasm.dev_set_unlimited_cash(enabled);
+    this.flushSync(true);
+    this.save();
+  }
+
   public canTakeConsignment(): boolean {
     return this.wasm.can_take_consignment();
   }

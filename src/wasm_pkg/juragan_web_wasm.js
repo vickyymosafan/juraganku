@@ -100,6 +100,18 @@ export class WasmGameStore {
         return ret !== 0;
     }
     /**
+     * @param {number} amount
+     */
+    dev_set_cash(amount) {
+        wasm.wasmgamestore_dev_set_cash(this.__wbg_ptr, amount);
+    }
+    /**
+     * @param {boolean} enabled
+     */
+    dev_set_unlimited_cash(enabled) {
+        wasm.wasmgamestore_dev_set_unlimited_cash(this.__wbg_ptr, enabled);
+    }
+    /**
      * @returns {string}
      */
     export_state_json() {

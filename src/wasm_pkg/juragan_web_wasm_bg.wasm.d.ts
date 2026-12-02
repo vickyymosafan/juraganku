@@ -17,6 +17,8 @@ export const wasmgamestore_buy_or_apply_theme: (a: number, b: number, c: number)
 export const wasmgamestore_buyout_cart: (a: number) => number;
 export const wasmgamestore_can_take_consignment: (a: number) => number;
 export const wasmgamestore_claim_mission: (a: number, b: number, c: number) => number;
+export const wasmgamestore_dev_set_cash: (a: number, b: number) => void;
+export const wasmgamestore_dev_set_unlimited_cash: (a: number, b: number) => void;
 export const wasmgamestore_export_state_json: (a: number) => [number, number];
 export const wasmgamestore_get_claimable_missions_count: (a: number) => number;
 export const wasmgamestore_get_combo_multiplier: (a: number) => number;

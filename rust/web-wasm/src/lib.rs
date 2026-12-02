@@ -225,6 +225,16 @@ impl WasmGameStore {
         self.inner.mark_chapter_seen(chapter);
     }
 
+    pub fn dev_set_cash(&mut self, amount: f64) {
+        self.inner.dev_set_cash(amount);
+        self.refresh_telemetry();
+    }
+
+    pub fn dev_set_unlimited_cash(&mut self, enabled: bool) {
+        self.inner.dev_set_unlimited_cash(enabled);
+        self.refresh_telemetry();
+    }
+
     pub fn reset_game(&mut self) {
         self.inner.reset_game();
     }

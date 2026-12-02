@@ -13,6 +13,8 @@ export class WasmGameStore {
     buyout_cart(): boolean;
     can_take_consignment(): boolean;
     claim_mission(mission_id: string): boolean;
+    dev_set_cash(amount: number): void;
+    dev_set_unlimited_cash(enabled: boolean): void;
     export_state_json(): string;
     get_claimable_missions_count(): number;
     get_combo_multiplier(): number;
@@ -142,6 +144,8 @@ export interface InitOutput {
     readonly wasmgamestore_buyout_cart: (a: number) => number;
     readonly wasmgamestore_can_take_consignment: (a: number) => number;
     readonly wasmgamestore_claim_mission: (a: number, b: number, c: number) => number;
+    readonly wasmgamestore_dev_set_cash: (a: number, b: number) => void;
+    readonly wasmgamestore_dev_set_unlimited_cash: (a: number, b: number) => void;
     readonly wasmgamestore_export_state_json: (a: number) => [number, number];
     readonly wasmgamestore_get_claimable_missions_count: (a: number) => number;
     readonly wasmgamestore_get_combo_multiplier: (a: number) => number;

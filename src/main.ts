@@ -38,8 +38,26 @@ async function bootstrap() {
 
   const storyUI = new StoryUIController(store, scene3d);
   if (Boolean((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV)) {
-    (window as unknown as Record<string, unknown>).__PLAY_CHAPTER__ = (ch: number) => {
+    const win = window as unknown as Record<string, unknown>;
+    win.__PLAY_CHAPTER__ = (ch: number) => {
       storyUI.playChapter(ch as 0 | 1 | 2 | 3 | 4 | 5, true);
+    };
+    win.__DEV__ = {
+      unlimitedCash: (on = true) => {
+        store.devSetUnlimitedCash(on);
+        hud?.syncHud();
+        return `Mode Unlimited Cash ${on ? 'AKTIF' : 'NONAKTIF'} (${formatRp(store.state.cash, true)})`;
+      },
+      setCash: (amount: number) => {
+        store.devSetCash(amount);
+        hud?.syncHud();
+        return `Kas diatur ke ${formatRp(store.state.cash, false)}`;
+      },
+      addCash: (delta: number) => {
+        store.devSetCash(store.state.cash + delta);
+        hud?.syncHud();
+        return `Kas sekarang ${formatRp(store.state.cash, false)}`;
+      },
     };
   }
 
