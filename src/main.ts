@@ -69,9 +69,6 @@ async function bootstrap() {
     onToast: (msg, tone) => hud?.showToast(msg, tone),
     onSaleBurst: (burst) => scene3d.spawnSaleBurst(burst),
     onAutoSaved: (ts) => hud?.markAutoSaved(ts),
-    onDramaSpawned: (ev) => {
-      hud?.showToast(`💬 Drama baru: ${ev.emoji} ${ev.title} — klik 🔔!`, 'warn');
-    },
     onChapterUnlocked: (chapter) => {
       if (!scene3d.isCinematicActive()) {
         scene3d.syncWorld(true);

@@ -4,7 +4,7 @@ use crate::catalog::{
     REAL_SECONDS_PER_GAME_HOUR, RIVAL_TYCOONS, STALLS, property_stage_def,
 };
 use crate::types::{
-    ActiveCustomerOrder, ActiveDramaEvent, ActiveLoan, ChoiceTone, CustomerType, DailyReport,
+    ActiveCustomerOrder, ActiveDramaEvent, ActiveLoan, CustomerType, DailyReport,
     DecorFeature, DemandTone, GameState, GraphicsQuality, LeaderboardRow, MarketAssetState,
     MissionMetric, OrderStatus, OutboxEvent, PriceDemandFactor, ProductDef, ProductState,
     QuickOrderOutcome, RushOrderKind, SaleLogEntry, SfxKind, StallState, ToastTone, WeatherType,
@@ -2455,17 +2455,9 @@ impl GameStore {
         }
 
         self.state.events[ev_idx].resolved = true;
-        self.state.events[ev_idx].resolution_text = Some(ch.result_text.clone());
+        self.state.events[ev_idx].resolution_text = Some(ch.result_text);
         self.state.resolved_events_count += 1;
         self.push_sfx(SfxKind::Coin);
-        self.push_toast(
-            ch.result_text,
-            if ch.tone == ChoiceTone::Risk {
-                ToastTone::Warn
-            } else {
-                ToastTone::Good
-            },
-        );
         self.check_story_progression();
         self.outbox.push(OutboxEvent::RequestSave);
         self.emit();

@@ -586,12 +586,9 @@ export class HudController {
         }
         case 'resolve-event': {
           // Immediately handle & remove resolved Drama Warga so only new/active dramas remain!
-          const outcome = this.store.resolveDramaEvent(id, Number(target.dataset.choice || 0));
+          this.store.resolveDramaEvent(id, Number(target.dataset.choice || 0));
           this.renderActivePanel(true);
           this.syncHud();
-          if (outcome) {
-            this.showToast(`✅ ${outcome}`, 'good');
-          }
           break;
         }
         case 'apply-theme':
@@ -745,7 +742,6 @@ export class HudController {
 
   public showDramaPopup(ev: ActiveDramaEvent) {
     if (this.panelDialog.open || this.eventDialog.open || this.awayDialog.open) {
-      this.showToast(`💬 Drama baru: ${ev.emoji} ${ev.title} — klik 🔔!`, 'warn');
       return;
     }
     const inner = document.getElementById('event-dialog-inner');
@@ -776,10 +772,9 @@ export class HudController {
 
     inner.querySelectorAll<HTMLButtonElement>('[data-popup-choice]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const outcome = this.store.resolveDramaEvent(ev.uid, Number(btn.dataset.popupChoice || 0));
+        this.store.resolveDramaEvent(ev.uid, Number(btn.dataset.popupChoice || 0));
         this.eventDialog.close();
         this.syncHud();
-        if (outcome) this.showToast(`✅ ${outcome}`, 'good');
       });
     });
     inner.querySelector('[data-popup-later]')?.addEventListener('click', () => {
