@@ -74,7 +74,7 @@ export class SitubondoScene3D {
   private glidePos: THREE.Vector3 | null = null;
 
   // Floating Pantura Bus Pill
-  private busPillEl: HTMLDivElement;
+  private busPillEl: HTMLButtonElement;
   private scratchVec = new THREE.Vector3();
 
   // Raycasting
@@ -229,9 +229,11 @@ export class SitubondoScene3D {
     this.scene.add(this.highlightRing);
 
     // Floating Clickable Pill over Pantura Tourist Bus
-    this.busPillEl = document.createElement('div');
+    this.busPillEl = document.createElement('button');
+    this.busPillEl.type = 'button';
     this.busPillEl.className = 'world-rush-tag situbondo-bus-tag';
-    this.busPillEl.textContent = '🚌 BUS PANTURA! KLIK SAMBUT';
+    this.busPillEl.textContent = '🚌 Sambut Bus!';
+    this.busPillEl.setAttribute('aria-label', 'Sambut Bus Wisata Pantura');
     this.busPillEl.style.pointerEvents = 'auto';
     this.busPillEl.style.cursor = 'pointer';
     this.busPillEl.addEventListener('click', () => {
@@ -586,15 +588,22 @@ export class SitubondoScene3D {
       return;
     }
     pos.project(this.camera);
-    if (pos.z > 1) {
+    if (pos.z > 1 || pos.x < -0.95 || pos.x > 0.95 || pos.y < -0.92 || pos.y > 0.92) {
       this.busPillEl.style.display = 'none';
       return;
     }
     const rect = this.canvas.getBoundingClientRect();
-    const x = (pos.x * 0.5 + 0.5) * rect.width;
-    const y = (-pos.y * 0.5 + 0.5) * rect.height;
-    this.busPillEl.style.display = 'flex';
-    this.busPillEl.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y - 26)}px, 0) translate(-50%, -100%)`;
+    const rawX = (pos.x * 0.5 + 0.5) * rect.width;
+    const rawY = (-pos.y * 0.5 + 0.5) * rect.height;
+    this.busPillEl.style.display = 'inline-flex';
+    const halfW = Math.max(66, (this.busPillEl.offsetWidth || 132) * 0.5);
+    const pillH = Math.max(30, this.busPillEl.offsetHeight || 32);
+    const padX = 10;
+    const minY = Math.min(rect.height - 96, (rect.width <= 680 ? 156 : 114) + pillH);
+    const maxY = Math.max(minY, rect.height - 92);
+    const x = THREE.MathUtils.clamp(rawX, halfW + padX, Math.max(halfW + padX, rect.width - halfW - padX));
+    const y = THREE.MathUtils.clamp(rawY - 24, minY, maxY);
+    this.busPillEl.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0) translate(-50%, -100%)`;
   }
 
   private loop = (now: number) => {

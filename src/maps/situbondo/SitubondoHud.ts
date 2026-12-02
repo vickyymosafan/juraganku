@@ -68,6 +68,9 @@ export class SitubondoHudController {
   private activeChapter: SitubondoChapter | null = null;
   private storyLineIdx = 0;
   private lastFastSyncAt = 0;
+  private activePreset: keyof typeof SITUBONDO_CAMERA_PRESETS = 'overview';
+  private questCollapsed = false;
+  private mobileDrawer: 'none' | 'quest' | 'convoy' | 'camera' = 'none';
 
   constructor(
     root: HTMLDivElement,
@@ -90,6 +93,14 @@ export class SitubondoHudController {
     this.tooltipEl = document.getElementById('hover-tooltip') as HTMLDivElement;
 
     this.renderShell();
+    const initialPreset = new URLSearchParams(window.location.search).get('qaView') as
+      | keyof typeof SITUBONDO_CAMERA_PRESETS
+      | null;
+    if (initialPreset && initialPreset in SITUBONDO_CAMERA_PRESETS) {
+      this.setActiveCameraPreset(initialPreset);
+    } else {
+      this.setActiveCameraPreset(this.activePreset);
+    }
     bindDialogLightDismiss(this.dialog);
     this.bindEvents();
     this.syncHud();
@@ -97,18 +108,18 @@ export class SitubondoHudController {
 
   private renderShell() {
     this.root.innerHTML = `
-      <header class="hud-top">
+      <header class="hud-top stb-hud-top">
         <div class="topbar stb-topbar">
-          <button type="button" id="stb-btn-map-badge" class="signboard stb-signboard" aria-label="Ganti peta kota">
+          <button type="button" id="stb-btn-map-badge" class="signboard stb-signboard" aria-label="Alun-Alun Situbondo — klik untuk ganti peta kota">
             <span class="signboard-row">
-              <span class="signboard-name">🏛️ Alun-Alun Situbondo</span>
+              <span class="signboard-name stb-name-full">🏛️ Alun-Alun Situbondo</span>
+              <span class="signboard-name stb-name-short" aria-hidden="true">🏛️ Situbondo</span>
               <span id="stb-chapter-badge" class="signboard-lv">Bab 0</span>
             </span>
-            <span class="stb-sub-tag">Kota Santri · Jalur Pantura</span>
           </button>
 
           <div class="topbar-metrics stb-metrics">
-            <button type="button" id="stb-chip-kas" class="hud-money-btn" title="Kas Koperasi Alun-Alun" aria-label="Kas koperasi">
+            <button type="button" id="stb-chip-kas" class="hud-money-btn" title="Kas Koperasi Alun-Alun (klik buka proyek)" aria-label="Kas koperasi">
               <span class="vital-icon" aria-hidden="true">💰</span>
               <span id="stb-kas" class="money-main">Rp 1,50 jt</span>
             </button>
@@ -128,40 +139,58 @@ export class SitubondoHudController {
             </div>
           </div>
 
-          <div class="topbar-right">
-            <button type="button" id="stb-btn-switch-map" class="map-switch-pill" title="Pindah Peta Kota">
-              🗺️ <span class="hide-mobile">Peta</span>
+          <div class="topbar-right stb-topbar-right">
+            <button type="button" id="stb-btn-switch-map" class="map-switch-pill" title="Pindah Peta Kota" aria-label="Pindah peta kota">
+              <span aria-hidden="true">🗺️</span>
+              <span class="hide-mobile">Peta</span>
             </button>
             <button type="button" id="stb-btn-music" class="icon-pill is-on" title="Musik Latar" aria-label="Toggle musik latar">🎵</button>
-            <button type="button" id="stb-btn-policies-top" class="icon-pill bell-btn" title="Surat & Kebijakan Daerah" aria-label="Kebijakan daerah">
-              📜<span id="stb-policy-badge" class="pill-badge" hidden>0</span>
-            </button>
             <button type="button" id="stb-btn-settings" class="icon-pill" title="Pengaturan Situbondo" aria-label="Pengaturan">⚙️</button>
           </div>
         </div>
 
-        <div class="stb-camera-strip" role="toolbar" aria-label="Sudut pandang kawasan Situbondo">
-          <button type="button" class="stb-cam-pill" data-stb-preset="overview">🗺️ Penuh</button>
-          <button type="button" class="stb-cam-pill" data-stb-preset="north">🦅 Pantura</button>
-          <button type="button" class="stb-cam-pill" data-stb-preset="masjid">🕌 Masjid Al-Abror</button>
-          <button type="button" class="stb-cam-pill" data-stb-preset="pendopo">🏯 Pendopo</button>
-          <button type="button" class="stb-cam-pill" data-stb-preset="rutan">🏛️ Rutan IIB</button>
-          <button type="button" class="stb-cam-pill" data-stb-preset="stasiun">🚂 Ex-Stasiun</button>
-          <button type="button" class="stb-cam-pill" data-stb-preset="bundaran">⭕ Bundaran</button>
+        <div class="stb-mobile-quick-bar" aria-label="Kontrol cepat layar kecil">
+          <button type="button" id="stb-mobile-quest-btn" class="mobile-quick-pill" aria-expanded="false">
+            <span aria-hidden="true">🎯</span>
+            <span id="stb-mobile-quest-label" class="mobile-quick-text">Bab 0 · 0/6</span>
+            <span class="mobile-quick-chev" aria-hidden="true">▾</span>
+          </button>
+          <button type="button" id="stb-mobile-convoy-btn" class="mobile-quick-pill" aria-expanded="false">
+            <span aria-hidden="true">🚌</span>
+            <span class="mobile-quick-text">Bus</span>
+            <span id="stb-mobile-convoy-badge" class="mobile-quick-badge">0</span>
+          </button>
+          <button type="button" id="stb-mobile-cam-btn" class="mobile-quick-pill stb-quick-cam" aria-expanded="false">
+            <span aria-hidden="true">🎥</span>
+            <span class="mobile-quick-text">Kamera</span>
+            <span class="mobile-quick-chev" aria-hidden="true">▾</span>
+          </button>
+        </div>
+
+        <div id="stb-camera-strip" class="stb-camera-strip" role="toolbar" aria-label="Sudut pandang kawasan Situbondo">
+          <button type="button" class="stb-cam-pill is-active" data-stb-preset="overview" aria-pressed="true" title="Tampilan Penuh Alun-Alun Situbondo">🗺️ Penuh</button>
+          <button type="button" class="stb-cam-pill" data-stb-preset="north" aria-pressed="false" title="Koridor Jalur Pantura">🦅 Pantura</button>
+          <button type="button" class="stb-cam-pill" data-stb-preset="masjid" aria-pressed="false" title="Masjid Agung Al-Abror">🕌 Masjid</button>
+          <button type="button" class="stb-cam-pill" data-stb-preset="pendopo" aria-pressed="false" title="Pendopo Aryo Situbondo">🏯 Pendopo</button>
+          <button type="button" class="stb-cam-pill" data-stb-preset="rutan" aria-pressed="false" title="Rutan Kelas IIB Situbondo">🏛️ Rutan</button>
+          <button type="button" class="stb-cam-pill" data-stb-preset="stasiun" aria-pressed="false" title="Ex-Stasiun Kota Situbondo">🚂 Stasiun</button>
+          <button type="button" class="stb-cam-pill" data-stb-preset="bundaran" aria-pressed="false" title="Bundaran Tugu Situbondo">⭕ Bundaran</button>
         </div>
       </header>
 
-      <div class="hud-mid">
-        <aside class="quest-guide stb-quest-card" aria-label="Target Revitalisasi Situbondo">
-          <div class="quest-head">
-            <div class="quest-chapter-meta">
+      <div class="hud-mid stb-hud-mid">
+        <aside id="stb-quest-card" class="quest-guide stb-quest-card" aria-label="Target Revitalisasi Situbondo">
+          <div class="stb-quest-head">
+            <div class="stb-quest-head-left">
               <span id="stb-quest-pill" class="quest-chapter-pill">Bab 0</span>
-              <strong id="stb-quest-title" class="quest-chapter-title">Kota Lintasan</strong>
+              <span id="stb-quest-compact-stat" class="stb-compact-stat" aria-hidden="true">0/6</span>
+              <span id="stb-audit-counter" class="mini-badge badge-emerald" title="Jumlah bangunan teraudit">🔍 0/22</span>
             </div>
-            <span id="stb-audit-counter" class="mini-badge badge-emerald">0/22</span>
+            <button type="button" id="stb-quest-toggle" class="quest-toggle" aria-expanded="true" aria-label="Lipat kartu target">▾</button>
           </div>
-          <div class="quest-body">
-            <div class="quest-next-card">
+          <div class="quest-body stb-quest-body">
+            <h2 id="stb-quest-title" class="stb-quest-heading">Kota Lintasan</h2>
+            <div class="quest-next-card stb-next-card">
               <div class="quest-top-row">
                 <span id="stb-phase-label" class="quest-kicker">🌅 Pagi Cerah</span>
                 <span id="stb-quest-stat" class="quest-mini-stat">0 / 6</span>
@@ -171,8 +200,8 @@ export class SitubondoHudController {
               </div>
               <p id="stb-quest-desc" class="stb-quest-desc"></p>
               <div class="stb-quest-actions">
-                <button type="button" id="stb-btn-focus-target" class="btn btn-primary btn-xs">🎯 Lihat Lokasi</button>
-                <button type="button" id="stb-btn-festival" class="btn btn-xs stb-fest-btn">🏮 Festival</button>
+                <button type="button" id="stb-btn-focus-target" class="btn btn-primary btn-xs" title="Sorot lokasi target di peta 3D">🎯 Sorot</button>
+                <button type="button" id="stb-btn-festival" class="btn btn-xs stb-fest-btn" title="Gelarkan Festival Alun-Alun Situbondo (Biaya Rp 900rb)">🏮 900rb</button>
               </div>
             </div>
           </div>
@@ -201,31 +230,72 @@ export class SitubondoHudController {
           </div>
         </section>
 
-        <nav class="dock" aria-label="Navigasi Alun-Alun Situbondo">
-          <button type="button" class="dock-btn dock-btn-primary" data-stb-panel="revitalisasi">
+        <nav class="dock stb-dock" aria-label="Navigasi Alun-Alun Situbondo">
+          <button type="button" class="dock-btn dock-btn-primary" data-stb-panel="revitalisasi" aria-label="Revitalisasi Kawasan">
             <span class="dock-icon" aria-hidden="true">🏗️</span>
-            <span class="dock-label">Revitalisasi</span>
+            <span class="dock-label">Proyek</span>
           </button>
-          <button type="button" class="dock-btn" data-stb-panel="bangunan">
+          <button type="button" class="dock-btn" data-stb-panel="bangunan" aria-label="Audit 22 Gedung">
             <span class="dock-icon" aria-hidden="true">🏛️</span>
             <span class="dock-label">22 Gedung</span>
           </button>
-          <button type="button" class="dock-btn" data-stb-panel="kebijakan">
+          <button type="button" class="dock-btn" data-stb-panel="kebijakan" aria-label="Kebijakan Kota Santri">
             <span class="dock-icon" aria-hidden="true">📜</span>
             <span class="dock-label">Kebijakan</span>
             <span id="stb-dock-pol-badge" class="dock-badge" hidden>0</span>
           </button>
-          <button type="button" class="dock-btn" data-stb-panel="cerita">
+          <button type="button" class="dock-btn" data-stb-panel="cerita" aria-label="Alur Cerita">
             <span class="dock-icon" aria-hidden="true">📖</span>
             <span class="dock-label">Cerita</span>
           </button>
-          <button type="button" id="stb-dock-map" class="dock-btn dock-btn-more">
+          <button type="button" id="stb-dock-map" class="dock-btn dock-btn-more" aria-label="Ganti Peta Kota">
             <span class="dock-icon" aria-hidden="true">🗺️</span>
-            <span class="dock-label">Ganti Peta</span>
+            <span class="dock-label">Peta</span>
           </button>
         </nav>
       </div>
     `;
+  }
+
+  private setActiveCameraPreset(preset: keyof typeof SITUBONDO_CAMERA_PRESETS) {
+    this.activePreset = preset;
+    this.root.querySelectorAll<HTMLButtonElement>('[data-stb-preset]').forEach((btn) => {
+      const isCurrent = btn.dataset.stbPreset === preset;
+      btn.classList.toggle('is-active', isCurrent);
+      btn.setAttribute('aria-pressed', String(isCurrent));
+    });
+  }
+
+  private setMobileDrawer(next: 'none' | 'quest' | 'convoy' | 'camera') {
+    this.mobileDrawer = this.mobileDrawer === next ? 'none' : next;
+    this.syncDrawerUi();
+  }
+
+  private syncDrawerUi() {
+    const questCard = this.root.querySelector<HTMLElement>('#stb-quest-card');
+    const convoyStack = this.root.querySelector<HTMLElement>('#stb-convoy-stack');
+    const camStrip = this.root.querySelector<HTMLElement>('#stb-camera-strip');
+    const qBtn = this.root.querySelector<HTMLButtonElement>('#stb-mobile-quest-btn');
+    const cBtn = this.root.querySelector<HTMLButtonElement>('#stb-mobile-convoy-btn');
+    const camBtn = this.root.querySelector<HTMLButtonElement>('#stb-mobile-cam-btn');
+
+    questCard?.classList.toggle('is-mobile-open', this.mobileDrawer === 'quest');
+    convoyStack?.classList.toggle('is-mobile-open', this.mobileDrawer === 'convoy');
+    camStrip?.classList.toggle('is-mobile-open', this.mobileDrawer === 'camera');
+
+    qBtn?.classList.toggle('is-active', this.mobileDrawer === 'quest');
+    qBtn?.setAttribute('aria-expanded', String(this.mobileDrawer === 'quest'));
+    cBtn?.classList.toggle('is-active', this.mobileDrawer === 'convoy');
+    cBtn?.setAttribute('aria-expanded', String(this.mobileDrawer === 'convoy'));
+    camBtn?.classList.toggle('is-active', this.mobileDrawer === 'camera');
+    camBtn?.setAttribute('aria-expanded', String(this.mobileDrawer === 'camera'));
+  }
+
+  private syncDockPressed() {
+    this.root.querySelectorAll<HTMLButtonElement>('.stb-dock [data-stb-panel]').forEach((btn) => {
+      const pressed = this.dialog.open && btn.dataset.stbPanel === this.activePanel;
+      btn.setAttribute('aria-pressed', String(pressed));
+    });
   }
 
   private onRootClick = (e: Event) => {
@@ -236,7 +306,49 @@ export class SitubondoHudController {
     if (camBtn) {
       sfx.click();
       const preset = camBtn.dataset.stbPreset as keyof typeof SITUBONDO_CAMERA_PRESETS;
+      this.setActiveCameraPreset(preset);
       this.scene3d.focusPreset(preset);
+      if (this.mobileDrawer === 'camera') {
+        this.mobileDrawer = 'none';
+        this.syncDrawerUi();
+      }
+      return;
+    }
+
+    if (target.closest('#stb-quest-toggle')) {
+      sfx.click();
+      if (window.matchMedia('(max-width: 680px)').matches) {
+        this.mobileDrawer = 'none';
+        this.syncDrawerUi();
+        return;
+      }
+      this.questCollapsed = !this.questCollapsed;
+      const card = this.root.querySelector<HTMLElement>('#stb-quest-card');
+      const toggleBtn = this.root.querySelector<HTMLButtonElement>('#stb-quest-toggle');
+      card?.classList.toggle('is-collapsed', this.questCollapsed);
+      if (toggleBtn) {
+        toggleBtn.textContent = this.questCollapsed ? '▸' : '▾';
+        toggleBtn.setAttribute('aria-expanded', String(!this.questCollapsed));
+        toggleBtn.setAttribute('aria-label', this.questCollapsed ? 'Buka kartu target' : 'Lipat kartu target');
+      }
+      return;
+    }
+
+    if (target.closest('#stb-mobile-quest-btn')) {
+      sfx.click();
+      this.setMobileDrawer('quest');
+      return;
+    }
+
+    if (target.closest('#stb-mobile-convoy-btn')) {
+      sfx.click();
+      this.setMobileDrawer('convoy');
+      return;
+    }
+
+    if (target.closest('#stb-mobile-cam-btn')) {
+      sfx.click();
+      this.setMobileDrawer('camera');
       return;
     }
 
@@ -250,7 +362,13 @@ export class SitubondoHudController {
     const convoyBtn = target.closest<HTMLElement>('[data-stb-convoy]');
     if (convoyBtn) {
       const id = convoyBtn.dataset.stbConvoy;
-      if (id) this.store.welcomeConvoy(id);
+      if (id) {
+        this.store.welcomeConvoy(id);
+        if (this.mobileDrawer === 'convoy' && this.store.state.activeConvoys.length === 0) {
+          this.mobileDrawer = 'none';
+          this.syncDrawerUi();
+        }
+      }
       return;
     }
 
@@ -263,12 +381,6 @@ export class SitubondoHudController {
     if (target.closest('#stb-chip-kas')) {
       sfx.click();
       this.openPanel('revitalisasi');
-      return;
-    }
-
-    if (target.closest('#stb-btn-policies-top')) {
-      sfx.click();
-      this.openPanel('kebijakan');
       return;
     }
 
@@ -290,6 +402,10 @@ export class SitubondoHudController {
       const obj = this.store.getCurrentObjective();
       this.scene3d.focusBuilding(obj.focusBuildingId);
       this.showToast(`🎯 Menyorot ${obj.focusBuildingId} — ${obj.actionHint}`, 'info');
+      if (this.mobileDrawer === 'quest') {
+        this.mobileDrawer = 'none';
+        this.syncDrawerUi();
+      }
       return;
     }
 
@@ -313,6 +429,14 @@ export class SitubondoHudController {
   private onDialogClick = (e: Event) => {
     const target = e.target as HTMLElement | null;
     if (!target) return;
+
+    const openPanelBtn = target.closest<HTMLElement>('[data-stb-open-panel]');
+    if (openPanelBtn) {
+      sfx.click();
+      this.zoneFilter = 'all';
+      this.openPanel(openPanelBtn.dataset.stbOpenPanel as SitubondoPanelId);
+      return;
+    }
 
     const zoneBtn = target.closest<HTMLElement>('[data-stb-zone]');
     if (zoneBtn) {
@@ -402,6 +526,7 @@ export class SitubondoHudController {
 
   private onDialogClosed = () => {
     this.activePanel = null;
+    this.syncDockPressed();
   };
 
   private bindEvents() {
@@ -503,6 +628,7 @@ export class SitubondoHudController {
     this.activePanel = panel;
     this.renderActivePanel();
     if (!this.dialog.open) this.dialog.showModal();
+    this.syncDockPressed();
   }
 
   private renderActivePanel() {
@@ -513,7 +639,7 @@ export class SitubondoHudController {
       this.dialogIcon.textContent = '🏗️';
       this.dialogTitle.textContent = 'Revitalisasi Alun-Alun Situbondo';
       this.dialogSub.textContent = `Estimasi pemasukan koperasi: ${formatRp(this.store.getEstimatedDailyIncome(), true)}/hari`;
-      this.dialogBody.innerHTML = `<div class="stb-card-list">${SITUBONDO_PROJECTS.map((p) => {
+      this.dialogBody.innerHTML = `<div class="stb-project-grid">${SITUBONDO_PROJECTS.map((p) => {
         const lv = s.projects[p.id] ?? 0;
         const locked = s.storyChapter < p.minChapter;
         const maxed = lv >= p.maxLevel;
@@ -523,11 +649,15 @@ export class SitubondoHudController {
         return `
           <article class="stb-card ${lv > 0 ? 'is-active' : ''}">
             <div class="stb-card-head">
-              <div>
+              <div class="stb-card-head-text">
                 <strong>${p.emoji} ${escapeHtml(p.name)}</strong>
-                <div class="stb-card-meta">Lokasi: ${p.buildingId} · Lv ${lv}/${p.maxLevel} · +${formatRp(p.dailyIncomeBase, true)}/hari</div>
+                <div class="stb-card-meta">
+                  <span class="stb-bldg-code">${p.buildingId}</span>
+                  <span>Lv ${lv}/${p.maxLevel}</span>
+                  <span>+${formatRp(p.dailyIncomeBase, true)}/hr</span>
+                </div>
               </div>
-              <button type="button" class="btn btn-xs" data-stb-focus-bldg="${p.buildingId}">📍 Cek 3D</button>
+              <button type="button" class="btn btn-xs" data-stb-focus-bldg="${p.buildingId}" title="Sorot di peta 3D">📍 3D</button>
             </div>
             <p class="stb-card-desc">${escapeHtml(p.description)}</p>
             <div class="stb-card-foot">
@@ -537,7 +667,7 @@ export class SitubondoHudController {
                   ? `<span class="mini-badge badge-emerald">✓ Tuntas</span>`
                   : locked
                     ? `<span class="mini-badge">🔒 Bab ${p.minChapter}</span>`
-                    : `<button type="button" class="btn btn-primary btn-xs" data-stb-upgrade="${p.id}" ${canAfford ? '' : 'disabled'}>${lv === 0 ? 'Bangun' : 'Naik Lv'} · ${formatRp(cost, true)}</button>`
+                    : `<button type="button" class="btn btn-primary btn-xs" data-stb-upgrade="${p.id}" ${canAfford ? '' : 'disabled'}>${lv === 0 ? 'Bangun' : `Lv ${lv + 1}`} · ${formatRp(cost, true)}</button>`
               }
             </div>
           </article>
@@ -632,9 +762,9 @@ export class SitubondoHudController {
             </div>`
               : ''
           }
-          <div class="stb-card-foot" style="margin-top: 12px;">
+          <div class="stb-card-foot" style="margin-top: 8px;">
             <button type="button" class="btn btn-xs" data-stb-focus-bldg="${b.id}">🎥 Fokus Kamera 3D</button>
-            <button type="button" class="btn btn-xs" data-stb-zone="all" onclick="document.querySelector('[data-stb-panel=bangunan]')?.click()">📋 Semua 22 Gedung</button>
+            <button type="button" class="btn btn-xs" data-stb-open-panel="bangunan">📋 Semua 22 Gedung</button>
           </div>
         </div>
       `;
@@ -761,13 +891,16 @@ export class SitubondoHudController {
     const festBtn = this.root.querySelector<HTMLButtonElement>('#stb-btn-festival');
     if (festBtn) {
       if (s.festivalTimer > 0) {
-        festBtn.textContent = `🏮 Aktif ${Math.ceil(s.festivalTimer)}d`;
+        festBtn.textContent = `🏮 ${Math.ceil(s.festivalTimer)}d`;
+        festBtn.title = `Festival Alun-Alun aktif (${Math.ceil(s.festivalTimer)} detik tersisa)`;
         festBtn.disabled = true;
       } else if (s.festivalCooldown > 0) {
         festBtn.textContent = `⏳ ${Math.ceil(s.festivalCooldown)}d`;
+        festBtn.title = `Masa jeda festival (${Math.ceil(s.festivalCooldown)} detik)`;
         festBtn.disabled = true;
       } else {
-        festBtn.textContent = '🏮 Festival (900rb)';
+        festBtn.textContent = '🏮 900rb';
+        festBtn.title = 'Gelarkan Festival Alun-Alun Situbondo (Biaya Rp 900rb)';
         festBtn.disabled = s.kasKoperasi < 900_000;
       }
     }
@@ -793,6 +926,8 @@ export class SitubondoHudController {
     set('#stb-phase-icon', phase.emoji);
     set('#stb-phase-label', `${phase.emoji} ${phase.label}`);
     set('#stb-quest-pill', `Bab ${s.storyChapter}`);
+    set('#stb-quest-compact-stat', `${obj.current}/${obj.target}`);
+    set('#stb-mobile-quest-label', `Bab ${s.storyChapter} · ${obj.current}/${obj.target}`);
     set('#stb-quest-title', chDef.title);
     set('#stb-audit-counter', `🔍 ${s.inspectedBuildings.length}/22`);
     set('#stb-quest-stat', `${obj.current} / ${obj.target}`);
@@ -801,31 +936,43 @@ export class SitubondoHudController {
     const fill = this.root.querySelector<HTMLElement>('#stb-quest-fill');
     if (fill) fill.style.width = `${Math.min(100, Math.round((obj.current / Math.max(1, obj.target)) * 100))}%`;
 
-    for (const sel of ['#stb-policy-badge', '#stb-dock-pol-badge']) {
-      const b = this.root.querySelector<HTMLElement>(sel);
-      if (b) {
-        b.hidden = unresolvedPol === 0;
-        b.textContent = String(unresolvedPol);
-      }
+    const dockPolBadge = this.root.querySelector<HTMLElement>('#stb-dock-pol-badge');
+    if (dockPolBadge) {
+      dockPolBadge.hidden = unresolvedPol === 0;
+      dockPolBadge.textContent = String(unresolvedPol);
     }
+
+    // Mobile quick-bar convoy badge & urgent indicator
+    const convoyCount = s.activeConvoys.length;
+    const mobileConvoyBtn = this.root.querySelector<HTMLElement>('#stb-mobile-convoy-btn');
+    const mobileConvoyBadge = this.root.querySelector<HTMLElement>('#stb-mobile-convoy-badge');
+    if (mobileConvoyBadge) {
+      mobileConvoyBadge.textContent = String(convoyCount);
+      mobileConvoyBadge.classList.toggle('has-orders', convoyCount > 0);
+    }
+    mobileConvoyBtn?.classList.toggle('is-urgent', convoyCount > 0 && this.mobileDrawer !== 'convoy');
 
     // Active Pantura Convoy Welcome Cards
     const convoyStack = this.root.querySelector<HTMLElement>('#stb-convoy-stack');
     if (convoyStack) {
-      convoyStack.innerHTML = s.activeConvoys
-        .map(
-          (c) => `
+      convoyStack.classList.toggle('is-empty', convoyCount === 0);
+      convoyStack.innerHTML =
+        convoyCount > 0
+          ? s.activeConvoys
+              .map(
+                (c) => `
           <button type="button" class="stb-convoy-card" data-stb-convoy="${c.id}">
-            <span class="stb-convoy-emoji">${c.emoji}</span>
+            <span class="stb-convoy-emoji" aria-hidden="true">${c.emoji}</span>
             <span class="stb-convoy-body">
               <strong>${escapeHtml(c.label)}</strong>
-              <small>${escapeHtml(c.routeLabel)} · +${formatRp(c.rewardKas, true)}</small>
+              <small>${escapeHtml(c.routeLabel)} · <span class="stb-convoy-reward">+${formatRp(c.rewardKas, true)}</span></small>
             </span>
-            <span class="stb-convoy-cta">Sambut!</span>
+            <span class="stb-convoy-cta">Sambut</span>
           </button>
         `,
-        )
-        .join('');
+              )
+              .join('')
+          : `<div class="stb-convoy-empty">🚌 Belum ada Bus Pantura melintas. Tunggu sebentar atau buka <strong>Proyek</strong> untuk naikkan daya tarik!</div>`;
     }
 
     this.syncFastTick();
