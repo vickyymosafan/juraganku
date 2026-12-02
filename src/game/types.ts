@@ -3,6 +3,21 @@ export type GraphicsQuality = 'low' | 'balanced' | 'ultra';
 export type PropertyStage = 0 | 1 | 2 | 3 | 4;
 export type StoryChapter = 0 | 1 | 2 | 3 | 4 | 5;
 
+export interface WorldMutationInfo {
+  kind:
+    | 'cart_buyout'
+    | 'stage_upgrade'
+    | 'plot_bought'
+    | 'stall_unlocked'
+    | 'stall_upgraded'
+    | 'facility_bought'
+    | 'partner_hired'
+    | 'decor_changed'
+    | 'reset';
+  targetId?: string;
+  label?: string;
+}
+
 export type PanelId =
   | 'pos'
   | 'stalls'

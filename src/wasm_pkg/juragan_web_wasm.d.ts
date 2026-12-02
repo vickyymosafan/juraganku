@@ -101,6 +101,7 @@ export class WasmWorldSim {
     ped_torso_ptr(): number;
     ped_upper_arm_len(): number;
     ped_upper_arm_ptr(): number;
+    set_parked_obstacle(slot: number, active: boolean, x: number, z: number, half_length: number, half_width: number): void;
     setup_qa_scenario(mode: number): void;
     spawn_coin_burst(wx: number, wy: number, wz: number, count: number): void;
     step(dt: number, elapsed: number): void;
@@ -216,6 +217,7 @@ export interface InitOutput {
     readonly wasmworldsim_ped_torso_ptr: (a: number) => number;
     readonly wasmworldsim_ped_upper_arm_len: (a: number) => number;
     readonly wasmworldsim_ped_upper_arm_ptr: (a: number) => number;
+    readonly wasmworldsim_set_parked_obstacle: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly wasmworldsim_setup_qa_scenario: (a: number, b: number) => void;
     readonly wasmworldsim_spawn_coin_burst: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly wasmworldsim_step: (a: number, b: number, c: number) => void;

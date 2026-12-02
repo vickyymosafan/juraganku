@@ -944,14 +944,19 @@ export class MaterialLibrary {
           ctx.fillRect(x, y, 2, 2);
         }
         if (withLaneMarkings) {
-          // Authentic Indonesian dashed warm-yellow centerline
+          // Authentic Indonesian dashed warm-yellow centerline aligned to SPATIAL.roadDividerZ (10.95 in 7.0..14.2)
+          const divY = Math.round(h * 0.5486);
           ctx.fillStyle = '#F2C94C';
-          ctx.fillRect(28, h / 2 - 8, 176, 16);
-          ctx.fillRect(284, h / 2 - 8, 176, 16);
+          ctx.fillRect(28, divY - 7, 176, 14);
+          ctx.fillRect(284, divY - 7, 176, 14);
+          // Subtle curbside bay edge guide line separating Ojol/Grosir bay from moving eastbound motorcycles
+          const bayLineY = Math.round(h * 0.132);
+          ctx.fillStyle = 'rgba(244, 246, 248, 0.32)';
+          ctx.fillRect(0, bayLineY, w, 4);
           // Crisp weathered white road shoulder lines
           ctx.fillStyle = 'rgba(244, 246, 248, 0.78)';
-          ctx.fillRect(0, 20, w, 9);
-          ctx.fillRect(0, h - 29, w, 9);
+          ctx.fillRect(0, 12, w, 7);
+          ctx.fillRect(0, h - 19, w, 7);
         }
       },
       { repeat: withLaneMarkings ? [16, 1] : [1, 14], anisotropy: 16 },

@@ -12,8 +12,10 @@ import type {
   StoryChapter,
   WeatherType,
 } from '../game/types';
+import type { CinematicUiSnapshot } from '../scene/cinematic/CinematicDirector';
 import type { GameScene3D } from '../scene/GameScene3D';
 import { escapeHtml, formatHour, formatRp } from './format';
+import { OnboardingGuideController } from './onboardingGuide';
 import { getPanelMeta, renderPanelBody } from './panels';
 import type { StoryUIController } from './storyUI';
 
@@ -28,6 +30,7 @@ export class HudController {
   private store: GameStore;
   private scene3d: GameScene3D;
   private storyUI: StoryUIController;
+  public readonly onboarding: OnboardingGuideController;
   private onConfirmAwayReturn: () => boolean;
 
   private panelDialog: HTMLDialogElement;
@@ -44,6 +47,13 @@ export class HudController {
   private queueListEl: HTMLDivElement;
   private queueConsignEl: HTMLDivElement;
   private offlineBannerEl: HTMLDivElement;
+  private cinematicStageEl: HTMLDivElement | null;
+  private cinematicSkipBtn: HTMLButtonElement | null;
+  private cinematicKickerEl: HTMLElement | null;
+  private cinematicTitleEl: HTMLElement | null;
+  private cinematicCaptionEl: HTMLElement | null;
+  private cinematicFillEl: HTMLElement | null;
+  private sceneShellEl: HTMLElement | null;
 
   private activePanel: PanelId | null = null;
   private selectedId: string | undefined;
@@ -85,11 +95,52 @@ export class HudController {
     this.queueListEl = document.getElementById('queue-list') as HTMLDivElement;
     this.queueConsignEl = document.getElementById('queue-consign-slot') as HTMLDivElement;
     this.offlineBannerEl = document.getElementById('offline-banner') as HTMLDivElement;
+    this.cinematicStageEl = document.getElementById('cinematic-stage') as HTMLDivElement | null;
+    this.cinematicSkipBtn = document.getElementById('btn-cinematic-skip') as HTMLButtonElement | null;
+    this.cinematicKickerEl = document.getElementById('cinematic-kicker');
+    this.cinematicTitleEl = document.getElementById('cinematic-title');
+    this.cinematicCaptionEl = document.getElementById('cinematic-caption');
+    this.cinematicFillEl = document.getElementById('cinematic-progress-fill');
+    this.sceneShellEl = document.querySelector('.scene-shell');
+
+    this.onboarding = new OnboardingGuideController((step) => {
+      if (step === 0) {
+        this.scene3d.focusOnQueue();
+      } else if (step === 1) {
+        if (this.store.canTakeConsignment()) this.store.takeConsignmentPack();
+        else this.openPanel('shop');
+      } else {
+        this.openPanel('missions');
+      }
+      this.syncHud();
+    });
 
     this.installDialogLifecycle();
     this.bindStaticButtons();
     this.bindPanelDelegation();
     this.syncHud();
+  }
+
+  public updateCinematicUi(snap: CinematicUiSnapshot) {
+    if (!this.cinematicStageEl) return;
+    const isFull = snap.active && snap.tier === 'full';
+    const isMini = snap.active && snap.tier === 'mini';
+
+    this.cinematicStageEl.hidden = !snap.active;
+    this.cinematicStageEl.classList.toggle('is-mini', isMini);
+    this.sceneShellEl?.classList.toggle('is-cinematic-full', isFull);
+    if (this.cinematicSkipBtn) this.cinematicSkipBtn.hidden = !isFull;
+
+    if (snap.active) {
+      if (this.cinematicKickerEl) this.cinematicKickerEl.textContent = snap.kicker;
+      if (this.cinematicTitleEl) this.cinematicTitleEl.textContent = snap.title;
+      if (this.cinematicCaptionEl) this.cinematicCaptionEl.textContent = snap.caption;
+      if (this.cinematicFillEl) {
+        this.cinematicFillEl.style.width = `${Math.round(Math.max(0, Math.min(1, snap.progress)) * 100)}%`;
+      }
+      this.tooltipEl.hidden = true;
+    }
+    this.onboarding.sync(this.store.state, snap.active);
   }
 
   private bindLightDismiss(dialog: HTMLDialogElement) {
@@ -250,17 +301,28 @@ export class HudController {
       sfx.click();
     });
 
-    queueToggle?.addEventListener('click', () => {
+    this.cinematicSkipBtn?.addEventListener('click', () => {
+      this.scene3d.skipCinematic();
+    });
+
+    const toggleQueueDesktop = () => {
       if (!queueAside) return;
       if (window.innerWidth <= 680) {
         setMobileDrawer(null);
       } else {
         const collapsed = queueAside.classList.toggle('is-collapsed');
-        queueToggle.setAttribute('aria-expanded', String(!collapsed));
-        queueToggle.textContent = collapsed ? '▸' : '▾';
+        queueToggle?.setAttribute('aria-expanded', String(!collapsed));
+        if (queueToggle) queueToggle.textContent = collapsed ? '▸' : '▾';
       }
       sfx.click();
+    };
+
+    document.getElementById('queue-strip-head')?.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('#btn-queue-toggle')) return;
+      toggleQueueDesktop();
     });
+
+    queueToggle?.addEventListener('click', toggleQueueDesktop);
 
     mobileQuestBtn?.addEventListener('click', () => {
       const alreadyOpen = questAside?.classList.contains('is-mobile-open');
@@ -306,6 +368,10 @@ export class HudController {
         else this.store.restockAllLow();
       } else if (act === 'camera-reset') {
         this.scene3d.resetCamera();
+      } else if (act === 'replay-intro') {
+        this.moreDialog.close();
+        this.scene3d.playIntroTrailer();
+        return;
       } else if (act === 'toggle-music') {
         const on = bgm.toggle();
         this.showToast(on ? '🎵 Musik latar Nusantara aktif' : '🔇 Musik latar dimatikan', 'info');
@@ -434,7 +500,9 @@ export class HudController {
           this.renderActivePanel(true);
           break;
         case 'buyout-cart':
-          if (this.store.buyoutCart()) this.renderActivePanel(true);
+          if (this.store.buyoutCart()) {
+            this.panelDialog.close();
+          }
           break;
         case 'upgrade-stage':
           if (this.store.upgradePropertyStage()) {
@@ -454,15 +522,18 @@ export class HudController {
           this.renderActivePanel(true);
           break;
         case 'unlock-stall':
-          if (this.store.unlockStall(id)) this.renderActivePanel(true);
+          if (this.store.unlockStall(id)) {
+            this.panelDialog.close();
+          }
           break;
         case 'upgrade-stall':
-          if (this.store.upgradeStall(id)) this.renderActivePanel(true);
+          if (this.store.upgradeStall(id)) {
+            this.panelDialog.close();
+          }
           break;
         case 'buy-plot':
           if (this.store.buyLandPlot(id)) {
-            this.scene3d.spawnPlotCelebration(id, '🏗️ KAVLING BERDIRI!');
-            this.renderActivePanel(true);
+            this.panelDialog.close();
           }
           break;
         case 'focus-stall':
@@ -483,10 +554,14 @@ export class HudController {
           this.storyUI.playChapter(Number(id) as StoryChapter, true);
           break;
         case 'hire-partner':
-          if (this.store.hirePartner(id)) this.renderActivePanel(true);
+          if (this.store.hirePartner(id)) {
+            this.panelDialog.close();
+          }
           break;
         case 'buy-facility':
-          if (this.store.buyFacility(id)) this.renderActivePanel(true);
+          if (this.store.buyFacility(id)) {
+            this.panelDialog.close();
+          }
           break;
         case 'trade-market':
           this.store.tradeMarket(id, Number(target.dataset.qty || 1));
@@ -520,12 +595,14 @@ export class HudController {
           break;
         }
         case 'apply-theme':
-          this.store.buyOrApplyTheme(id);
-          this.renderActivePanel(true);
+          if (this.store.buyOrApplyTheme(id)) {
+            this.panelDialog.close();
+          }
           break;
         case 'buy-decor':
-          this.store.buyDecorFeature(id as 'cat' | 'lights' | 'neon');
-          this.renderActivePanel(true);
+          if (this.store.buyDecorFeature(id as 'cat' | 'lights' | 'neon')) {
+            this.panelDialog.close();
+          }
           break;
         case 'rename-biz': {
           const input = document.getElementById('input-biz-name') as HTMLInputElement | null;
@@ -567,9 +644,13 @@ export class HudController {
           if (window.confirm('Yakin ulang dari awal (Bab 0 — Rp 0)?')) {
             this.panelDialog.close();
             this.store.resetGame();
+            this.onboarding.resetForNewGame();
             this.scene3d.syncWorld(false);
             this.scene3d.resetCamera();
-            this.storyUI.playChapter(0, true);
+            this.scene3d.playIntroTrailer(() => {
+              this.onboarding.markIntroSeen();
+              this.onboarding.sync(this.store.state, false);
+            });
           }
           break;
       }
@@ -606,6 +687,7 @@ export class HudController {
   public openPanel(panelId: PanelId, selectedId?: string) {
     if (this.awayDialog.open) return;
     if (this.moreDialog.open) this.moreDialog.close();
+    if (panelId === 'missions') this.onboarding.markMissionsOpened();
     sfx.click();
     this.activePanel = panelId;
     this.selectedId = selectedId;
@@ -635,6 +717,12 @@ export class HudController {
     } else if (pick.kind === 'npc') {
       if (pick.id === 'bang_tigor' && this.store.getUnresolvedEventsCount() > 0) {
         this.openPanel('events');
+      } else if (pick.id === 'mbak_rara') {
+        this.storyUI.playChapter(3, true);
+      } else if (pick.id === 'pak_harjo') {
+        this.storyUI.playChapter(this.store.state.storyChapter >= 4 ? 4 : 0, true);
+      } else if (pick.id === 'bu_rt') {
+        this.storyUI.playChapter(this.store.state.storyChapter >= 5 ? 5 : 1, true);
       } else {
         this.storyUI.playChapter(this.store.state.storyChapter, true);
       }
@@ -847,6 +935,7 @@ export class HudController {
 
     this.syncQueueStrip();
     this.updateQuestGuide();
+    this.onboarding.sync(s, this.scene3d.isCinematicActive());
 
     if (this.panelDialog.open && this.activePanel) {
       const now = performance.now();
@@ -980,7 +1069,7 @@ export class HudController {
       urgent = true;
       kicker = '🎁 Hadiah Siap';
       shortTitle = claimable > 1 ? `${claimable} Misi Selesai` : '1 Misi Selesai';
-      points = [`Total +${formatRp(totalCash, true)}`, `Bonus +${totalXp} XP`];
+      points = [`+${formatRp(totalCash, true)} • +${totalXp} XP`];
       stat = `${claimable} SIAP`;
       pct = 100;
       ctaLabel = claimable > 1 ? `Klaim Semua (${claimable})` : 'Klaim Hadiah';
@@ -989,7 +1078,7 @@ export class HudController {
       urgent = true;
       kicker = '🤝 Stok Kosong';
       shortTitle = 'Ambil Titipan Agen';
-      points = ['+5 stok tanpa modal awal', 'Jual aktif untuk laba kas'];
+      points = ['+5 stok tanpa modal awal'];
       stat = '0 stok';
       pct = 100;
       ctaLabel = 'Ambil Titipan';
@@ -998,7 +1087,7 @@ export class HudController {
       urgent = true;
       kicker = '💬 Drama Baru';
       shortTitle = `${unresolved} Drama Aktif`;
-      points = ['Tentukan pilihanmu sekarang', 'Drama selesai otomatis hilang'];
+      points = ['Tentukan pilihanmu sekarang'];
       stat = `${unresolved} baru`;
       pct = 100;
       ctaLabel = 'Tangani Drama';
@@ -1012,17 +1101,14 @@ export class HudController {
         pct = Math.min(100, Math.round((val / nextMission.target) * 100));
         kicker = `${nextMission.emoji} Target`;
         shortTitle = nextMission.title;
-        points = [
-          nextMission.description,
-          `Hadiah: +${formatRp(nextMission.rewardCash, true)} • +${nextMission.rewardXp} XP`,
-        ];
+        points = [nextMission.description];
         stat = `${Math.min(Math.round(val), nextMission.target).toLocaleString('id-ID')}/${nextMission.target.toLocaleString('id-ID')}`;
         ctaLabel = nextMission.ctaLabel;
         this.questCtaFocus = nextMission.focusKind;
       } else {
         kicker = '🏆 Legenda';
         shortTitle = 'Semua Misi Tuntas';
-        points = ['18/18 misi selesai', 'Pertahankan peringkat #1'];
+        points = ['18/18 misi selesai'];
         stat = '18/18';
         pct = 100;
         ctaLabel = 'Peringkat';

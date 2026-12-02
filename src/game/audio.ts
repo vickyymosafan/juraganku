@@ -117,6 +117,25 @@ class SoundEngine {
   public error() {
     this.playTone(230, 0.14, 'triangle', 0.05, 0, 170);
   }
+
+  public buildTick() {
+    this.playTone(170, 0.045, 'triangle', 0.045, 0, 115);
+    this.playTone(340, 0.035, 'sine', 0.028, 0.018, 260);
+  }
+
+  public shutterOpen() {
+    const freqs = [240, 310, 390, 480, 590];
+    freqs.forEach((f, idx) => {
+      this.playTone(f, 0.09, 'triangle', 0.04, idx * 0.09, f + 55);
+    });
+  }
+
+  public grandReveal() {
+    const notes = [523.25, 659.25, 783.99, 987.77, 1046.5];
+    notes.forEach((n, idx) => {
+      this.playTone(n, 0.24, 'triangle', 0.068, idx * 0.075);
+    });
+  }
 }
 
 /**

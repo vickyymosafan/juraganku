@@ -33,9 +33,15 @@ async function bootstrap() {
     onPick: (pick) => hud?.handle3DPick(pick),
     onHover: (pick, x, y) => hud?.handle3DHover(pick, x, y),
     onFps: (fps) => hud?.updateFps(fps),
+    onCinematicUi: (snap) => hud?.updateCinematicUi(snap),
   });
 
   const storyUI = new StoryUIController(store, scene3d);
+  if (Boolean((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV)) {
+    (window as unknown as Record<string, unknown>).__PLAY_CHAPTER__ = (ch: number) => {
+      storyUI.playChapter(ch as 0 | 1 | 2 | 3 | 4 | 5, true);
+    };
+  }
 
   hud = new HudController(store, scene3d, storyUI, () => presence?.confirmReturnOnline() ?? true);
 
@@ -67,9 +73,11 @@ async function bootstrap() {
       hud?.showToast(`💬 Drama baru: ${ev.emoji} ${ev.title} — klik 🔔!`, 'warn');
     },
     onChapterUnlocked: (chapter) => {
-      scene3d.syncWorld(true);
+      if (!scene3d.isCinematicActive()) {
+        scene3d.syncWorld(true);
+      }
       hud?.syncHud();
-      if (!hud?.isAwayModalOpen()) {
+      if (!hud?.isAwayModalOpen() && !scene3d.isCinematicActive()) {
         storyUI.playChapter(chapter, false);
       }
     },
@@ -77,23 +85,37 @@ async function bootstrap() {
       scene3d.syncWorld(reason !== 'reset');
       hud?.syncHud();
     },
+    onCinematicAction: (info) => {
+      scene3d.playMutationCinematic(info);
+      hud?.syncHud();
+    },
   });
 
   // Start Strict Anti-AFK Foreground Presence Guard
   presence.start();
 
-  // Hide boot splash smoothly once first frame is ready & launch Bab 0 Opening Cutscene only for fresh games
+  // Hide boot splash smoothly once first frame is ready & launch 3D Intro Trailer for fresh games
+  const isQaPreviewUrl = new URLSearchParams(window.location.search).has('qaStage');
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
       splash?.classList.add('is-hidden');
       const s = store.state;
       const hasProgress = s.totalSalesCount > 0 || s.cash > 0 || s.day > 1 || s.storyChapter > 0;
       if (store.restoredFromSave && hasProgress && !hud?.isAwayModalOpen()) {
+        hud?.onboarding.markIntroSeen();
         hud?.showToast(
           `💾 Melanjutkan progres • Bln ${s.month} Hari ${s.day} • Kas ${formatRp(s.cash, true)}`,
           'good',
         );
-      } else if (!hud?.isAwayModalOpen() && !s.seenChapters.includes(s.storyChapter)) {
+      } else if (!isQaPreviewUrl && !hud?.isAwayModalOpen() && hud?.onboarding.shouldPlayIntro(s, store.restoredFromSave)) {
+        scene3d.playIntroTrailer(() => {
+          hud?.onboarding.markIntroSeen();
+          hud?.onboarding.sync(store.state, false);
+          if (!store.state.seenChapters.includes(0)) {
+            storyUI.playChapter(0, false);
+          }
+        });
+      } else if (!isQaPreviewUrl && !hud?.isAwayModalOpen() && !s.seenChapters.includes(s.storyChapter)) {
         storyUI.playChapter(s.storyChapter, false);
       }
     });

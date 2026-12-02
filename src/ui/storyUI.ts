@@ -74,13 +74,13 @@ export class StoryUIController {
     }
 
     this.avatarEl.textContent = line.emoji;
-    this.badgeEl.textContent = `${def.badge} • ${def.title}`;
+    this.badgeEl.textContent = def.badge.replace(/\s+/g, ' ');
     this.speakerEl.textContent = line.speaker;
     this.roleEl.textContent = line.role;
     this.textEl.textContent = line.text;
-    this.stepEl.textContent = `Dialog ${this.lineIndex + 1} / ${def.dialogues.length}`;
-    this.nextBtn.textContent =
-      this.lineIndex >= def.dialogues.length - 1 ? 'Mulai Beraksi! 🚀' : 'Lanjut ▸';
+    this.stepEl.textContent =
+      def.dialogues.length > 1 ? `${this.lineIndex + 1} / ${def.dialogues.length}` : def.title;
+    this.nextBtn.textContent = this.lineIndex >= def.dialogues.length - 1 ? 'Siap! 🚀' : 'Lanjut ▸';
   }
 
   private advance() {

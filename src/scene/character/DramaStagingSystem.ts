@@ -114,6 +114,13 @@ export class DramaStagingSystem {
     return ids;
   }
 
+  public isGrosirTruckParked(): boolean {
+    for (const s of this.staged.values()) {
+      if (s.defId === 'supplier_cuci_gudang' && s.phase === 'active') return true;
+    }
+    return false;
+  }
+
   /**
    * Dev/QA helper: deterministically stages any drama defId immediately without mutating gameplay save.
    */
@@ -597,12 +604,7 @@ export class DramaStagingSystem {
       }
     }
 
-    // Ground highlight ring + Floating `!` Drama Marker + Clickable Hitbox
-    const ring = new THREE.Mesh(this.mats.ring(0.55, 0.78, 22), this.sharedRingMat);
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.set(anchorPos.x, anchorPos.y + 0.04, anchorPos.z);
-    root.add(ring);
-
+    // Floating `!` Drama Marker + Clickable Hitbox (zero oversized ground ring!)
     const markerGroup = this.buildExclamationMarker();
     markerGroup.position.set(anchorPos.x, 2.38, anchorPos.z);
     root.add(markerGroup);

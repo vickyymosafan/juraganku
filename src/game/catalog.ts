@@ -109,24 +109,17 @@ export const STORY_CHAPTERS: StoryChapterDef[] = [
     dialogues: [
       {
         speaker: 'Pak Harjo',
-        role: 'Pensiunan Pedagang Kalibaru',
+        role: 'Mentor Kalibaru',
         emoji: '👴',
         npcId: 'pak_harjo',
-        text: 'Selamat datang di Distrik Kalibaru, Nak. Kantongmu boleh Rp 0 hari ini, tapi semangat usaha tidak boleh nol.',
+        text: 'Pakai gerobak & 10 porsi titipan ini dulu. Klik pembeli untuk dapat uang!',
       },
       {
         speaker: 'Pak Harjo',
-        role: 'Pensiunan Pedagang Kalibaru',
+        role: 'Mentor Kalibaru',
         emoji: '👴',
         npcId: 'pak_harjo',
-        text: 'Pakai dulu gerobak kayu tua ini dan 10 porsi titipan Es Teh & Gorengan. Klik pelanggan yang mengantre di depan gerobak untuk melayani — uang hanya masuk kalau kamu aktif berjualan!',
-      },
-      {
-        speaker: 'Pak Harjo',
-        role: 'Pensiunan Pedagang Kalibaru',
-        emoji: '👴',
-        npcId: 'pak_harjo',
-        text: 'Ingat, di sini semua adil: waktu berjalan nyata tanpa percepatan, dan lapak otomatis dijeda jika tab ditutup. Kumpulkan hasil jualanmu sampai sanggup menebus gerobak ini!',
+        text: 'Kumpulkan kas sampai sanggup menebus gerobak ini jadi milikmu!',
       },
     ],
   },
@@ -140,18 +133,11 @@ export const STORY_CHAPTERS: StoryChapterDef[] = [
     unlockFeatures: ['Evolusi Lapak (Warung Tenda)', 'Menu Kopi Susu & Indomie', 'Order Kilat Ojol/VIP', 'Drama Warga'],
     dialogues: [
       {
-        speaker: 'Bu Sari (Bu RT)',
-        role: 'Ketua RT Distrik Kalibaru',
+        speaker: 'Bu Sari',
+        role: 'Bu RT Kalibaru',
         emoji: '👩‍💼',
         npcId: 'bu_rt',
-        text: 'Luar biasa! Gerobak Pak Harjo sudah kamu tebus dari keringat jualan sendiri. Anak-anak Kampus Merdeka ramai membicarakan es teh dan gorenganmu.',
-      },
-      {
-        speaker: 'Bu Sari (Bu RT)',
-        role: 'Ketua RT Distrik Kalibaru',
-        emoji: '👩‍💼',
-        npcId: 'bu_rt',
-        text: 'Ini surat izin mendirikan Warung Tenda resmi di sudut jalan. Kumpulkan Rp 650rb untuk naik kelas ke Warung Tenda, buka menu Kopi Susu & Indomie, dan tangkap Order Kilat Ojol di jalan depan lapak!',
+        text: 'Izin Warung Tenda keluar! Kumpulkan Rp 650rb untuk naik kelas & buka Kopi Susu.',
       },
     ],
   },
@@ -166,17 +152,10 @@ export const STORY_CHAPTERS: StoryChapterDef[] = [
     dialogues: [
       {
         speaker: 'Bang Jali',
-        role: 'Calon Mitra Barista & Chef',
+        role: 'Calon Kru',
         emoji: '🧔',
         npcId: 'bang_jali',
-        text: 'Bos! Antrean di warung tenda sudah sampai pinggir jalan. Kalau kamu bangun Ruko Lantai 1, aku siap gabung jadi kru pertamamu!',
-      },
-      {
-        speaker: 'Bu Sari (Bu RT)',
-        role: 'Ketua RT Distrik Kalibaru',
-        emoji: '👩‍💼',
-        npcId: 'bu_rt',
-        text: 'Dengan Ruko Lantai 1, kamu bisa membuka Warung Sembako dan Kedai Bakso sekaligus. Kru yang kamu rekrut akan membantu melayani antrean selama kamu aktif online menjaga stok & harga.',
+        text: 'Bangun Ruko Lantai 1 sekarang — buka Sembako, Bakso, dan rekrut aku jadi kru!',
       },
     ],
   },
@@ -191,10 +170,10 @@ export const STORY_CHAPTERS: StoryChapterDef[] = [
     dialogues: [
       {
         speaker: 'Mbak Rara',
-        role: 'Barista Estetik & Kreator Lokal',
+        role: 'Barista & Kreator',
         emoji: '👩‍🎨',
         npcId: 'mbak_rara',
-        text: 'Konsep rukomu keren banget! Kalau kita pasang QRIS & Wi-Fi lalu naik ke Lantai 2 dan Lantai 3 kafe matcha di atap, seluruh anak muda kota bakal pindah nongkrong ke sini!',
+        text: 'Pasang QRIS & Wi-Fi, lalu bangun Lantai 2–3 biar anak muda makin ramai!',
       },
     ],
   },
@@ -209,17 +188,10 @@ export const STORY_CHAPTERS: StoryChapterDef[] = [
     dialogues: [
       {
         speaker: 'Pak Harjo',
-        role: 'Mentor & Sesepuh Kalibaru',
+        role: 'Mentor Kalibaru',
         emoji: '👴',
         npcId: 'pak_harjo',
-        text: 'Lihat 7 tanah kosong bertanda DIJUAL di sekitar sungai itu. Dulu semua takut berinvestasi di sana. Sekarang, kamu punya modal dan reputasi untuk membangkitkan seluruh distrik!',
-      },
-      {
-        speaker: 'Pak Harjo',
-        role: 'Mentor & Sesepuh Kalibaru',
-        emoji: '👴',
-        npcId: 'pak_harjo',
-        text: 'Bangun Sentra Kaki Lima, Parkiran Resmi, Pujasera, Dermaga, sampai Jembatan Emas Nusantara agar pelanggan dari kota seberang ikut menyeberang!',
+        text: 'Klik papan DIJUAL di sekitar sungai untuk bangun 7 kavling & Jembatan Emas!',
       },
     ],
   },
@@ -233,11 +205,11 @@ export const STORY_CHAPTERS: StoryChapterDef[] = [
     unlockFeatures: ['Peringkat Taipan Distrik', 'Gelar Legenda Nusantara'],
     dialogues: [
       {
-        speaker: 'Bu Sari (Bu RT)',
-        role: 'Ketua RT Distrik Kalibaru',
+        speaker: 'Bu Sari',
+        role: 'Bu RT Kalibaru',
         emoji: '👩‍💼',
         npcId: 'bu_rt',
-        text: 'Siapa sangka perintis gerobak bermodal Rp 0 kini menantang Nusantara Retail Corp di puncak peringkat! Tuntaskan seluruh 7 kavling dan raih Reputasi 90 untuk mengukir sejarah!',
+        text: 'Tuntaskan 7 kavling & raih Reputasi 90 untuk merebut Peringkat #1 Distrik!',
       },
     ],
   },

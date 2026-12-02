@@ -11,22 +11,22 @@ pub const PED_COUNT: usize = 12;
 pub const PED_HALF_COUNT: usize = PED_COUNT / 2;
 pub const PED_LIMB_COUNT: usize = PED_COUNT * 2;
 pub const VEHICLE_COUNT: usize = 6;
-pub const VEHICLE_STRIDE: usize = 8;
+pub const VEHICLE_STRIDE: usize = 9;
 pub const COIN_COUNT: usize = 80;
 pub const TRAFFIC_LEN: usize = 14;
 
 const ROAD_SURFACE_Y: f32 = 0.08;
 const SIDEWALK_SURFACE_Y: f32 = 0.16;
-const EASTBOUND_CAR_Z: f32 = 9.05;
-const EASTBOUND_MOTOR_Z: f32 = 8.25;
+const EASTBOUND_MOTOR_Z: f32 = 8.48;
+const EASTBOUND_CAR_Z: f32 = 10.02;
 const EASTBOUND_STOP_X: f32 = -4.25;
-const WESTBOUND_CAR_Z: f32 = 10.95;
-const WESTBOUND_MOTOR_Z: f32 = 11.82;
+const WESTBOUND_CAR_Z: f32 = 11.90;
+const WESTBOUND_MOTOR_Z: f32 = 13.45;
 const WESTBOUND_STOP_X: f32 = 4.25;
-const NORTH_SIDEWALK_Z: f32 = 6.12;
-const NORTH_CURB_WAIT_Z: f32 = 6.66;
-const SOUTH_SIDEWALK_Z: f32 = 14.10;
-const SOUTH_CURB_WAIT_Z: f32 = 13.34;
+const NORTH_SIDEWALK_Z: f32 = 5.95;
+const NORTH_CURB_WAIT_Z: f32 = 6.55;
+const SOUTH_SIDEWALK_Z: f32 = 15.05;
+const SOUTH_CURB_WAIT_Z: f32 = 14.52;
 const ROAD_HALF_LEN: f32 = 48.0;
 const ROAD_TOTAL_LEN: f32 = ROAD_HALF_LEN * 2.0;
 const CROSSWALK_SLOTS_X: [f32; 4] = [-1.45, -0.5, 0.5, 1.45];
@@ -34,8 +34,8 @@ const SIDEWALK_CANDIDATES_X: [f32; 8] = [-19.5, -13.5, -8.0, -3.5, 4.2, 9.5, 15.
 
 /// Static obstacles mirrored from `SpatialLayout.ts`: `(x, z, radius)`
 const STATIC_OBSTACLES: [(f32, f32, f32); 4] = [
-    (3.55, 7.06, 0.55),
-    (-3.55, 12.94, 0.55),
+    (3.55, 6.92, 0.55),
+    (-3.55, 14.30, 0.55),
     (-8.6, 4.65, 0.72),
     (8.6, 4.65, 0.72),
 ];
@@ -101,15 +101,26 @@ struct Vehicle {
     x: f32,
     y: f32,
     lane_z: f32,
+    current_z: f32,
     dir: f32,
     max_speed: f32,
     current_speed: f32,
     half_length: f32,
+    half_width: f32,
     wheel_radius: f32,
     wheel_rot: f32,
     bob_phase: f32,
     is_motor: bool,
     is_braking: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct ParkedObstacle {
+    active: bool,
+    x: f32,
+    z: f32,
+    half_length: f32,
+    half_width: f32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -251,21 +262,21 @@ fn lerp_angle(current: f32, target: f32, alpha: f32) -> f32 {
 
 #[inline]
 fn get_surface_height(x: f32, z: f32) -> f32 {
-    if (7.35..=12.65).contains(&z) {
+    if (7.10..=14.10).contains(&z) {
         return ROAD_SURFACE_Y;
     }
-    if z > 7.05 && z < 7.35 {
-        let t = (z - 7.05) / 0.3;
+    if z > 6.85 && z < 7.10 {
+        let t = (z - 6.85) / 0.25;
         return SIDEWALK_SURFACE_Y + (ROAD_SURFACE_Y - SIDEWALK_SURFACE_Y) * t;
     }
-    if z > 12.65 && z < 12.95 {
-        let t = (12.95 - z) / 0.3;
+    if z > 14.10 && z < 14.35 {
+        let t = (14.35 - z) / 0.25;
         return SIDEWALK_SURFACE_Y + (ROAD_SURFACE_Y - SIDEWALK_SURFACE_Y) * t;
     }
-    if (5.15..=7.05).contains(&z) && x.abs() <= 23.0 {
+    if (5.15..=6.85).contains(&z) && x.abs() <= 23.0 {
         return SIDEWALK_SURFACE_Y;
     }
-    if (12.95..=15.45).contains(&z) {
+    if (14.35..=15.65).contains(&z) {
         return SIDEWALK_SURFACE_Y;
     }
     0.0
@@ -298,6 +309,7 @@ pub struct WorldSim {
     rng: u32,
     pedestrians: Vec<Pedestrian>,
     vehicles: Vec<Vehicle>,
+    parked_obstacles: [ParkedObstacle; 2],
     coins: Vec<CoinParticle>,
     phase: TrafficPhase,
     phase_timer: f32,
@@ -337,6 +349,7 @@ impl WorldSim {
             rng: 0x6A09_E667,
             pedestrians: Vec::with_capacity(PED_COUNT),
             vehicles: Vec::with_capacity(VEHICLE_COUNT),
+            parked_obstacles: [ParkedObstacle::default(); 2],
             coins: Vec::with_capacity(COIN_COUNT),
             phase: TrafficPhase::VehiclesGreen,
             phase_timer: 0.0,
@@ -455,14 +468,14 @@ impl WorldSim {
     }
 
     fn init_vehicles(&mut self) {
-        let cfgs: [(f32, f32, f32, f32, f32, bool, f32); VEHICLE_COUNT] = [
-            // lane_z, dir, start_x, max_speed, half_length, is_motor, wheel_radius
-            (WESTBOUND_CAR_Z, -1.0, 22.0, 5.8, 1.98, false, 0.30), // angkot
-            (EASTBOUND_CAR_Z, 1.0, -24.0, 6.4, 1.86, false, 0.30), // mpv
-            (WESTBOUND_MOTOR_Z, -1.0, 11.0, 7.4, 1.02, true, 0.29), // ojol_motor
-            (EASTBOUND_CAR_Z, 1.0, -9.0, 5.9, 1.92, false, 0.30),  // pickup
-            (EASTBOUND_MOTOR_Z, 1.0, 16.0, 7.6, 0.96, true, 0.29), // motor 1
-            (WESTBOUND_MOTOR_Z, -1.0, -16.0, 7.1, 0.96, true, 0.29), // motor 2
+        let cfgs: [(f32, f32, f32, f32, f32, f32, bool, f32); VEHICLE_COUNT] = [
+            // lane_z, dir, start_x, max_speed, half_length, half_width, is_motor, wheel_radius
+            (WESTBOUND_CAR_Z, -1.0, 22.0, 5.8, 1.98, 0.82, false, 0.30), // angkot
+            (EASTBOUND_CAR_Z, 1.0, -24.0, 6.4, 1.86, 0.82, false, 0.30), // mpv
+            (WESTBOUND_MOTOR_Z, -1.0, 11.0, 7.4, 1.02, 0.38, true, 0.29), // ojol_motor
+            (EASTBOUND_CAR_Z, 1.0, -9.0, 5.9, 1.92, 0.82, false, 0.30),  // pickup
+            (EASTBOUND_MOTOR_Z, 1.0, 16.0, 7.6, 0.96, 0.38, true, 0.29), // motor 1
+            (WESTBOUND_MOTOR_Z, -1.0, -16.0, 7.1, 0.96, 0.38, true, 0.29), // motor 2
         ];
         self.vehicles.clear();
         for (idx, cfg) in cfgs.iter().enumerate() {
@@ -470,16 +483,36 @@ impl WorldSim {
                 x: cfg.2,
                 y: ROAD_SURFACE_Y,
                 lane_z: cfg.0,
+                current_z: cfg.0,
                 dir: cfg.1,
                 max_speed: cfg.3,
                 current_speed: cfg.3 * 0.75,
                 half_length: cfg.4,
-                wheel_radius: cfg.6,
+                half_width: cfg.5,
+                wheel_radius: cfg.7,
                 wheel_rot: 0.0,
                 bob_phase: (idx as f32) * 1.7,
-                is_motor: cfg.5,
+                is_motor: cfg.6,
                 is_braking: false,
             });
+        }
+    }
+
+    pub fn set_parked_obstacle(
+        &mut self,
+        slot: u8,
+        active: bool,
+        x: f32,
+        z: f32,
+        half_length: f32,
+        half_width: f32,
+    ) {
+        if let Some(obs) = self.parked_obstacles.get_mut(slot as usize) {
+            obs.active = active;
+            obs.x = x;
+            obs.z = z;
+            obs.half_length = half_length.max(0.2);
+            obs.half_width = half_width.max(0.2);
         }
     }
 
@@ -543,14 +576,15 @@ impl WorldSim {
                     v.x = west_x[wci % west_x.len()];
                     wci += 1;
                 }
+                v.current_z = v.lane_z;
                 v.current_speed = 0.0;
                 v.is_braking = true;
             }
             let crossing_cfgs = [
-                (0usize, -1.35f32, 9.1f32, true, 0.6f32),
-                (1, -0.4, 10.6, true, 2.1),
-                (2, 0.55, 10.9, false, 1.2),
-                (3, 1.45, 8.6, false, 3.0),
+                (0usize, -1.35f32, 9.6f32, true, 0.6f32),
+                (1, -0.4, 11.5, true, 2.1),
+                (2, 0.55, 11.8, false, 1.2),
+                (3, 1.45, 9.1, false, 3.0),
             ];
             for (idx, x, z, to_south, phase) in crossing_cfgs {
                 if let Some(p) = self.pedestrians.get_mut(idx) {
@@ -582,6 +616,7 @@ impl WorldSim {
             let preset_x = [8.5f32, -7.2, 2.0, -15.5, 4.5, -11.0];
             for (i, veh) in self.vehicles.iter_mut().enumerate() {
                 veh.x = preset_x[i % preset_x.len()];
+                veh.current_z = veh.lane_z;
                 veh.current_speed = veh.max_speed * 0.9;
                 veh.is_braking = false;
             }
@@ -626,7 +661,7 @@ impl WorldSim {
         self.crosswalk_has_ped = self
             .pedestrians
             .iter()
-            .any(|p| p.z > 7.05 && p.z < 12.95);
+            .any(|p| p.z > 6.85 && p.z < 14.35);
         self.crosswalk_has_vehicle = self.has_vehicle_near_crosswalk(2.9);
         self.stopped_vehicles = self
             .vehicles
@@ -684,7 +719,7 @@ impl WorldSim {
             if p.state == PedState::Crossing {
                 crossing_count += 1;
             }
-            if p.z > 7.05 && p.z < 12.95 {
+            if p.z > 6.85 && p.z < 14.35 {
                 crosswalk_has_ped = true;
             }
         }
@@ -837,8 +872,8 @@ impl WorldSim {
 
             if ped.state != PedState::Crossing {
                 next_z = match ped.side {
-                    PedSide::North => next_z.clamp(5.65, NORTH_CURB_WAIT_Z),
-                    PedSide::South => next_z.clamp(SOUTH_CURB_WAIT_Z, 14.65),
+                    PedSide::North => next_z.clamp(5.55, NORTH_CURB_WAIT_Z),
+                    PedSide::South => next_z.clamp(SOUTH_CURB_WAIT_Z, 15.45),
                 };
             }
 
@@ -908,8 +943,8 @@ impl WorldSim {
                 self.pedestrians[i].x += avoid_x * 0.25;
                 if self.pedestrians[i].state != PedState::Crossing {
                     self.pedestrians[i].z = match self.pedestrians[i].side {
-                        PedSide::North => (self.pedestrians[i].z + avoid_z * 0.25).clamp(5.65, NORTH_CURB_WAIT_Z),
-                        PedSide::South => (self.pedestrians[i].z + avoid_z * 0.25).clamp(SOUTH_CURB_WAIT_Z, 14.65),
+                        PedSide::North => (self.pedestrians[i].z + avoid_z * 0.25).clamp(5.55, NORTH_CURB_WAIT_Z),
+                        PedSide::South => (self.pedestrians[i].z + avoid_z * 0.25).clamp(SOUTH_CURB_WAIT_Z, 15.45),
                     };
                 }
             }
@@ -918,7 +953,7 @@ impl WorldSim {
         // 4. Write all 10 Pedestrian InstancedMesh Matrix4 buffers
         self.sync_pedestrian_matrices(elapsed);
 
-        // 5. Collision-proof LHT Vehicles (APILL Stop-Line + Brake Lights + Queueing + Pedestrian Shield)
+        // 5. Collision-proof 2D AABB LHT Vehicles (APILL Stop-Line + Parked Obstacles + Smooth Lane-Yield + Pedestrian Shield)
         let must_stop_for_light = self.phase != TrafficPhase::VehiclesGreen || crosswalk_has_ped;
         let mut stopped_count = 0u32;
         let mut min_veh_gap = 99.0f32;
@@ -928,6 +963,54 @@ impl WorldSim {
             let v = self.vehicles[i];
             let mut target_speed = v.max_speed;
             let mut emergency_brake = false;
+            let mut desired_z = v.lane_z;
+
+            // 5a. Check parked roadside obstacles (Ojol Drop-Off / Grosir Loading Truck)
+            for obs in &self.parked_obstacles {
+                if !obs.active {
+                    continue;
+                }
+                let along = (obs.x - v.x) * v.dir;
+                let lat_clear = v.half_width + obs.half_width + 0.30;
+                if along > -(v.half_length + obs.half_length + 1.8)
+                    && along < v.half_length + obs.half_length + 9.5
+                    && (obs.z - v.lane_z).abs() < lat_clear
+                {
+                    let yield_z = if v.dir > 0.0 {
+                        (obs.z + obs.half_width + v.half_width + 0.34).min(EASTBOUND_CAR_Z)
+                    } else {
+                        (obs.z - obs.half_width - v.half_width - 0.34).max(WESTBOUND_CAR_Z)
+                    };
+                    let mut yield_blocked = false;
+                    for j in 0..n_veh {
+                        if i == j {
+                            continue;
+                        }
+                        let other = self.vehicles[j];
+                        let dx_abs = (other.x - v.x).abs();
+                        if dx_abs < v.half_length + other.half_length + 3.2
+                            && (other.current_z - yield_z).abs() < v.half_width + other.half_width + 0.28
+                        {
+                            yield_blocked = true;
+                            break;
+                        }
+                    }
+                    if !yield_blocked {
+                        desired_z = yield_z;
+                    } else if along > 0.0 {
+                        let gap_obs = along - v.half_length - obs.half_length;
+                        if gap_obs <= 1.75 {
+                            target_speed = 0.0;
+                            emergency_brake = true;
+                        } else if gap_obs < 9.5 {
+                            let safe_obs = (2.0 * 5.4 * (gap_obs - 1.5).max(0.0)).sqrt();
+                            target_speed = target_speed.min(safe_obs);
+                        }
+                    }
+                }
+            }
+
+            let next_z = v.current_z + (desired_z - v.current_z) * (clamped_dt * 5.2).min(1.0);
 
             if must_stop_for_light {
                 let stop_x = if v.dir > 0.0 {
@@ -947,12 +1030,19 @@ impl WorldSim {
                 }
             }
 
+            // 5b. True 2D AABB Same-Direction Vehicle Spacing (zero car-vs-motor overlap!)
+            let mut hard_stop_ahead = false;
             for j in 0..n_veh {
                 if i == j {
                     continue;
                 }
                 let other = self.vehicles[j];
-                if (other.dir - v.dir).abs() > 0.1 || (other.lane_z - v.lane_z).abs() > 0.72 {
+                if (other.dir - v.dir).abs() > 0.1 {
+                    continue;
+                }
+                let lateral_conflict = (other.current_z - next_z).abs() < (v.half_width + other.half_width + 0.24)
+                    || (other.lane_z - v.lane_z).abs() < (v.half_width + other.half_width + 0.16);
+                if !lateral_conflict {
                     continue;
                 }
                 let mut center_dist = (other.x - v.x) * v.dir;
@@ -964,20 +1054,46 @@ impl WorldSim {
                     min_veh_gap = gap;
                 }
                 if gap < 11.5 {
-                    if gap <= 1.75 {
+                    if gap <= 1.85 {
                         target_speed = 0.0;
                         emergency_brake = true;
+                        if gap <= 1.25 {
+                            hard_stop_ahead = true;
+                        }
                     } else {
-                        let follow_speed = (other.current_speed + (gap - 1.75) * 0.75)
-                            .min((2.0 * 5.2 * (gap - 1.6).max(0.0)).sqrt());
+                        let follow_speed = (other.current_speed + (gap - 1.85) * 0.75)
+                            .min((2.0 * 5.2 * (gap - 1.65).max(0.0)).sqrt());
                         target_speed = target_speed.min(follow_speed.max(0.0));
                     }
                 }
             }
 
-            let mut cur_speed = v.current_speed;
+            // 5c. Hard longitudinal safety check against parked obstacles if still overlapping laterally
+            for obs in &self.parked_obstacles {
+                if !obs.active {
+                    continue;
+                }
+                if (obs.z - next_z).abs() < v.half_width + obs.half_width + 0.16 {
+                    let along = (obs.x - v.x) * v.dir;
+                    let gap_obs = along - v.half_length - obs.half_length;
+                    if along > 0.0 && gap_obs < 9.0 {
+                        if gap_obs <= 1.55 {
+                            target_speed = 0.0;
+                            emergency_brake = true;
+                            if gap_obs <= 1.1 {
+                                hard_stop_ahead = true;
+                            }
+                        } else {
+                            let safe_obs = (2.0 * 5.4 * (gap_obs - 1.4).max(0.0)).sqrt();
+                            target_speed = target_speed.min(safe_obs);
+                        }
+                    }
+                }
+            }
+
+            let mut cur_speed = if hard_stop_ahead { 0.0 } else { v.current_speed };
             for p in &self.pedestrians {
-                if p.z <= 6.95 || p.z >= 13.05 || (p.z - v.lane_z).abs() > 1.45 {
+                if p.z <= 6.75 || p.z >= 14.45 || (p.z - next_z).abs() > v.half_width + 0.65 {
                     continue;
                 }
                 let along = (p.x - v.x) * v.dir - v.half_length;
@@ -1031,6 +1147,7 @@ impl WorldSim {
             let veh = &mut self.vehicles[i];
             veh.x = next_x;
             veh.y = next_y;
+            veh.current_z = next_z;
             veh.current_speed = cur_speed;
             veh.wheel_rot = next_wheel_rot;
             veh.is_braking = is_braking_input || cur_speed == 0.0;
@@ -1149,6 +1266,7 @@ impl WorldSim {
             self.vehicles_buf[base + 5] = v.dir;
             self.vehicles_buf[base + 6] = v.half_length;
             self.vehicles_buf[base + 7] = v.wheel_radius;
+            self.vehicles_buf[base + 8] = v.current_z;
         }
     }
 
@@ -1268,5 +1386,64 @@ mod tests {
         // Inactive coin scales are zeroed out and parked at y=-100
         assert_eq!(sim.coins_mats[13], -100.0);
         assert_eq!(sim.coins_mats[0], 0.0);
+    }
+
+    #[test]
+    fn parked_ojol_and_grosir_never_overlap_moving_traffic() {
+        let mut sim = WorldSim::new();
+        sim.setup_qa_scenario(1); // VehiclesGreen
+        // Park Ojol in North drop-off bay (x=-7.6, z=7.42) and Grosir truck (x=7.8, z=7.72)
+        sim.set_parked_obstacle(0, true, -7.6, 7.42, 1.05, 0.42);
+        sim.set_parked_obstacle(1, true, 7.8, 7.72, 1.92, 0.78);
+
+        for tick in 0..900 {
+            sim.step(1.0 / 60.0, (tick as f32) / 60.0);
+            for v in &sim.vehicles {
+                for obs in &sim.parked_obstacles {
+                    if !obs.active {
+                        continue;
+                    }
+                    let overlap_x = (v.x - obs.x).abs() < (v.half_length + obs.half_length - 0.02);
+                    let overlap_z = (v.current_z - obs.z).abs() < (v.half_width + obs.half_width - 0.02);
+                    assert!(
+                        !(overlap_x && overlap_z),
+                        "Moving vehicle (x={}, z={}) overlapped parked obstacle (x={}, z={}) at tick {}",
+                        v.x,
+                        v.current_z,
+                        obs.x,
+                        obs.z,
+                        tick
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn same_direction_cars_and_motors_maintain_2d_clearance() {
+        let mut sim = WorldSim::new();
+        sim.setup_qa_scenario(1);
+        for tick in 0..1200 {
+            sim.step(1.0 / 60.0, (tick as f32) / 60.0);
+            for i in 0..sim.vehicles.len() {
+                for j in (i + 1)..sim.vehicles.len() {
+                    let a = sim.vehicles[i];
+                    let b = sim.vehicles[j];
+                    let overlap_x = (a.x - b.x).abs() < (a.half_length + b.half_length - 0.05);
+                    let overlap_z = (a.current_z - b.current_z).abs() < (a.half_width + b.half_width - 0.05);
+                    assert!(
+                        !(overlap_x && overlap_z),
+                        "2D AABB overlap between vehicle {} (x={}, z={}) and {} (x={}, z={}) at tick {}",
+                        i,
+                        a.x,
+                        a.current_z,
+                        j,
+                        b.x,
+                        b.current_z,
+                        tick
+                    );
+                }
+            }
+        }
     }
 }

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LAND_PLOTS, PARTNERS } from '../game/catalog';
+import { FACILITIES, LAND_PLOTS, PARTNERS, PROPERTY_STAGES, STALLS } from '../game/catalog';
 import type { GameStore } from '../game/store';
 import type {
   GraphicsQuality,
@@ -7,12 +7,15 @@ import type {
   PropertyStage,
   StoryChapter,
   WeatherType,
+  WorldMutationInfo,
   WorldSaleBurst,
 } from '../game/types';
 import { formatRp } from '../ui/format';
 import { CameraDirector, type ChapterCameraFocus } from './cameraDirector';
 import { DramaStagingSystem } from './character/DramaStagingSystem';
 import { DistrictCharacters } from './characters';
+import { CinematicDirector, type CinematicUiSnapshot } from './cinematic/CinematicDirector';
+import { ConstructionVfx } from './cinematic/ConstructionVfx';
 import { GlowHaloSystem } from './engine/GlowHaloSystem';
 import { InstancedHumanPool } from './engine/InstancedHumanPool';
 import { ProceduralHDRI } from './engine/ProceduralHDRI';
@@ -36,6 +39,7 @@ export interface SceneCallbacks {
   onPick?: (pick: Interactive3DPick) => void;
   onHover?: (pick: Interactive3DPick | null, clientX: number, clientY: number) => void;
   onFps?: (fps: number) => void;
+  onCinematicUi?: (snap: CinematicUiSnapshot) => void;
 }
 
 interface FloatingDomFx {
@@ -86,17 +90,22 @@ export class GameScene3D {
   private characters: DistrictCharacters;
   private dramaStaging: DramaStagingSystem;
   private humanPool: InstancedHumanPool;
+  private buildVfx: ConstructionVfx;
+  private cinematic: CinematicDirector;
   private activeRigsScratch: ArticulatedHumanRig[] = [];
 
   private propertyGroup = new THREE.Group();
   private plotsGroup = new THREE.Group();
   private fairyLightsGroup: THREE.Group;
   private mascotCat: THREE.Group;
+  private currentStageGroup: THREE.Group | null = null;
 
   private worldPickables: THREE.Object3D[] = [];
   private stallPositions = new Map<string, THREE.Vector3>();
+  private bayDoorAnchors = new Map<string, THREE.Vector3>();
+  private facilityAnchors = new Map<string, THREE.Vector3>();
   private crewSlots = new Map<string, THREE.Vector3>();
-  private juraganSlot = new THREE.Vector3(0, 0.11, -0.58);
+  private juraganSlot = new THREE.Vector3(0.15, 0.12, -0.78);
   private dinerSeats: { pos: THREE.Vector3; rotY: number }[] = [];
   private plotAnchors = new Map<string, THREE.Vector3>();
   private queueAnchors: THREE.Vector3[] = [];
@@ -108,13 +117,12 @@ export class GameScene3D {
   private qaHourOverride: number | null = null;
   private qaWeatherOverride: WeatherType | null = null;
 
-  // Raycasting & Hover Ring
+  // Raycasting (no oversized ground hover ring!)
   private raycaster = new THREE.Raycaster();
   private pointerNdc = new THREE.Vector2();
   private pointerDownPos = { x: 0, y: 0 };
   private lastPointerDragged = false;
   private hoveredPick: Interactive3DPick | null = null;
-  private hoverRing: THREE.Mesh;
 
   // Scratch vectors (zero per-frame heap alloc)
   private scratchVec = new THREE.Vector3();
@@ -229,16 +237,13 @@ export class GameScene3D {
     this.glowHalos.addMany(this.env.lampGlowHalos);
     this.scene.add(this.glowHalos.points);
 
+    this.buildVfx = new ConstructionVfx(this.scene, this.mats);
+    this.cinematic = new CinematicDirector(this.camDir, this.buildVfx, (snap) => {
+      this.cb.onCinematicUi?.(snap);
+    });
+
     // 5. Adaptive Post-Processing Pipeline (Single-pass MSAA default; 4x MSAA HDR + GTAO + Bloom on Ultra)
     this.postfx = new PostProcessingPipeline(this.renderer, this.scene, this.camDir.camera);
-
-    this.hoverRing = new THREE.Mesh(
-      new THREE.RingGeometry(1.1, 1.42, 28),
-      new THREE.MeshBasicMaterial({ color: '#FFE066', side: THREE.DoubleSide, transparent: true, opacity: 0.9 }),
-    );
-    this.hoverRing.rotation.x = -Math.PI / 2;
-    this.hoverRing.visible = false;
-    this.scene.add(this.hoverRing);
 
     // Floating Beacon Pill for Ojol / VIP Rush Order
     this.rushLabelEl = document.createElement('div');
@@ -316,7 +321,7 @@ export class GameScene3D {
     this.handleResize();
   }
 
-  public syncWorld(animateNew = true) {
+  public syncWorld(animateNew = true, opts?: { skipStagePop?: boolean; skipPopPlotId?: string }) {
     const s = this.store.state;
     this.worldPickables.length = 0;
 
@@ -326,15 +331,18 @@ export class GameScene3D {
       s,
       this.mats,
       this.worldPickables,
-      stageChanged,
+      stageChanged && !opts?.skipStagePop,
       this.popAnimations,
     );
     this.stallPositions = propRes.stallPositions;
+    this.bayDoorAnchors = propRes.bayDoorAnchors;
+    this.facilityAnchors = propRes.facilityAnchors;
     this.crewSlots = propRes.crewSlots;
     this.juraganSlot.copy(propRes.juraganSlot);
     this.dinerSeats = propRes.dinerSeats;
     this.queueAnchors = propRes.queueAnchors;
     this.barberPole = propRes.barberPole;
+    this.currentStageGroup = propRes.stageGroup;
     this.steam.setOrigins(propRes.steamOrigins);
 
     this.plotAnchors = rebuildPlots3D(
@@ -345,6 +353,7 @@ export class GameScene3D {
       this.prevOwnedPlots,
       animateNew,
       this.popAnimations,
+      opts?.skipPopPlotId,
     );
 
     const activeDramaIds = this.dramaStaging.getActiveDramaDefIds();
@@ -375,7 +384,7 @@ export class GameScene3D {
     }
     this.glowHalos.rebuildIfNeeded();
 
-    if (stageChanged) {
+    if (stageChanged && !opts?.skipStagePop) {
       this.camDir.resetForStage(s.propertyStage);
       this.spawnFloatingText(new THREE.Vector3(0, 3.2, 1.0), '🏗️ NAIK KELAS BERHASIL!', 'is-vip');
       this.characters.spawnCoinBurst(new THREE.Vector3(0, 2.0, 1.5), 28);
@@ -390,6 +399,195 @@ export class GameScene3D {
     if (this.renderer.shadowMap.enabled) {
       this.renderer.shadowMap.needsUpdate = true;
     }
+  }
+
+  public playIntroTrailer(onComplete?: () => void) {
+    this.cinematic.playIntroTrailer(onComplete);
+  }
+
+  public skipCinematic() {
+    this.cinematic.skip();
+  }
+
+  public isCinematicActive(): boolean {
+    return this.cinematic.isActive();
+  }
+
+  public playMutationCinematic(info: WorldMutationInfo) {
+    const s = this.store.state;
+    if (info.kind === 'cart_buyout') {
+      this.syncWorld(false);
+      this.cinematic.playConstructionCutscene({
+        kicker: 'RESMI MILIKMU!',
+        title: '🛒 Gerobak Resmi Ditebus',
+        caption: 'Gerobak kayu & kanopi baru siap melaju ke Warung Tenda!',
+        center: new THREE.Vector3(0, 0.2, 0.4),
+        footprint: [4.2, 3.2, 3.2],
+        targetObj: this.currentStageGroup,
+        duration: 3.0,
+        useScaffolding: false,
+        onRevealPeak: () => {
+          this.characters.spawnCoinBurst(new THREE.Vector3(0, 2.0, 1.2), 24);
+          this.spawnFloatingText(new THREE.Vector3(0, 2.8, 1.0), '🛒 GEROBAK MILIKMU!', 'is-vip');
+          if (this.renderer.shadowMap.enabled) this.renderer.shadowMap.needsUpdate = true;
+        },
+      });
+      return;
+    }
+
+    if (info.kind === 'stage_upgrade') {
+      this.syncWorld(true, { skipStagePop: true });
+      const stageDef = PROPERTY_STAGES[s.propertyStage] ?? PROPERTY_STAGES[1];
+      const footprint: [number, number, number] =
+        s.propertyStage === 1
+          ? [10.4, 7.6, 4.4]
+          : s.propertyStage === 2
+            ? [15.4, 8.2, 5.2]
+            : s.propertyStage === 3
+              ? [15.6, 8.4, 8.8]
+              : [15.8, 8.6, 12.6];
+      const centerZ = s.propertyStage >= 2 ? -1.8 : -0.4;
+      this.cinematic.playConstructionCutscene({
+        kicker: `NAIK KELAS · TAHAP ${s.propertyStage}`,
+        title: `${stageDef.emoji} ${stageDef.title} Berdiri!`,
+        caption: stageDef.visualSummary,
+        center: new THREE.Vector3(0, 0.2, centerZ),
+        footprint,
+        targetObj: this.currentStageGroup,
+        duration: 3.8,
+        useScaffolding: true,
+        onRevealPeak: () => {
+          this.characters.spawnCoinBurst(new THREE.Vector3(0, 2.5, 1.5), 32);
+          this.spawnFloatingText(new THREE.Vector3(0, 3.6, 1.0), `🏗️ ${stageDef.shortName} BERDIRI!`, 'is-vip');
+          if (this.renderer.shadowMap.enabled) this.renderer.shadowMap.needsUpdate = true;
+        },
+        onComplete: () => {
+          this.camDir.resetForStage(s.propertyStage);
+        },
+      });
+      return;
+    }
+
+    if (info.kind === 'plot_bought' && info.targetId) {
+      const plotDef = LAND_PLOTS.find((p) => p.id === info.targetId);
+      this.syncWorld(true, { skipPopPlotId: info.targetId });
+      const plotObj = this.plotsGroup.getObjectByName(`plot_${info.targetId}`) ?? null;
+      if (plotDef) {
+        const [px, py, pz] = plotDef.position;
+        const [pw, pd] = plotDef.size;
+        const height = plotDef.visualType === 'plasa' ? 9.0 : plotDef.visualType === 'minimarket' ? 7.2 : 4.5;
+        this.cinematic.playConstructionCutscene({
+          kicker: 'KAVLING BARU BERDIRI',
+          title: `${plotDef.emoji} ${plotDef.buildingName}`,
+          caption: `Bagi hasil aktif +${formatRp(plotDef.activeDividendPerDay, true)}/hari!`,
+          center: new THREE.Vector3(px, py, pz),
+          footprint: [pw, pd, height],
+          targetObj: plotObj,
+          duration: 3.6,
+          useScaffolding: true,
+          returnAfter: true,
+          onRevealPeak: () => {
+            this.characters.spawnCoinBurst(new THREE.Vector3(px, py + 2.4, pz), 28);
+            this.spawnFloatingText(new THREE.Vector3(px, py + 3.4, pz), `🏗️ ${plotDef.buildingName}!`, 'is-vip');
+            if (this.renderer.shadowMap.enabled) this.renderer.shadowMap.needsUpdate = true;
+          },
+        });
+        return;
+      }
+    }
+
+    if (info.kind === 'stall_unlocked' && info.targetId) {
+      this.syncWorld(false);
+      const stallDef = STALLS.find((st) => st.id === info.targetId);
+      const doorPos = this.bayDoorAnchors.get(info.targetId) ?? this.stallPositions.get(info.targetId);
+      if (stallDef && doorPos) {
+        this.cinematic.playRollingDoorOpening({
+          kicker: 'GERAI BARU DIBUKA',
+          title: `${stallDef.emoji} ${stallDef.name}`,
+          caption: 'Rolling door terbuka — gerai resmi mulai melayani warga Kalibaru!',
+          doorWorldPos: doorPos,
+          onRevealPeak: () => {
+            this.characters.spawnCoinBurst(doorPos, 24);
+            this.spawnFloatingText(doorPos, `${stallDef.emoji} RESMI DIBUKA!`, 'is-vip');
+            if (this.renderer.shadowMap.enabled) this.renderer.shadowMap.needsUpdate = true;
+          },
+        });
+        return;
+      }
+    }
+
+    if (info.kind === 'stall_upgraded' && info.targetId) {
+      this.syncWorld(false);
+      const stallDef = STALLS.find((st) => st.id === info.targetId);
+      const pos = this.stallPositions.get(info.targetId) ?? new THREE.Vector3(0, 1.8, 1.4);
+      const lv = s.stalls[info.targetId]?.level ?? 2;
+      this.cinematic.playMiniFocus({
+        title: `${stallDef?.emoji ?? '⭐'} ${stallDef?.shortName ?? 'Gerai'} Naik Lv ${lv}`,
+        caption: 'Kapasitas & kecepatan pelayanan meningkat!',
+        focusPos: pos,
+        camOffset: new THREE.Vector3(6.2, 5.4, 9.8),
+        duration: 1.5,
+        onRevealPeak: () => {
+          this.characters.spawnCoinBurst(pos, 16);
+        },
+      });
+      return;
+    }
+
+    if (info.kind === 'facility_bought' && info.targetId) {
+      this.syncWorld(false);
+      const fac = FACILITIES.find((f) => f.id === info.targetId);
+      const pos = this.facilityAnchors.get(info.targetId) ?? new THREE.Vector3(0, 3.2, 0.5);
+      this.cinematic.playMiniFocus({
+        title: `${fac?.emoji ?? '🛠️'} ${fac?.name ?? 'Fasilitas'} Terpasang`,
+        caption: 'Fasilitas modern aktif memperkuat usahamu!',
+        focusPos: pos,
+        camOffset: new THREE.Vector3(8.5, 6.2, 11.5),
+        duration: 1.65,
+        onRevealPeak: () => {
+          this.characters.spawnCoinBurst(pos, 16);
+        },
+      });
+      return;
+    }
+
+    if (info.kind === 'partner_hired') {
+      this.syncWorld(false);
+      const targetStallId = info.targetId ?? Object.values(s.stalls).find((st) => st.partnerId)?.id;
+      const pos = (targetStallId ? this.crewSlots.get(targetStallId) : null) ?? new THREE.Vector3(0, 1.6, 1.2);
+      this.characters.triggerCrewWalkIn(targetStallId);
+      this.cinematic.playMiniFocus({
+        title: `👨‍🍳 ${info.label ?? 'Kru Baru Bergabung!'}`,
+        caption: 'Kru masuk ke pos konter dan siap membantu melayani antrean.',
+        focusPos: pos,
+        camOffset: new THREE.Vector3(5.8, 4.6, 8.8),
+        duration: 1.8,
+        onRevealPeak: () => {
+          this.characters.spawnCoinBurst(pos, 14);
+        },
+      });
+      return;
+    }
+
+    if (info.kind === 'decor_changed') {
+      this.syncWorld(false);
+      const focusPos =
+        info.targetId === 'cat'
+          ? new THREE.Vector3(-4.35, 0.8, 3.6)
+          : info.targetId === 'lights'
+            ? new THREE.Vector3(0, 3.4, 4.8)
+            : new THREE.Vector3(0, 3.2, 0.4);
+      this.cinematic.playMiniFocus({
+        title: `✨ ${info.label ?? 'Tampilan Kawasan Diperbarui'}`,
+        caption: 'Suasana Distrik Kalibaru makin estetik & menarik perhatian!',
+        focusPos,
+        camOffset: new THREE.Vector3(7.5, 6.0, 12.2),
+        duration: 1.55,
+      });
+      return;
+    }
+
+    this.syncWorld(info.kind !== 'reset');
   }
 
   private updateMissionWaypoint() {
@@ -541,7 +739,13 @@ export class GameScene3D {
       }
       if (this.hoveredPick) {
         this.hoveredPick = null;
-        this.hoverRing.visible = false;
+        this.cb.onHover?.(null, e.clientX, e.clientY);
+      }
+      return;
+    }
+    if (this.cinematic.isFullCutsceneActive()) {
+      if (this.hoveredPick) {
+        this.hoveredPick = null;
         this.cb.onHover?.(null, e.clientX, e.clientY);
       }
       return;
@@ -553,18 +757,11 @@ export class GameScene3D {
     if (res) {
       this.canvas.style.cursor = 'pointer';
       this.hoveredPick = res.pick;
-      this.hoverRing.position.set(res.point.x, 0.22, res.point.z);
-      this.hoverRing.visible =
-        res.pick.kind === 'plot' ||
-        res.pick.kind === 'stall' ||
-        res.pick.kind === 'order' ||
-        res.pick.kind === 'drama';
       this.cb.onHover?.(res.pick, e.clientX, e.clientY);
     } else {
       this.canvas.style.cursor = 'grab';
       if (this.hoveredPick) {
         this.hoveredPick = null;
-        this.hoverRing.visible = false;
         this.cb.onHover?.(null, e.clientX, e.clientY);
       }
     }
@@ -658,13 +855,14 @@ export class GameScene3D {
     const h = this.viewportH;
     const cam = this.camDir.camera;
 
-    // Smart rear-view occlusion: when orbiting behind the Ruko (z < -2.2), hide front courtyard bubbles
-    // so customer speech bubbles & rush pills NEVER float awkwardly over the back roof!
-    const isRearView = Math.max(this.store.state.propertyStage, this.prevPropertyStage) >= 2 && cam.position.z < -2.2;
+    // Hide floating world bubbles during Full Cutscenes or rear-view behind Ruko!
+    const hideBubbles =
+      this.cinematic.isFullCutsceneActive() ||
+      (Math.max(this.store.state.propertyStage, this.prevPropertyStage) >= 2 && cam.position.z < -2.2);
 
     // 1. Ojol / VIP Rush Beacon Pill
     const ro = this.characters.rushOrder;
-    if (ro.active && !isRearView) {
+    if (ro.active && !hideBubbles) {
       this.scratchVec.copy(ro.position);
       this.scratchVec.y += 3.35;
       this.scratchVec.project(cam);
@@ -765,7 +963,7 @@ export class GameScene3D {
         this.orderBubbleEls.set(ord.id, node);
       }
 
-      if (isRearView) {
+      if (hideBubbles) {
         if (node.lastVisible) {
           node.btn.style.display = 'none';
           node.lastVisible = false;
@@ -918,8 +1116,14 @@ export class GameScene3D {
       );
     }
 
-    // 3. Camera Director & Mission Waypoint
-    this.camDir.update(dt, this.elapsed);
+    // 3. Cinematic Director & Camera Director + Mission Waypoint
+    this.cinematic.setPaused(this.store.state.sessionPaused);
+    this.cinematic.update(dt);
+    if (!this.cinematic.isActive()) {
+      this.camDir.update(dt, this.elapsed);
+    } else if (this.camDir.waypointGroup.visible) {
+      this.camDir.waypointGroup.visible = false;
+    }
 
     // 4. Animate Fountain Jet, Barber Pole, Steam, Rain & Build Pop-Ins
     this.env.fountainJet.scale.y = 0.85 + Math.sin(this.elapsed * 7.5) * 0.18;
@@ -954,6 +1158,7 @@ export class GameScene3D {
         hasStock,
         this.env.trafficLight,
         this.mascotCat,
+        this.dramaStaging.isGrosirTruckParked(),
       );
     }
 
@@ -1066,6 +1271,15 @@ export class GameScene3D {
       this.dramaStaging.previewDrama(defId);
       if (this.renderer.shadowMap.enabled) this.renderer.shadowMap.needsUpdate = true;
     };
+    win.__PLAY_INTRO__ = () => {
+      this.playIntroTrailer();
+    };
+    win.__SKIP_CINEMATIC__ = () => {
+      this.skipCinematic();
+    };
+    win.__PREVIEW_CINEMATIC__ = (kind: WorldMutationInfo['kind'], targetId?: string) => {
+      this.playMutationCinematic({ kind, targetId });
+    };
     win.__PREVIEW_STAGE__ = (
       stage: number,
       opts?: {
@@ -1161,8 +1375,8 @@ export class GameScene3D {
         let cameraPos: [number, number, number] | undefined;
         let cameraTarget: [number, number, number] | undefined;
         if (qaCam === 'ojol' || qaCam === 'ojol_bay') {
-          cameraPos = [-12.5, 5.4, 15.8];
-          cameraTarget = [-4.2, 1.2, 7.6];
+          cameraPos = [-2.6, 5.2, 13.5];
+          cameraTarget = [-7.6, 0.9, 8.1];
         } else if (qaCam === 'road') {
           cameraPos = [12.5, 8.2, 23.8];
           cameraTarget = [0.0, 1.2, 10.0];
@@ -1202,6 +1416,15 @@ export class GameScene3D {
         } else if (qaCam === 'district' || qaCam === 'aerial') {
           cameraPos = [28.0, 26.0, 38.0];
           cameraTarget = [0.0, 2.0, 4.0];
+        } else if (qaCam === 'diners_warkop') {
+          cameraPos = [-8.6, 2.5, 6.2];
+          cameraTarget = [-5.8, 0.85, 3.55];
+        } else if (qaCam === 'diners_bakso') {
+          cameraPos = [6.8, 2.5, 6.6];
+          cameraTarget = [3.8, 0.85, 3.65];
+        } else if (qaCam === 'ruko_sellers') {
+          cameraPos = [0.0, 2.7, 7.6];
+          cameraTarget = [0.0, 1.5, 0.8];
         }
 
         (win.__PREVIEW_STAGE__ as (s: number, o?: Record<string, unknown>) => void)(stNum, {
@@ -1222,17 +1445,24 @@ export class GameScene3D {
         } else if (qaTraffic === 'green') {
           this.characters.setupRoadQaScenario('veh_green', this.env.trafficLight);
         }
+        const qaIntro = params.get('qaIntro') === '1';
+        const qaCinematic = params.get('qaCinematic') as WorldMutationInfo['kind'] | null;
+        const qaTarget = params.get('qaTarget') ?? undefined;
+        const qaChapterRaw = params.get('qaChapter');
+
         const applyQaOverlayHide = () => {
-          const skipBtn = document.getElementById('btn-cutscene-skip');
-          if (skipBtn) skipBtn.click();
-          const cut = document.getElementById('cutscene-overlay');
-          if (cut) cut.hidden = true;
+          if (qaChapterRaw === null) {
+            const skipBtn = document.getElementById('btn-cutscene-skip');
+            if (skipBtn) skipBtn.click();
+            const cut = document.getElementById('cutscene-overlay');
+            if (cut) cut.hidden = true;
+          }
           if (qaTraffic === 'red') {
             this.characters.setupRoadQaScenario('ped_crossing', this.env.trafficLight);
           } else if (qaTraffic === 'green') {
             this.characters.setupRoadQaScenario('veh_green', this.env.trafficLight);
           }
-          if (cameraPos && cameraTarget) {
+          if (cameraPos && cameraTarget && !qaIntro && !qaCinematic) {
             this.camDir.snapTo(
               new THREE.Vector3(cameraTarget[0], cameraTarget[1], cameraTarget[2]),
               new THREE.Vector3(cameraPos[0], cameraPos[1], cameraPos[2]),
@@ -1240,7 +1470,16 @@ export class GameScene3D {
           }
         };
         setTimeout(applyQaOverlayHide, 350);
-        setTimeout(applyQaOverlayHide, 1100);
+        setTimeout(() => {
+          applyQaOverlayHide();
+          if (qaIntro) {
+            this.playIntroTrailer();
+          } else if (qaCinematic) {
+            this.playMutationCinematic({ kind: qaCinematic, targetId: qaTarget });
+          } else if (qaChapterRaw !== null && typeof win.__PLAY_CHAPTER__ === 'function') {
+            (win.__PLAY_CHAPTER__ as (ch: number) => void)(Number(qaChapterRaw));
+          }
+        }, 900);
       }
     }
   }
@@ -1262,6 +1501,7 @@ export class GameScene3D {
 
     // Complete GPU memory disposal across every 3D subsystem!
     this.postfx.dispose();
+    this.buildVfx.dispose();
     this.glowHalos.dispose();
     this.humanPool.dispose();
     this.hdri.dispose();
@@ -1274,8 +1514,6 @@ export class GameScene3D {
     disposeGroupChildren(this.mascotCat);
     this.skyDome.mesh.geometry.dispose();
     this.skyDome.material.dispose();
-    this.hoverRing.geometry.dispose();
-    (this.hoverRing.material as THREE.Material).dispose();
     this.camDir.dispose();
     this.steam.dispose();
     this.rain.dispose();

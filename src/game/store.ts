@@ -1,4 +1,4 @@
-import { MISSIONS, PRODUCTS } from './catalog';
+import { DECOR_THEMES, MISSIONS, PARTNERS, PRODUCTS } from './catalog';
 import { sfx } from './audio';
 import { formatRp } from '../ui/format';
 import { WasmGameStore } from '../wasm_pkg/juragan_web_wasm';
@@ -9,6 +9,7 @@ import type {
   GameState,
   ProductDef,
   StoryChapter,
+  WorldMutationInfo,
   WorldSaleBurst,
 } from './types';
 
@@ -22,6 +23,7 @@ export interface StoreCallbacks {
   onToast?: (msg: string, tone?: 'info' | 'good' | 'warn' | 'bad') => void;
   onSaleBurst?: (burst: WorldSaleBurst) => void;
   onWorldMutated?: (reason: 'stage' | 'floor' | 'plot' | 'decor' | 'stall' | 'crew' | 'reset') => void;
+  onCinematicAction?: (info: WorldMutationInfo) => void;
   onDramaSpawned?: (ev: ActiveDramaEvent) => void;
   onChapterUnlocked?: (chapter: StoryChapter) => void;
   onTicker?: (msg: string) => void;
@@ -79,6 +81,7 @@ export class GameStore {
   private cb: StoreCallbacks = {};
   private saveDebounceId = 0;
   private lastSavedJson = '';
+  private suppressWorldMutated = false;
 
   constructor(wasmMem: WasmMemoryViews) {
     this.wasmMem = wasmMem;
@@ -153,7 +156,9 @@ export class GameStore {
           this.cb.onSaleBurst?.(ev.data);
           break;
         case 'worldMutated':
-          this.cb.onWorldMutated?.(ev.data);
+          if (!this.suppressWorldMutated) {
+            this.cb.onWorldMutated?.(ev.data);
+          }
           break;
         case 'dramaSpawned':
           this.cb.onDramaSpawned?.(ev.data);
@@ -265,16 +270,26 @@ export class GameStore {
   }
 
   public buyoutCart(): boolean {
+    this.suppressWorldMutated = true;
     const ok = this.wasm.buyout_cart();
     this.flushSync(true);
-    if (ok) this.save();
+    this.suppressWorldMutated = false;
+    if (ok) {
+      this.cb.onCinematicAction?.({ kind: 'cart_buyout' });
+      this.save();
+    }
     return ok;
   }
 
   public upgradePropertyStage(): boolean {
+    this.suppressWorldMutated = true;
     const ok = this.wasm.upgrade_property_stage();
     this.flushSync(true);
-    if (ok) this.save();
+    this.suppressWorldMutated = false;
+    if (ok) {
+      this.cb.onCinematicAction?.({ kind: 'stage_upgrade' });
+      this.save();
+    }
     return ok;
   }
 
@@ -490,14 +505,20 @@ export class GameStore {
   }
 
   public unlockStall(stallId: string): boolean {
+    this.suppressWorldMutated = true;
     const ok = this.wasm.unlock_stall(stallId);
     this.flushSync(ok);
+    this.suppressWorldMutated = false;
+    if (ok) this.cb.onCinematicAction?.({ kind: 'stall_unlocked', targetId: stallId });
     return ok;
   }
 
   public upgradeStall(stallId: string): boolean {
+    this.suppressWorldMutated = true;
     const ok = this.wasm.upgrade_stall(stallId);
     this.flushSync(ok);
+    this.suppressWorldMutated = false;
+    if (ok) this.cb.onCinematicAction?.({ kind: 'stall_upgraded', targetId: stallId });
     return ok;
   }
 
@@ -506,38 +527,86 @@ export class GameStore {
   }
 
   public buyLandPlot(plotId: string): boolean {
+    this.suppressWorldMutated = true;
     const ok = this.wasm.buy_land_plot(plotId);
     this.flushSync(ok);
-    if (ok) this.save();
+    this.suppressWorldMutated = false;
+    if (ok) {
+      this.cb.onCinematicAction?.({ kind: 'plot_bought', targetId: plotId });
+      this.save();
+    }
     return ok;
   }
 
   public hirePartner(partnerId: string): boolean {
+    this.suppressWorldMutated = true;
     const ok = this.wasm.hire_partner(partnerId);
     this.flushSync(ok);
+    this.suppressWorldMutated = false;
+    if (ok) {
+      const pDef = PARTNERS.find((p) => p.id === partnerId);
+      const assignedStall = Object.values(this.state.stalls).find((st) => st.partnerId === partnerId)?.id;
+      this.cb.onCinematicAction?.({
+        kind: 'partner_hired',
+        targetId: assignedStall,
+        label: pDef ? `${pDef.name} Bergabung!` : 'Kru Baru Bergabung!',
+      });
+    }
     return ok;
   }
 
   public assignPartner(partnerId: string, stallId: string | null) {
+    this.suppressWorldMutated = true;
     this.wasm.assign_partner(partnerId, stallId ?? undefined);
     this.flushSync(true);
+    this.suppressWorldMutated = false;
+    if (stallId) {
+      const pDef = PARTNERS.find((p) => p.id === partnerId);
+      this.cb.onCinematicAction?.({
+        kind: 'partner_hired',
+        targetId: stallId,
+        label: pDef ? `${pDef.name} Bertugas!` : 'Kru Ditugaskan!',
+      });
+    } else {
+      this.cb.onWorldMutated?.('crew');
+    }
   }
 
   public buyFacility(facilityId: string): boolean {
+    this.suppressWorldMutated = true;
     const ok = this.wasm.buy_facility(facilityId);
     this.flushSync(ok);
+    this.suppressWorldMutated = false;
+    if (ok) this.cb.onCinematicAction?.({ kind: 'facility_bought', targetId: facilityId });
     return ok;
   }
 
   public buyOrApplyTheme(themeId: string): boolean {
+    this.suppressWorldMutated = true;
     const ok = this.wasm.buy_or_apply_theme(themeId);
     this.flushSync(ok);
+    this.suppressWorldMutated = false;
+    if (ok) {
+      const th = DECOR_THEMES.find((t) => t.id === themeId);
+      this.cb.onCinematicAction?.({
+        kind: 'decor_changed',
+        targetId: themeId,
+        label: th ? `Tema ${th.name}` : 'Tema Ruko Baru',
+      });
+    }
     return ok;
   }
 
   public buyDecorFeature(feature: 'cat' | 'lights' | 'neon'): boolean {
+    this.suppressWorldMutated = true;
     const ok = this.wasm.buy_decor_feature(feature);
     this.flushSync(ok);
+    this.suppressWorldMutated = false;
+    if (ok) {
+      const label =
+        feature === 'cat' ? 'Kucing Oren Hadir!' : feature === 'lights' ? 'Lampu Hias Menyala!' : 'Papan Neon Aktif!';
+      this.cb.onCinematicAction?.({ kind: 'decor_changed', targetId: feature, label });
+    }
     return ok;
   }
 
@@ -615,7 +684,9 @@ export class GameStore {
           this.cb.onSaleBurst?.(ev.data);
           break;
         case 'worldMutated':
-          this.cb.onWorldMutated?.(ev.data);
+          if (!this.suppressWorldMutated) {
+            this.cb.onWorldMutated?.(ev.data);
+          }
           break;
         case 'dramaSpawned':
           this.cb.onDramaSpawned?.(ev.data);

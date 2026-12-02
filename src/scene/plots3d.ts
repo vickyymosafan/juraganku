@@ -13,6 +13,7 @@ export function rebuildPlots3D(
   prevOwnedPlots: Set<string>,
   animateNew: boolean,
   popAnimations: { obj: THREE.Object3D; progress: number }[],
+  skipPopPlotId?: string,
 ): Map<string, THREE.Vector3> {
   disposeGroupChildren(root);
   const plotAnchors = new Map<string, THREE.Vector3>();
@@ -43,7 +44,7 @@ export function rebuildPlots3D(
       if (animateNew) batchStaticGroup(pGroup, `batch_plot_${plot.id}`);
     } else {
       buildOwnedPlotStructure(pGroup, plot, mats, pick, pickables);
-      const isPop = animateNew && !prevOwnedPlots.has(plot.id);
+      const isPop = animateNew && !prevOwnedPlots.has(plot.id) && plot.id !== skipPopPlotId;
       if (animateNew) batchStaticGroup(pGroup, `batch_plot_${plot.id}`);
       if (isPop) {
         pGroup.scale.set(0.05, 0.05, 0.05);

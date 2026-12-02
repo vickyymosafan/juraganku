@@ -101,8 +101,8 @@ export function buildDistrictEnvironment(scene: THREE.Scene, mats: MaterialLibra
   addInstanced(group, mats.cyl(0.09, 0.11, 0.54, 8), mats.matDarkMetal, bollardSpecs, { castShadow: true });
 
   // ==================== 2. ROADS (INDONESIAN LEFT-HAND TRAFFIC), T-JUNCTIONS & SIDEWALKS ====================
-  // Primary Arterial: Jl. Kalibaru Raya (Wet-Capable PBR Asphalt)
-  const mainRoad = new THREE.Mesh(mats.box(134, 0.08, 5.5), mats.matAsphalt);
+  // Primary Arterial: Jl. Kalibaru Raya (7.20m Wide 5-Corridor Wet-Capable PBR Asphalt)
+  const mainRoad = new THREE.Mesh(mats.box(134, 0.08, 7.2), mats.matAsphalt);
   mainRoad.position.set(0, 0.04, SPATIAL.roadCenterZ);
   mainRoad.receiveShadow = true;
   group.add(mainRoad);
@@ -132,25 +132,25 @@ export function buildDistrictEnvironment(scene: THREE.Scene, mats: MaterialLibra
   group.add(southRiverRoad);
 
   // Obstacle-Free North & South Sidewalks (PBR tiled concrete)
-  const northWalk = new THREE.Mesh(mats.box(44.2, 0.16, 2.05), mats.matSidewalk);
-  northWalk.position.set(0, 0.08, 6.2);
+  const northWalk = new THREE.Mesh(mats.box(44.2, 0.16, 1.85), mats.matSidewalk);
+  northWalk.position.set(0, 0.08, 6.02);
   northWalk.receiveShadow = true;
   group.add(northWalk);
 
   // Outer west & east continuation of north sidewalk past T-junctions
   addInstanced(
     group,
-    mats.box(38, 0.16, 2.05),
+    mats.box(38, 0.16, 1.85),
     mats.matSidewalk,
     [
-      { pos: [-46, 0.08, 6.2] },
-      { pos: [46, 0.08, 6.2] },
+      { pos: [-46, 0.08, 6.02] },
+      { pos: [46, 0.08, 6.02] },
     ],
     { receiveShadow: true },
   );
 
-  const southWalk = new THREE.Mesh(mats.box(134, 0.16, 2.7), mats.matSidewalk);
-  southWalk.position.set(0, 0.08, 14.15);
+  const southWalk = new THREE.Mesh(mats.box(134, 0.16, 1.45), mats.matSidewalk);
+  southWalk.position.set(0, 0.08, 14.95);
   southWalk.receiveShadow = true;
   group.add(southWalk);
 
@@ -162,50 +162,50 @@ export function buildDistrictEnvironment(scene: THREE.Scene, mats: MaterialLibra
     const isCrossStreet = Math.abs(cx - SPATIAL.westRoadX) < 2.8 || Math.abs(cx - SPATIAL.eastRoadX) < 2.8;
     if (!isCrosswalk && !isCrossStreet) {
       curbSpecs.push({
-        pos: [cx, 0.1, 7.22],
+        pos: [cx, 0.1, 6.98],
         color: i % 2 === 0 ? '#F4F1EA' : '#262D37',
       });
     }
     if (!isCrosswalk) {
       curbSpecs.push({
-        pos: [cx, 0.1, 12.78],
+        pos: [cx, 0.1, 14.22],
         color: i % 2 === 0 ? '#262D37' : '#F4F1EA',
       });
     }
   }
   addInstanced(group, mats.box(1.18, 0.18, 0.16), mats.solid('#FFFFFF', 0.78), curbSpecs);
 
-  // Dedicated Painted Roadside Bays (100% ON ASPHALT, ZERO sidewalk/planter clipping!):
-  // 1. Ojol Drop-Off Bay (West, x = -6.8, z = 7.62) — emerald green box with yellow border
+  // Dedicated Painted Roadside Bays (100% ON ASPHALT, ZERO overlap with moving lanes or sidewalks!):
+  // 1. Ojol Drop-Off Bay (West, x = -7.6, z = 7.42) — emerald green box with yellow border
   const ojolBayPlane = new THREE.Mesh(
-    mats.plane(3.2, 1.02),
-    mats.sign('ojol_bay_marking_v2', 'OJOL', 'DROP-OFF', '#14532D', '#FFFFFF', '#FACC15'),
+    mats.plane(3.2, 0.88),
+    mats.sign('ojol_bay_marking_v3', 'OJOL', 'DROP-OFF', '#14532D', '#FFFFFF', '#FACC15'),
   );
   ojolBayPlane.rotation.x = -Math.PI / 2;
   ojolBayPlane.position.set(SPATIAL.ojolBayX, 0.089, SPATIAL.ojolBayZ);
   group.add(ojolBayPlane);
 
-  // 2. Grosir Loading Bay (East, x = +7.6, z = 7.62) — amber box for Live 3D Supplier Truck!
+  // 2. Grosir Loading Bay (East, x = +7.8, z = 7.72) — amber box for Live 3D Supplier Truck!
   const grosirBayPlane = new THREE.Mesh(
-    mats.plane(3.6, 1.02),
-    mats.sign('grosir_bay_marking_v2', 'BONGKAR MUAT', 'GROSIR', '#78350F', '#FEF08A', '#F59E0B'),
+    mats.plane(3.8, 1.38),
+    mats.sign('grosir_bay_marking_v3', 'BONGKAR MUAT', 'GROSIR', '#78350F', '#FEF08A', '#F59E0B'),
   );
   grosirBayPlane.rotation.x = -Math.PI / 2;
   grosirBayPlane.position.set(SPATIAL.grosirBayX, 0.089, SPATIAL.grosirBayZ);
   group.add(grosirBayPlane);
 
   // Yellow Tactile Crosswalk Curb Ramps (Ubin Pemandu)
-  addInstanced(group, mats.box(3.9, 0.035, 0.4), mats.solid('#FACC15', 0.65), [
-    { pos: [0, 0.172, 7.0] },
-    { pos: [0, 0.172, 13.0] },
+  addInstanced(group, mats.box(3.9, 0.035, 0.36), mats.solid('#FACC15', 0.65), [
+    { pos: [0, 0.172, 6.76] },
+    { pos: [0, 0.172, 14.42] },
   ]);
 
-  // Crisp Zebra Crossing Stripes spanning Jl. Kalibaru Raya
+  // Crisp Zebra Crossing Stripes spanning 7.20m Jl. Kalibaru Raya
   addInstanced(
     group,
     mats.box(4.0, 0.02, 0.44),
     mats.matWhite,
-    [-2.12, -1.41, -0.71, 0, 0.71, 1.41, 2.12].map((dz) => ({
+    [-2.96, -2.22, -1.48, -0.74, 0, 0.74, 1.48, 2.22, 2.96].map((dz) => ({
       pos: [0, 0.09, SPATIAL.roadCenterZ + dz] as [number, number, number],
     })),
   );
@@ -214,22 +214,22 @@ export function buildDistrictEnvironment(scene: THREE.Scene, mats: MaterialLibra
   const tjCrossSpecs: InstSpec[] = [];
   for (const rx of [SPATIAL.westRoadX, SPATIAL.eastRoadX]) {
     for (const dx of [-1.6, -0.8, 0, 0.8, 1.6]) {
-      tjCrossSpecs.push({ pos: [rx + dx, 0.09, 6.2] });
+      tjCrossSpecs.push({ pos: [rx + dx, 0.09, 6.02] });
     }
   }
-  addInstanced(group, mats.box(0.42, 0.02, 1.6), mats.matWhite, tjCrossSpecs);
+  addInstanced(group, mats.box(0.42, 0.02, 1.5), mats.matWhite, tjCrossSpecs);
 
   // Crisp White Stop Lines BEFORE Zebra Crossing (Authentic Indonesian Left-Hand Traffic!)
-  // - North half (Eastbound -> +X): stops at x = -4.25
-  // - South half (Westbound <- -X): stops at x = +4.25
-  addInstanced(group, mats.box(0.38, 0.02, 2.45), mats.matWhite, [
-    { pos: [SPATIAL.eastboundStopX, 0.09, 8.65] },
-    { pos: [SPATIAL.westboundStopX, 0.09, 11.35] },
+  // - North half (Eastbound -> +X): spans motor + car corridor at x = -4.25
+  // - South half (Westbound <- -X): spans car + motor corridor at x = +4.25
+  addInstanced(group, mats.box(0.38, 0.02, 3.45), mats.matWhite, [
+    { pos: [SPATIAL.eastboundStopX, 0.09, 9.05] },
+    { pos: [SPATIAL.westboundStopX, 0.09, 12.6] },
   ]);
 
   // Authentic Indonesian Left-Hand Traffic Directional Arrows:
-  // - North lane (z = 9.05): Eastbound -> (+X)
-  // - South lane (z = 10.95): Westbound <- (-X)
+  // - North lane (z = 10.02): Eastbound -> (+X)
+  // - South lane (z = 11.90): Westbound <- (-X)
   const arrowShaftSpecs: InstSpec[] = [
     { pos: [-11.5, 0.09, SPATIAL.eastboundCarZ] },
     { pos: [11.5, 0.09, SPATIAL.eastboundCarZ] },
@@ -251,8 +251,8 @@ export function buildDistrictEnvironment(scene: THREE.Scene, mats: MaterialLibra
     mats.box(0.68, 0.02, 0.32),
     mats.matDarkMetal,
     [-16, -11, 11.5, 16].flatMap((gx) => [
-      { pos: [gx, 0.088, 7.45] as [number, number, number] },
-      { pos: [gx, 0.088, 12.55] as [number, number, number] },
+      { pos: [gx, 0.088, 7.22] as [number, number, number] },
+      { pos: [gx, 0.088, 13.98] as [number, number, number] },
     ]),
   );
 
@@ -295,15 +295,15 @@ export function buildDistrictEnvironment(scene: THREE.Scene, mats: MaterialLibra
   const lampArmSpecs: InstSpec[] = [];
   const lampBulbSpecs: InstSpec[] = [];
   for (const lx of lampXs) {
-    // North verge lamps (z = 7.08 — completely clear of sidewalk center z = 6.12, Ojol bay, & crosswalk!)
-    lampPoleSpecs.push({ pos: [lx, 2.55, 7.08] });
-    lampArmSpecs.push({ pos: [lx, 4.92, 7.52], rotX: Math.PI / 2 });
-    lampBulbSpecs.push({ pos: [lx, 4.82, 7.92] });
+    // North verge lamps (z = 6.90 — completely clear of sidewalk center z = 5.95, Ojol bay, & crosswalk!)
+    lampPoleSpecs.push({ pos: [lx, 2.55, 6.9] });
+    lampArmSpecs.push({ pos: [lx, 4.92, 7.34], rotX: Math.PI / 2 });
+    lampBulbSpecs.push({ pos: [lx, 4.82, 7.74] });
 
-    // South verge lamps (z = 12.92 — completely clear of south sidewalk z = 14.1!)
-    lampPoleSpecs.push({ pos: [lx, 2.55, 12.92] });
-    lampArmSpecs.push({ pos: [lx, 4.92, 12.48], rotX: Math.PI / 2 });
-    lampBulbSpecs.push({ pos: [lx, 4.82, 12.08] });
+    // South verge lamps (z = 14.32 — completely clear of south sidewalk z = 15.05!)
+    lampPoleSpecs.push({ pos: [lx, 2.55, 14.32] });
+    lampArmSpecs.push({ pos: [lx, 4.92, 13.88], rotX: Math.PI / 2 });
+    lampBulbSpecs.push({ pos: [lx, 4.82, 13.48] });
   }
   addInstanced(group, mats.cyl(0.06, 0.085, 4.9, 8), mats.matDarkMetal, lampPoleSpecs, { castShadow: true });
   addInstanced(group, mats.cyl(0.045, 0.045, 0.95, 6), mats.matDarkMetal, lampArmSpecs);
@@ -352,8 +352,8 @@ export function buildDistrictEnvironment(scene: THREE.Scene, mats: MaterialLibra
 
   const lampGlowHalos: GlowHaloEntry[] = [];
   for (const lx of lampXs) {
-    lampGlowHalos.push({ x: lx, y: 4.78, z: 7.92, color: '#FFE08A', size: 2.35, nightOnly: true });
-    lampGlowHalos.push({ x: lx, y: 4.78, z: 12.08, color: '#FFE08A', size: 2.35, nightOnly: true });
+    lampGlowHalos.push({ x: lx, y: 4.78, z: 7.74, color: '#FFE08A', size: 2.35, nightOnly: true });
+    lampGlowHalos.push({ x: lx, y: 4.78, z: 13.48, color: '#FFE08A', size: 2.35, nightOnly: true });
   }
   for (let i = 0; i < 6; i++) {
     const ang = (i / 6) * Math.PI * 2;

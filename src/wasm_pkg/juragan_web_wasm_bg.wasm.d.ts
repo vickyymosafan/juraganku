@@ -92,6 +92,7 @@ export const wasmworldsim_ped_torso_len: (a: number) => number;
 export const wasmworldsim_ped_torso_ptr: (a: number) => number;
 export const wasmworldsim_ped_upper_arm_len: (a: number) => number;
 export const wasmworldsim_ped_upper_arm_ptr: (a: number) => number;
+export const wasmworldsim_set_parked_obstacle: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
 export const wasmworldsim_setup_qa_scenario: (a: number, b: number) => void;
 export const wasmworldsim_spawn_coin_burst: (a: number, b: number, c: number, d: number, e: number) => void;
 export const wasmworldsim_step: (a: number, b: number, c: number) => void;

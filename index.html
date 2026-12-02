@@ -53,7 +53,26 @@
           <span>📡 Koneksi terputus • Progres aman tersimpan, simulasi dijeda sementara</span>
         </div>
 
-        <!-- Serene, Decluttered 3-Row Adaptive HUD -->
+        <!-- Real-Time 3D Cinematic Video Overlay (Letterbox + Caption + Skip) -->
+        <div id="cinematic-stage" class="cinematic-stage" aria-live="polite" hidden>
+          <div class="cinematic-bar cinematic-bar-top" aria-hidden="true"></div>
+          <button type="button" id="btn-cinematic-skip" class="cinematic-skip-btn" aria-label="Lewati animasi video">
+            Lewati ⏭
+          </button>
+          <div class="cinematic-caption-wrap">
+            <div class="cinematic-caption-card">
+              <span id="cinematic-kicker" class="cinematic-kicker">SELAMAT DATANG</span>
+              <strong id="cinematic-title" class="cinematic-title">Juragan Kawasan</strong>
+              <p id="cinematic-caption" class="cinematic-caption"></p>
+              <div class="cinematic-progress-track" aria-hidden="true">
+                <span id="cinematic-progress-fill" class="cinematic-progress-fill" style="width: 0%"></span>
+              </div>
+            </div>
+          </div>
+          <div class="cinematic-bar cinematic-bar-bottom" aria-hidden="true"></div>
+        </div>
+
+        <!-- Serene, Decluttered 3D-First Adaptive HUD -->
         <div id="hud-layer" class="hud-layer">
           <!-- Row 1: Single-Row Frosted Topbar -->
           <header id="hud-top" class="hud-top">
@@ -130,11 +149,18 @@
                 <span id="mobile-queue-badge" class="mobile-quick-badge">0</span>
               </button>
             </div>
+            <!-- Beginner 3-Step Auto-Dismiss Guide Pill -->
+            <div id="onboarding-pill" class="onboarding-pill" role="status" aria-live="polite" hidden>
+              <span id="onboarding-badge" class="onboarding-badge">Panduan 1/3</span>
+              <span id="onboarding-text" class="onboarding-text">Klik balon pembeli di depan gerobak!</span>
+              <button type="button" id="btn-onboarding-go" class="btn btn-primary btn-xs">Lihat Pembeli</button>
+              <button type="button" id="btn-onboarding-close" class="onboarding-close" aria-label="Tutup panduan">✕</button>
+            </div>
           </header>
 
-          <!-- Row 2: Airy Side Cards (Open Center Viewport) -->
+          <!-- Row 2: Airy 3D-First Side Controls (Open Center Viewport!) -->
           <div class="hud-mid">
-            <!-- Minimalist Bullet-Point Objective Card -->
+            <!-- Slim Single-Objective Target Card -->
             <aside id="quest-guide" class="quest-guide" aria-label="Target aktif">
               <div class="quest-head">
                 <div class="quest-chapter-meta">
@@ -161,7 +187,6 @@
                   </div>
                   <ul id="quest-points" class="quest-points">
                     <li>Layani 5 pembeli di antrean</li>
-                    <li>Hadiah: +Rp 15rb • +35 XP</li>
                   </ul>
                   <button type="button" id="btn-quest-cta" class="btn btn-primary btn-xs quest-cta-full">
                     Lihat Antrean
@@ -170,9 +195,9 @@
               </div>
             </aside>
 
-            <!-- Crisp Floating Customer Queue -->
-            <aside id="queue-strip" class="queue-strip" aria-label="Antrean pembeli">
-              <div class="queue-strip-head">
+            <!-- Compact Collapsed-By-Default Customer Queue Pill (3D-First: buyers are clicked directly in 3D!) -->
+            <aside id="queue-strip" class="queue-strip is-collapsed" aria-label="Antrean pembeli">
+              <div id="queue-strip-head" class="queue-strip-head">
                 <strong class="queue-strip-title">🧾 Antrean</strong>
                 <div class="queue-strip-head-right">
                   <span id="queue-count-pill" class="mini-badge badge-emerald">0</span>
@@ -180,10 +205,10 @@
                     type="button"
                     id="btn-queue-toggle"
                     class="quest-toggle"
-                    aria-expanded="true"
+                    aria-expanded="false"
                     aria-controls="queue-strip-body"
-                    aria-label="Perkecil atau tampilkan antrean"
-                  >▾</button>
+                    aria-label="Tampilkan atau sembunyikan daftar antrean"
+                  >▸</button>
                 </div>
               </div>
               <div id="queue-strip-body" class="queue-strip-body">
@@ -193,23 +218,25 @@
             </aside>
           </div>
 
-          <!-- Row 3: Cutscene Bar + Unified 5-Button Floating Command Dock -->
+          <!-- Row 3: Mini NPC Speech Card + Unified 5-Button Floating Command Dock -->
           <div class="hud-bottom">
-            <!-- Compact Story Cutscene Overlay -->
-            <section id="cutscene-overlay" class="cutscene-overlay" aria-label="Dialog cerita" hidden>
+            <!-- Ultra-Compact Mini NPC Speech Card -->
+            <section id="cutscene-overlay" class="cutscene-overlay" aria-label="Dialog NPC" hidden>
               <div class="cutscene-head">
                 <div id="cutscene-avatar" class="cutscene-avatar" aria-hidden="true">👴</div>
                 <div class="cutscene-meta">
-                  <span id="cutscene-badge" class="cutscene-badge">Bab 0 • Titik Nol</span>
-                  <strong id="cutscene-speaker" class="cutscene-speaker">Pak Harjo</strong>
-                  <span id="cutscene-role" class="cutscene-role">Mentor Kalibaru</span>
+                  <div class="cutscene-title-row">
+                    <strong id="cutscene-speaker" class="cutscene-speaker">Pak Harjo</strong>
+                    <span id="cutscene-badge" class="cutscene-badge">Bab 0/5</span>
+                  </div>
+                  <span id="cutscene-role" class="cutscene-role" hidden></span>
                 </div>
-                <button type="button" id="btn-cutscene-skip" class="btn btn-xs">Lewati</button>
+                <button type="button" id="btn-cutscene-skip" class="cutscene-close-btn" aria-label="Tutup dialog">✕</button>
               </div>
               <p id="cutscene-text" class="cutscene-text"></p>
               <div class="cutscene-footer">
-                <span id="cutscene-step" class="cutscene-step">1 / 3</span>
-                <button type="button" id="btn-cutscene-next" class="btn btn-primary btn-sm">Lanjut ▸</button>
+                <span id="cutscene-step" class="cutscene-step">1 / 1</span>
+                <button type="button" id="btn-cutscene-next" class="btn btn-primary btn-xs">OK 🚀</button>
               </div>
             </section>
 
@@ -321,6 +348,9 @@
             </button>
             <button type="button" class="btn more-action-btn" data-quick-action="camera-reset">
               🎥 Reset Kamera
+            </button>
+            <button type="button" class="btn more-action-btn" data-quick-action="replay-intro">
+              🎬 Video Panduan
             </button>
             <button type="button" class="btn more-action-btn" data-quick-action="toggle-music">
               <span id="more-music-label">🎵 Musik: Aktif</span>

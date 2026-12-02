@@ -772,6 +772,17 @@ export class WasmWorldSim {
         return ret >>> 0;
     }
     /**
+     * @param {number} slot
+     * @param {boolean} active
+     * @param {number} x
+     * @param {number} z
+     * @param {number} half_length
+     * @param {number} half_width
+     */
+    set_parked_obstacle(slot, active, x, z, half_length, half_width) {
+        wasm.wasmworldsim_set_parked_obstacle(this.__wbg_ptr, slot, active, x, z, half_length, half_width);
+    }
+    /**
      * @param {number} mode
      */
     setup_qa_scenario(mode) {

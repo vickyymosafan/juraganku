@@ -10,6 +10,7 @@ import type { GameState, Interactive3DPick } from '../game/types';
 import { formatRp } from '../ui/format';
 import { batchStaticGroup } from './engine/StaticBatcher';
 import { addInstanced, disposeGroupChildren, type InstSpec, type MaterialLibrary } from './materials';
+import { makeSeatAnchor, SPATIAL } from './world/SpatialLayout';
 
 const FLOOR_HEIGHT = 3.55;
 const RUKO_Z = -2.2;
@@ -18,12 +19,15 @@ const RUKO_DEPTH = 6.8;
 
 export interface PropertyBuildResult {
   stallPositions: Map<string, THREE.Vector3>;
+  bayDoorAnchors: Map<string, THREE.Vector3>;
+  facilityAnchors: Map<string, THREE.Vector3>;
   queueAnchors: THREE.Vector3[];
   steamOrigins: THREE.Vector3[];
   crewSlots: Map<string, THREE.Vector3>;
   juraganSlot: THREE.Vector3;
   dinerSeats: { pos: THREE.Vector3; rotY: number }[];
   barberPole: THREE.Object3D | null;
+  stageGroup: THREE.Group;
 }
 
 /**
@@ -45,10 +49,12 @@ export function rebuildPlayerProperty(
   disposeGroupChildren(root);
 
   const stallPositions = new Map<string, THREE.Vector3>();
+  const bayDoorAnchors = new Map<string, THREE.Vector3>();
+  const facilityAnchors = new Map<string, THREE.Vector3>();
   const crewSlots = new Map<string, THREE.Vector3>();
   const steamOrigins: THREE.Vector3[] = [];
   const dinerSeats: { pos: THREE.Vector3; rotY: number }[] = [];
-  let juraganSlot = new THREE.Vector3(0, 0.12, -0.78);
+  let juraganSlot = new THREE.Vector3(0.15, 0.12, -0.78);
   let barberPole: THREE.Object3D | null = null;
 
   const theme = DECOR_THEMES.find((t) => t.id === state.decorThemeId) ?? DECOR_THEMES[0];
@@ -296,24 +302,24 @@ export function rebuildPlayerProperty(
     sachetLine.position.set(0.58, 2.48, 0.56);
     cart.add(sachetLine);
 
-    // Authentic Wooden Street Bench (Bangku Panjang Kayu) + Small Teak Side Table (replaces toy cylinders!)
-    const benchTop = new THREE.Mesh(mats.box(1.9, 0.08, 0.42), mats.matWood);
-    benchTop.position.set(2.85, 0.46, 0.55);
+    // Authentic Wooden Street Bench (seat top = 0.42m above floorY=0.12 -> exact match for sit_chill!)
+    const benchTop = new THREE.Mesh(mats.box(1.9, 0.06, 0.4), mats.matWood);
+    benchTop.position.set(2.85, 0.39, 0.58);
     benchTop.castShadow = true;
     const benchLegs: InstSpec[] = [
-      { pos: [2.1, 0.23, 0.55] },
-      { pos: [3.6, 0.23, 0.55] },
+      { pos: [2.1, 0.195, 0.58] },
+      { pos: [3.6, 0.195, 0.58] },
     ];
-    addInstanced(cart, mats.box(0.08, 0.46, 0.36), mats.matWoodDark, benchLegs, { castShadow: true });
-    const sideTbl = new THREE.Mesh(mats.box(0.82, 0.07, 0.62), mats.matWood);
-    sideTbl.position.set(2.85, 0.72, -0.25);
+    addInstanced(cart, mats.box(0.08, 0.39, 0.34), mats.matWoodDark, benchLegs, { castShadow: true });
+    const sideTbl = new THREE.Mesh(mats.box(0.84, 0.06, 0.6), mats.matWood);
+    sideTbl.position.set(2.85, 0.72, -0.22);
     sideTbl.castShadow = true;
-    const tblLeg = new THREE.Mesh(mats.cyl(0.05, 0.08, 0.72, 8), mats.matDarkMetal);
-    tblLeg.position.set(2.85, 0.36, -0.25);
+    const tblLeg = new THREE.Mesh(mats.cyl(0.045, 0.075, 0.72, 8), mats.matDarkMetal);
+    tblLeg.position.set(2.85, 0.36, -0.22);
     const teaGlass = new THREE.Mesh(mats.cyl(0.055, 0.045, 0.14, 8), mats.matGlassClear);
-    teaGlass.position.set(2.72, 0.82, -0.22);
+    teaGlass.position.set(2.72, 0.82, -0.2);
     const snackPlate = new THREE.Mesh(mats.cyl(0.14, 0.11, 0.04, 10), mats.matWhite);
-    snackPlate.position.set(3.02, 0.78, -0.26);
+    snackPlate.position.set(3.02, 0.77, -0.24);
     cart.add(benchTop, sideTbl, tblLeg, teaGlass, snackPlate);
 
     // Small Chalkboard A-Frame Menu beside Cart
@@ -329,9 +335,9 @@ export function rebuildPlayerProperty(
     stageGroup.add(cart);
     stallPositions.set('warkop', new THREE.Vector3(0, 1.9, 1.6));
     steamOrigins.push(new THREE.Vector3(-0.61, 2.08, 0.48));
-    // Si Juragan stands right beside the Gerobak termos es & kaleng krupuk (100% visible facing queue!)
-    juraganSlot = new THREE.Vector3(1.68, 0.12, -0.35);
-    dinerSeats.push({ pos: new THREE.Vector3(2.85, 0.12, 0.9), rotY: Math.PI });
+    // Si Juragan stands cleanly behind the Gerobak counter facing the customer queue (+Z, 0 clipping!)
+    juraganSlot = new THREE.Vector3(0.15, 0.12, -0.78);
+    dinerSeats.push(makeSeatAnchor(0.12, 2.85, 0.93, Math.PI));
 
     queueAnchors.push(
       new THREE.Vector3(-1.45, 0.12, 2.48),
@@ -495,23 +501,36 @@ export function rebuildPlayerProperty(
       })),
     );
 
-    // 2 Cozy Campus Dining Tables + Steel Legs + Benches + Cups
+    // 2 Cozy Campus Dining Tables + Open Steel Legs + Grounded Wooden Benches (exact floorY=0.20 calibration!)
+    const padFloorY = 0.2;
     const cupSpecs: InstSpec[] = [];
-    for (const tz of [-1.25, 0.85]) {
-      const tbl = new THREE.Mesh(mats.box(1.9, 0.1, 0.96), mats.matWood);
-      tbl.position.set(2.85, 0.84, tz);
+    const benchLegSpecs: InstSpec[] = [];
+    for (const tz of [-1.25, 0.95]) {
+      const tbl = new THREE.Mesh(mats.box(1.9, 0.08, 0.92), mats.matWood);
+      tbl.position.set(2.85, padFloorY + SPATIAL.tableTopOffsetY, tz);
       tbl.castShadow = true;
-      addInstanced(stageGroup, mats.box(0.08, 0.72, 0.8), mats.matDarkMetal, [
-        { pos: [2.1, 0.48, tz] },
-        { pos: [3.6, 0.48, tz] },
+      addInstanced(stageGroup, mats.box(0.08, SPATIAL.tableTopOffsetY, 0.78), mats.matDarkMetal, [
+        { pos: [2.05, padFloorY + SPATIAL.tableTopOffsetY / 2, tz] },
+        { pos: [3.65, padFloorY + SPATIAL.tableTopOffsetY / 2, tz] },
       ]);
-      const benchA = new THREE.Mesh(mats.box(1.75, 0.1, 0.36), mats.matWoodDark);
-      benchA.position.set(2.85, 0.48, tz + 0.74);
-      const benchB = new THREE.Mesh(mats.box(1.75, 0.1, 0.36), mats.matWoodDark);
-      benchB.position.set(2.85, 0.48, tz - 0.74);
+      const seatTopY = padFloorY + SPATIAL.seatTopOffsetY;
+      const benchA = new THREE.Mesh(mats.box(1.75, 0.06, 0.34), mats.matWoodDark);
+      benchA.position.set(2.85, seatTopY - 0.03, tz + 0.86);
+      const benchB = new THREE.Mesh(mats.box(1.75, 0.06, 0.34), mats.matWoodDark);
+      benchB.position.set(2.85, seatTopY - 0.03, tz - 0.86);
+      for (const bz of [tz + 0.86, tz - 0.86]) {
+        benchLegSpecs.push(
+          { pos: [2.15, padFloorY + 0.195, bz] },
+          { pos: [3.55, padFloorY + 0.195, bz] },
+        );
+      }
       stageGroup.add(tbl, benchA, benchB);
-      cupSpecs.push({ pos: [2.45, 0.96, tz - 0.12] }, { pos: [3.15, 0.96, tz + 0.14] });
+      cupSpecs.push(
+        { pos: [2.45, padFloorY + SPATIAL.tableTopOffsetY + 0.12, tz - 0.12] },
+        { pos: [3.15, padFloorY + SPATIAL.tableTopOffsetY + 0.12, tz + 0.14] },
+      );
     }
+    addInstanced(stageGroup, mats.box(0.07, 0.39, 0.28), mats.matDarkMetal, benchLegSpecs);
     addInstanced(stageGroup, mats.cyl(0.07, 0.055, 0.16, 8), mats.matWhite, cupSpecs);
 
     // Hanging Kopi Sachet Rack inside Warung Tenda + Juragan Seller Slot + Diner Seats
@@ -539,10 +558,10 @@ export function rebuildPlayerProperty(
 
     stallPositions.set('warkop', new THREE.Vector3(-1.2, 1.9, 1.6));
     steamOrigins.push(new THREE.Vector3(0.28, 1.82, -0.95), new THREE.Vector3(-0.95, 1.95, -0.98));
-    juraganSlot = new THREE.Vector3(-1.35, 0.2, -2.02);
+    juraganSlot = new THREE.Vector3(-1.35, padFloorY, -2.05);
     dinerSeats.push(
-      { pos: new THREE.Vector3(2.85, 0.2, -0.5), rotY: Math.PI },
-      { pos: new THREE.Vector3(2.85, 0.2, 1.6), rotY: Math.PI },
+      makeSeatAnchor(padFloorY, 2.85, -1.25 + 0.86, Math.PI),
+      makeSeatAnchor(padFloorY, 2.85, 0.95 + 0.86, Math.PI),
     );
     queueAnchors.push(
       new THREE.Vector3(-3.3, 0.2, 2.85),
@@ -594,12 +613,26 @@ export function rebuildPlayerProperty(
     for (let f = 1; f <= floors; f++) {
       const baseY = 0.58 + (f - 1) * FLOOR_HEIGHT;
 
-      // Main Architectural Floor Core Shell
-      const shell = new THREE.Mesh(mats.box(RUKO_WIDTH, FLOOR_HEIGHT - 0.16, RUKO_DEPTH), mats.matThemeWall);
-      shell.position.set(0, baseY + (FLOOR_HEIGHT - 0.16) / 2, RUKO_Z);
+      // Recessed Core Shell (1.10m setback creates real walk-in shopfront interiors for zero-clipping sellers & crew!)
+      const shellDepth = RUKO_DEPTH - 1.1;
+      const shellZ = RUKO_Z - 0.55;
+      const shell = new THREE.Mesh(mats.box(RUKO_WIDTH, FLOOR_HEIGHT - 0.16, shellDepth), mats.matThemeWall);
+      shell.position.set(0, baseY + (FLOOR_HEIGHT - 0.16) / 2, shellZ);
       shell.castShadow = true;
       shell.receiveShadow = true;
-      stageGroup.add(shell);
+      // Floor slab & side/interior partition walls spanning the 1.10m shopfront recess
+      const alcoveFloor = new THREE.Mesh(mats.box(RUKO_WIDTH, 0.14, 1.24), mats.matCeramicTile);
+      alcoveFloor.position.set(0, baseY - 0.05, bayFrontZ - 0.54);
+      alcoveFloor.receiveShadow = true;
+      stageGroup.add(shell, alcoveFloor);
+
+      // Partition dividers between the 3 shopfront bays so interiors never bleed into neighboring stalls
+      addInstanced(stageGroup, mats.box(0.24, FLOOR_HEIGHT - 0.16, 1.16), mats.matThemeWall, [
+        { pos: [-RUKO_WIDTH / 2 + 0.12, baseY + (FLOOR_HEIGHT - 0.16) / 2, bayFrontZ - 0.55] },
+        { pos: [-2.38, baseY + (FLOOR_HEIGHT - 0.16) / 2, bayFrontZ - 0.55] },
+        { pos: [2.38, baseY + (FLOOR_HEIGHT - 0.16) / 2, bayFrontZ - 0.55] },
+        { pos: [RUKO_WIDTH / 2 - 0.12, baseY + (FLOOR_HEIGHT - 0.16) / 2, bayFrontZ - 0.55] },
+      ]);
 
       // Profiled Cornice Band + Decorative Secondary Molding
       const cornice = new THREE.Mesh(mats.box(RUKO_WIDTH + 0.66, 0.28, RUKO_DEPTH + 0.72), mats.matThemeTrim);
@@ -663,123 +696,124 @@ export function rebuildPlayerProperty(
 
         // Warm recessed porch downlight per bay
         porchLightSpecs.push({ pos: [bayX, baseY + 2.45, bayFrontZ + 0.42] });
+        bayDoorAnchors.set(sDef.id, new THREE.Vector3(bayX, baseY + 1.08, bayFrontZ + 0.1));
 
-        // Recessed Shop Interior Alcove + Framed Glass Storefront with Mullions!
+        // Recessed Shop Interior Alcove + Open Service Counter Window (ZERO Seller/Crew Clipping!)
         if (unlocked) {
-          interiorBackSpecs.push({ pos: [bayX, baseY + 1.08, bayFrontZ - 0.45] });
-          backShelfSpecs.push({ pos: [bayX, baseY + 1.45, bayFrontZ - 0.32] });
-          shopCounterSpecs.push({ pos: [bayX, baseY + 0.44, bayFrontZ - 0.08] });
+          interiorBackSpecs.push({ pos: [bayX, baseY + 1.15, bayFrontZ - 1.04] });
+          backShelfSpecs.push({ pos: [bayX, baseY + 1.48, bayFrontZ - 0.9] });
+          shopCounterSpecs.push({ pos: [bayX, baseY + 0.45, bayFrontZ - 0.02] });
 
-          // Floor-3 modern curtain-wall tinted glass vs warm clear glass on Floors 1-2
+          // Framed side glass panes + top transom leaving open service window above counter!
           const glassMat = f === 3 ? mats.matTintedGlass : mats.matGlassClear;
-          const glassPane = new THREE.Mesh(mats.box(3.92, 2.06, 0.08), glassMat);
-          glassPane.position.set(0, 1.08, 0.1);
-          registerPick(glassPane, pick);
+          const glassLeft = new THREE.Mesh(mats.box(0.96, 2.06, 0.06), glassMat);
+          glassLeft.position.set(-1.48, 1.08, 0.1);
+          const glassRight = new THREE.Mesh(mats.box(0.96, 2.06, 0.06), glassMat);
+          glassRight.position.set(1.48, 1.08, 0.1);
+          const glassTransom = new THREE.Mesh(mats.box(2.04, 0.48, 0.06), glassMat);
+          glassTransom.position.set(0, 1.87, 0.1);
+          const counterPickHit = new THREE.Mesh(mats.box(3.92, 2.06, 0.14), new THREE.MeshBasicMaterial({ visible: false }));
+          counterPickHit.position.set(0, 1.08, 0.1);
+          registerPick(counterPickHit, pick);
+          bayGroup.add(glassLeft, glassRight, glassTransom, counterPickHit);
 
-          // Crisp Aluminum Window Mullions + Door Frame + Chrome Handle
+          // Crisp Aluminum Window Mullions + Counter Ledge Frame + Door Handle
           mullionSpecs.push(
             { pos: [bayX - 1.94, baseY + 1.08, bayFrontZ + 0.14] },
-            { pos: [bayX - 0.62, baseY + 1.08, bayFrontZ + 0.14] },
-            { pos: [bayX + 0.62, baseY + 1.08, bayFrontZ + 0.14] },
+            { pos: [bayX - 0.98, baseY + 1.08, bayFrontZ + 0.14] },
+            { pos: [bayX + 0.98, baseY + 1.08, bayFrontZ + 0.14] },
             { pos: [bayX + 1.94, baseY + 1.08, bayFrontZ + 0.14] },
           );
-          doorHandleSpecs.push({ pos: [bayX + 0.45, baseY + 1.02, bayFrontZ + 0.18] });
+          doorHandleSpecs.push({ pos: [bayX + 1.08, baseY + 1.02, bayFrontZ + 0.18] });
 
-          // Bespoke Visible Interior Props for All Unlocked Stalls (Floors 1, 2 & 3!)
+          // Bespoke Visible Interior Props set cleanly inside the 1.10m recessed bay!
           if (sDef.id === 'warkop') {
-            // Iconic Indonesian Warkop: hanging colorful coffee sachets, glass snack showcase, espresso/kettle bar
             const sachets = new THREE.Mesh(mats.plane(2.4, 0.72), mats.matSachetRack);
-            sachets.position.set(0, 1.88, -0.18);
-            const espresso = new THREE.Mesh(mats.box(0.68, 0.48, 0.42), mats.matDarkMetal);
-            espresso.position.set(-0.95, 1.06, -0.1);
-            const kettle = new THREE.Mesh(mats.cyl(0.18, 0.2, 0.32, 12), mats.matChrome);
-            kettle.position.set(0.1, 0.98, -0.08);
-            const krupukJar = new THREE.Mesh(mats.box(0.32, 0.38, 0.32), mats.matGlassClear);
-            krupukJar.position.set(0.95, 1.02, -0.06);
+            sachets.position.set(0, 1.92, -0.82);
+            const espresso = new THREE.Mesh(mats.box(0.58, 0.44, 0.36), mats.matDarkMetal);
+            espresso.position.set(-1.35, 1.12, -0.02);
+            const kettle = new THREE.Mesh(mats.cyl(0.14, 0.16, 0.26, 12), mats.matChrome);
+            kettle.position.set(0.75, 1.03, -0.02);
+            const krupukJar = new THREE.Mesh(mats.box(0.28, 0.34, 0.28), mats.matGlassClear);
+            krupukJar.position.set(1.38, 1.07, -0.02);
             bayGroup.add(sachets, espresso, kettle, krupukJar);
           } else if (sDef.id === 'sembako') {
-            // Indoor 3-tier steel grocery shelves packed with instant noodle cartons & golden cooking oil bottles!
             const shelfBoxSpecs: InstSpec[] = [];
             const boxCols = ['#DC2626', '#F59E0B', '#2563EB', '#16A34A', '#EA580C', '#EAB308'];
             for (let r = 0; r < 2; r++) {
               for (let c = 0; c < 6; c++) {
                 shelfBoxSpecs.push({
-                  pos: [-1.35 + c * 0.54, 0.98 + r * 0.55, -0.32],
+                  pos: [-1.35 + c * 0.54, 1.02 + r * 0.52, -0.88],
                   color: boxCols[(r * 3 + c) % boxCols.length],
                 });
               }
             }
-            addInstanced(bayGroup, mats.box(0.42, 0.34, 0.26), mats.solid('#FFFFFF', 0.55), shelfBoxSpecs);
+            addInstanced(bayGroup, mats.box(0.42, 0.32, 0.24), mats.solid('#FFFFFF', 0.55), shelfBoxSpecs);
           } else if (sDef.id === 'bakso') {
-            // Red-yellow Indonesian Bakso interior menu strip + bowl stacks inside counter
             const menuStrip = new THREE.Mesh(
               mats.box(2.8, 0.52, 0.06),
               mats.sign('bakso_menu_in', 'BAKSO URAT • MIE AYAM', 'KUAH KALDU SAPI ASLI', '#B91C1C', '#FEF08A', '#FACC15'),
             );
-            menuStrip.position.set(0, 1.82, -0.36);
-            addInstanced(bayGroup, mats.cyl(0.14, 0.1, 0.32, 10), mats.matWhite, [
-              { pos: [-1.1, 0.98, -0.1] },
-              { pos: [-0.75, 0.98, -0.1] },
-              { pos: [0.95, 0.98, -0.1] },
+            menuStrip.position.set(0, 1.88, -0.92);
+            addInstanced(bayGroup, mats.cyl(0.13, 0.095, 0.28, 10), mats.matWhite, [
+              { pos: [-1.32, 1.04, -0.02] },
+              { pos: [-1.02, 1.04, -0.02] },
+              { pos: [1.32, 1.04, -0.02] },
             ]);
             bayGroup.add(menuStrip);
           } else if (sDef.id === 'laundry') {
-            addInstanced(bayGroup, mats.box(0.72, 0.88, 0.54), mats.matWhite, [
-              { pos: [-1.15, 0.48, -0.2] },
-              { pos: [-0.25, 0.48, -0.2] },
-              { pos: [0.65, 0.48, -0.2] },
+            addInstanced(bayGroup, mats.box(0.68, 0.84, 0.44), mats.matWhite, [
+              { pos: [-1.35, 0.46, -0.78] },
+              { pos: [-0.55, 0.46, -0.78] },
+              { pos: [1.25, 0.46, -0.78] },
             ]);
-            addInstanced(bayGroup, mats.cyl(0.24, 0.24, 0.08, 12), mats.matTintedGlass, [
-              { pos: [-1.15, 0.54, 0.08], rotX: Math.PI / 2 },
-              { pos: [-0.25, 0.54, 0.08], rotX: Math.PI / 2 },
-              { pos: [0.65, 0.54, 0.08], rotX: Math.PI / 2 },
+            addInstanced(bayGroup, mats.cyl(0.22, 0.22, 0.08, 12), mats.matTintedGlass, [
+              { pos: [-1.35, 0.52, -0.54], rotX: Math.PI / 2 },
+              { pos: [-0.55, 0.52, -0.54], rotX: Math.PI / 2 },
+              { pos: [1.25, 0.52, -0.54], rotX: Math.PI / 2 },
             ]);
-            // Colorful folded laundry baskets on top
-            addInstanced(bayGroup, mats.box(0.44, 0.24, 0.34), mats.solid('#FFFFFF', 0.65), [
-              { pos: [-1.15, 1.06, -0.2], color: '#38BDF8' },
-              { pos: [0.65, 1.06, -0.2], color: '#F472B6' },
+            addInstanced(bayGroup, mats.box(0.4, 0.22, 0.3), mats.solid('#FFFFFF', 0.65), [
+              { pos: [-1.35, 1.0, -0.78], color: '#38BDF8' },
+              { pos: [1.25, 1.0, -0.78], color: '#F472B6' },
             ]);
           } else if (sDef.id === 'konter') {
-            const showcase = new THREE.Mesh(mats.box(2.4, 0.96, 0.5), mats.solid('#1E3A8A', 0.3, 0.25));
-            showcase.position.set(0, 0.5, -0.08);
-            const ledStrip = new THREE.Mesh(mats.box(2.3, 0.08, 0.52), mats.matLampBulb);
-            ledStrip.position.set(0, 1.0, -0.08);
+            const showcase = new THREE.Mesh(mats.box(2.0, 0.9, 0.42), mats.solid('#1E3A8A', 0.3, 0.25));
+            showcase.position.set(0, 0.45, -0.02);
+            const ledStrip = new THREE.Mesh(mats.box(1.94, 0.06, 0.44), mats.matLampBulb);
+            ledStrip.position.set(0, 0.93, -0.02);
             bayGroup.add(showcase, ledStrip);
-            // Smartphone boxes displayed in glass counter
-            addInstanced(bayGroup, mats.box(0.18, 0.06, 0.28), mats.matWhite, [
-              { pos: [-0.85, 1.07, -0.08] },
-              { pos: [-0.35, 1.07, -0.08] },
-              { pos: [0.15, 1.07, -0.08] },
-              { pos: [0.65, 1.07, -0.08] },
+            addInstanced(bayGroup, mats.box(0.18, 0.06, 0.26), mats.matWhite, [
+              { pos: [-0.75, 0.99, -0.02] },
+              { pos: [-0.25, 0.99, -0.02] },
+              { pos: [0.25, 0.99, -0.02] },
+              { pos: [0.75, 0.99, -0.02] },
             ]);
           } else if (sDef.id === 'barber') {
             const mirror = new THREE.Mesh(mats.box(1.35, 1.15, 0.06), mats.matTintedGlass);
-            mirror.position.set(0, 1.42, -0.34);
+            mirror.position.set(0, 1.48, -0.92);
             const mirrorLed = new THREE.Mesh(mats.box(1.42, 1.22, 0.03), mats.matLampBulb);
-            mirrorLed.position.set(0, 1.42, -0.36);
-            const chair = new THREE.Mesh(mats.cyl(0.34, 0.26, 0.76, 12), mats.solid('#881337', 0.38, 0.12));
-            chair.position.set(0, 0.44, -0.04);
+            mirrorLed.position.set(0, 1.48, -0.94);
+            const chair = new THREE.Mesh(mats.cyl(0.3, 0.24, 0.68, 12), mats.solid('#881337', 0.38, 0.12));
+            chair.position.set(1.25, 0.38, -0.42);
             bayGroup.add(mirror, mirrorLed, chair);
           } else if (sDef.id === 'studio') {
-            // Self-Photo Studio backdrop + twin softbox studio lights
             const backdrop = new THREE.Mesh(mats.box(2.6, 1.9, 0.08), mats.solid('#FEF3C7', 0.85));
-            backdrop.position.set(0, 1.0, -0.35);
-            addInstanced(bayGroup, mats.box(0.42, 0.52, 0.16), mats.matLampBulb, [
-              { pos: [-1.25, 1.45, -0.05], rotY: 0.4 },
-              { pos: [1.25, 1.45, -0.05], rotY: -0.4 },
+            backdrop.position.set(0, 1.0, -0.92);
+            addInstanced(bayGroup, mats.box(0.38, 0.48, 0.14), mats.matLampBulb, [
+              { pos: [-1.35, 1.45, -0.35], rotY: 0.4 },
+              { pos: [1.35, 1.45, -0.35], rotY: -0.4 },
             ]);
             bayGroup.add(backdrop);
           } else if (sDef.id === 'minimart') {
-            // Bright NusaMart 24H illuminated store shelves
             const aisleSpecs: InstSpec[] = [];
-            for (const ax of [-1.2, 0, 1.2]) {
-              aisleSpecs.push({ pos: [ax, 0.85, -0.22] });
+            for (const ax of [-1.25, 1.25]) {
+              aisleSpecs.push({ pos: [ax, 0.85, -0.78] });
             }
-            addInstanced(bayGroup, mats.box(0.75, 1.4, 0.34), mats.matWhite, aisleSpecs);
+            addInstanced(bayGroup, mats.box(0.75, 1.4, 0.3), mats.matWhite, aisleSpecs);
           }
 
-          bayGroup.add(glassPane);
-          crewSlots.set(sDef.id, new THREE.Vector3(bayX, baseY + 0.06, bayFrontZ + 0.45));
+          // Full-bodied seller/crew stands cleanly INSIDE the recessed alcove behind the front service counter!
+          crewSlots.set(sDef.id, new THREE.Vector3(bayX, baseY + 0.02, bayFrontZ - 0.52));
         } else {
           // Authentic Corrugated Metallic Rolling-Shutter Door (matRollingDoor with normal map!) for Locked Bays
           const shutter = new THREE.Mesh(mats.box(3.92, 2.06, 0.16), mats.matRollingDoor);
@@ -824,41 +858,48 @@ export function rebuildPlayerProperty(
 
         // Signature Hyper-Detailed Indonesian Outdoor Props per Unlocked Ground-Floor Stall
         if (f === 1 && unlocked) {
+          const plazaY = SPATIAL.plazaSurfaceY;
           if (sDef.id === 'warkop') {
-            // Outdoor Warkop Terrace Table + Umbrella + Teak Stools + Steaming Coffee Cups (strictly inside plaza!)
-            const tbl = new THREE.Mesh(mats.cyl(0.7, 0.7, 0.08, 16), mats.matWood);
-            tbl.position.set(-0.78, 0.74, 2.38);
+            // Outdoor Warkop Terrace Table + Umbrella + Ergonomic Teak Stools placed directly on PLAZA y=0.16!
+            const wx = bayX - 0.78;
+            const wz = bayFrontZ + 2.38;
+            const tbl = new THREE.Mesh(mats.cyl(0.64, 0.64, 0.07, 16), mats.matWood);
+            tbl.position.set(wx, plazaY + SPATIAL.tableTopOffsetY, wz);
             tbl.castShadow = true;
-            const leg = new THREE.Mesh(mats.cyl(0.06, 0.1, 0.74, 8), mats.matDarkMetal);
-            leg.position.set(-0.78, 0.37, 2.38);
-            const uPole = new THREE.Mesh(mats.cyl(0.04, 0.04, 1.65, 6), mats.matChrome);
-            uPole.position.set(-0.78, 1.52, 2.38);
-            const parasol = new THREE.Mesh(mats.cone(1.22, 0.44, 10), mats.awning('#D97706', '#FFF8EC'));
-            parasol.position.set(-0.78, 2.38, 2.38);
+            const leg = new THREE.Mesh(mats.cyl(0.055, 0.095, SPATIAL.tableTopOffsetY, 8), mats.matDarkMetal);
+            leg.position.set(wx, plazaY + SPATIAL.tableTopOffsetY / 2, wz);
+            const uPole = new THREE.Mesh(mats.cyl(0.038, 0.038, 1.65, 6), mats.matChrome);
+            uPole.position.set(wx, plazaY + 1.54, wz);
+            const parasol = new THREE.Mesh(mats.cone(1.2, 0.44, 10), mats.awning('#D97706', '#FFF8EC'));
+            parasol.position.set(wx, plazaY + 2.38, wz);
             parasol.castShadow = true;
-            const cup1 = new THREE.Mesh(mats.cyl(0.065, 0.055, 0.15, 8), mats.matWhite);
-            cup1.position.set(-0.52, 0.86, 2.42);
-            const cup2 = new THREE.Mesh(mats.cyl(0.065, 0.055, 0.15, 8), mats.matGlassClear);
-            cup2.position.set(-0.98, 0.86, 2.3);
-            const ashtray = new THREE.Mesh(mats.cyl(0.09, 0.08, 0.04, 10), mats.matDarkMetal);
-            ashtray.position.set(-0.75, 0.8, 2.52);
-            bayGroup.add(tbl, leg, uPole, parasol, cup1, cup2, ashtray);
+            const cup1 = new THREE.Mesh(mats.cyl(0.06, 0.05, 0.14, 8), mats.matWhite);
+            cup1.position.set(wx + 0.24, plazaY + SPATIAL.tableTopOffsetY + 0.1, wz + 0.04);
+            const cup2 = new THREE.Mesh(mats.cyl(0.06, 0.05, 0.14, 8), mats.matGlassClear);
+            cup2.position.set(wx - 0.22, plazaY + SPATIAL.tableTopOffsetY + 0.1, wz - 0.08);
+            const ashtray = new THREE.Mesh(mats.cyl(0.085, 0.075, 0.04, 10), mats.matDarkMetal);
+            ashtray.position.set(wx + 0.03, plazaY + SPATIAL.tableTopOffsetY + 0.05, wz + 0.14);
+            stageGroup.add(tbl, leg, uPole, parasol, cup1, cup2, ashtray);
+            // Stools: height 0.42m -> center at plazaY + 0.21m -> seat top at exact plazaY + 0.42m!
             addInstanced(
-              bayGroup,
-              mats.cyl(0.22, 0.24, 0.46, 10),
+              stageGroup,
+              mats.cyl(0.21, 0.23, SPATIAL.seatTopOffsetY, 10),
               mats.matWoodDark,
-              [{ pos: [-1.54, 0.23, 2.38] }, { pos: [-0.02, 0.23, 2.38] }],
+              [
+                { pos: [wx - 1.06, plazaY + SPATIAL.seatTopOffsetY / 2, wz] },
+                { pos: [wx + 1.06, plazaY + SPATIAL.seatTopOffsetY / 2, wz] },
+              ],
               { castShadow: true },
             );
-            steamOrigins.push(new THREE.Vector3(bayX - 0.52, baseY + 1.08, bayFrontZ + 2.42));
-            dinerSeats.push({ pos: new THREE.Vector3(bayX - 1.54, 0.16, bayFrontZ + 2.38), rotY: Math.PI / 2 });
+            steamOrigins.push(new THREE.Vector3(wx + 0.24, plazaY + 1.0, wz + 0.04));
+            dinerSeats.push(makeSeatAnchor(plazaY, wx - 1.06, wz, Math.PI / 2));
           } else if (sDef.id === 'sembako') {
-            // Iconic Indonesian Sembako Veranda: Translucent Blue Mineral Water Galons + Green 3kg LPG Melon + 25kg Rice Sacks!
+            // Iconic Indonesian Sembako Veranda: neatly on the ceramic veranda apron (local z = 0.82..1.35)
             const galonPos: [number, number, number][] = [
-              [-1.42, 0.28, 1.38],
-              [-0.92, 0.28, 1.38],
-              [-1.17, 0.82, 1.38],
-              [-1.42, 0.28, 1.88],
+              [-1.42, 0.28, 0.96],
+              [-0.92, 0.28, 0.96],
+              [-1.17, 0.82, 0.96],
+              [-1.42, 0.28, 1.44],
             ];
             addInstanced(
               bayGroup,
@@ -873,11 +914,10 @@ export function rebuildPlayerProperty(
               mats.matWhite,
               galonPos.map(([gx, gy, gz]) => ({ pos: [gx, gy + 0.3, gz] as [number, number, number] })),
             );
-            // Green 3kg LPG Melon Cylinders with top guard ring
             const lpgPos: [number, number, number][] = [
-              [0.82, 0.22, 1.38],
-              [1.32, 0.22, 1.38],
-              [1.07, 0.22, 1.85],
+              [0.82, 0.22, 0.96],
+              [1.32, 0.22, 0.96],
+              [1.07, 0.22, 1.42],
             ];
             addInstanced(
               bayGroup,
@@ -892,71 +932,68 @@ export function rebuildPlayerProperty(
               mats.matLpgGreen,
               lpgPos.map(([lx, ly, lz]) => ({ pos: [lx, ly + 0.26, lz] as [number, number, number], rotX: Math.PI / 2 })),
             );
-            // Stacked 25kg Beras Pandan Wangi Sacks
             addInstanced(
               bayGroup,
               mats.capsule(0.24, 0.3, 5, 10),
               mats.matRiceSack,
               [
-                { pos: [-0.22, 0.28, 1.48], rotZ: 0.08 },
-                { pos: [0.24, 0.28, 1.48], rotZ: -0.1 },
-                { pos: [0.0, 0.68, 1.45], rotZ: Math.PI / 2 - 0.08 },
+                { pos: [-0.22, 0.28, 1.15], rotZ: 0.08 },
+                { pos: [0.24, 0.28, 1.15], rotZ: -0.1 },
+                { pos: [0.0, 0.68, 1.12], rotZ: Math.PI / 2 - 0.08 },
               ],
               { castShadow: true },
             );
           } else if (sDef.id === 'bakso') {
-            // Iconic Indonesian Kedai Bakso: Wooden-Glass Cart + Gleaming Steaming Cauldron + Eating Table with Kecap/Sambal/Tissue!
+            // Iconic Indonesian Kedai Bakso: Cart squarely on ceramic veranda + Outdoor Dining Table & Grounded Bench on PLAZA y=0.16!
             const bCart = new THREE.Mesh(mats.box(1.85, 1.04, 0.84), mats.matWood);
-            bCart.position.set(0.55, 0.54, 1.45);
+            bCart.position.set(0.65, 0.54, 1.08);
             bCart.castShadow = true;
             const bGlass = new THREE.Mesh(mats.box(1.16, 0.62, 0.7), mats.matGlassClear);
-            bGlass.position.set(0.22, 1.38, 1.45);
-            // Visible bowls, noodles & meatballs inside the bakso showcase!
+            bGlass.position.set(0.32, 1.38, 1.08);
             const noodlePile = new THREE.Mesh(mats.sphere(0.16, 8, 6), mats.solid('#FACC15', 0.75));
             noodlePile.scale.set(1.2, 0.65, 1.0);
-            noodlePile.position.set(-0.08, 1.18, 1.45);
+            noodlePile.position.set(0.02, 1.18, 1.08);
             const greenSawi = new THREE.Mesh(mats.sphere(0.14, 8, 6), mats.solid('#22C55E', 0.82));
             greenSawi.scale.set(1.1, 0.6, 0.95);
-            greenSawi.position.set(0.32, 1.16, 1.42);
+            greenSawi.position.set(0.42, 1.16, 1.05);
             const bowlStack = new THREE.Mesh(mats.cyl(0.14, 0.1, 0.34, 10), mats.matWhite);
-            bowlStack.position.set(0.6, 1.24, 1.46);
-            // Gleaming stainless dandang cauldron with rising steam!
+            bowlStack.position.set(0.7, 1.24, 1.09);
             const bPot = new THREE.Mesh(mats.cyl(0.28, 0.26, 0.42, 14), mats.matChrome);
-            bPot.position.set(1.14, 1.32, 1.45);
+            bPot.position.set(1.24, 1.32, 1.08);
             const bLid = new THREE.Mesh(mats.cyl(0.29, 0.29, 0.04, 14), mats.matChrome);
-            bLid.position.set(1.14, 1.54, 1.32);
+            bLid.position.set(1.24, 1.54, 0.95);
             bLid.rotation.x = 0.45;
-            // Wooden Dining Table + Bench + Kecap, Sambal Merah & Tissue Box (inside plaza!)
-            const eatTbl = new THREE.Mesh(mats.box(1.45, 0.08, 0.76), mats.matWood);
-            eatTbl.position.set(-0.92, 0.74, 2.42);
+            bayGroup.add(bCart, bGlass, noodlePile, greenSawi, bowlStack, bPot, bLid);
+
+            // Outdoor Eating Table + Open Side Legs + Grounded Wooden Bench directly on PLAZA y=0.16!
+            const bx = bayX - 0.92;
+            const tblZ = bayFrontZ + 2.08;
+            const benchZ = bayFrontZ + 2.84;
+            const eatTbl = new THREE.Mesh(mats.box(1.42, 0.07, 0.72), mats.matWood);
+            eatTbl.position.set(bx, plazaY + SPATIAL.tableTopOffsetY, tblZ);
             eatTbl.castShadow = true;
-            const eatLegs = new THREE.Mesh(mats.box(1.25, 0.72, 0.56), mats.matDarkMetal);
-            eatLegs.position.set(-0.92, 0.36, 2.42);
+            // Open side legs (zero solid center block so diner knees/legs never clip!)
+            addInstanced(stageGroup, mats.box(0.07, SPATIAL.tableTopOffsetY, 0.62), mats.matDarkMetal, [
+              { pos: [bx - 0.6, plazaY + SPATIAL.tableTopOffsetY / 2, tblZ] },
+              { pos: [bx + 0.6, plazaY + SPATIAL.tableTopOffsetY / 2, tblZ] },
+            ]);
             const bottleSambal = new THREE.Mesh(mats.cyl(0.04, 0.045, 0.22, 8), mats.solid('#DC2626', 0.35));
-            bottleSambal.position.set(-1.12, 0.89, 2.42);
+            bottleSambal.position.set(bx - 0.2, plazaY + SPATIAL.tableTopOffsetY + 0.14, tblZ);
             const bottleKecap = new THREE.Mesh(mats.cyl(0.04, 0.045, 0.22, 8), mats.solid('#292524', 0.32));
-            bottleKecap.position.set(-0.96, 0.89, 2.42);
+            bottleKecap.position.set(bx - 0.04, plazaY + SPATIAL.tableTopOffsetY + 0.14, tblZ);
             const tissueBox = new THREE.Mesh(mats.box(0.22, 0.11, 0.13), mats.matWhite);
-            tissueBox.position.set(-0.68, 0.84, 2.44);
-            const eatBench = new THREE.Mesh(mats.box(1.38, 0.08, 0.34), mats.matWoodDark);
-            eatBench.position.set(-0.92, 0.44, 2.94);
-            bayGroup.add(
-              bCart,
-              bGlass,
-              noodlePile,
-              greenSawi,
-              bowlStack,
-              bPot,
-              bLid,
-              eatTbl,
-              eatLegs,
-              bottleSambal,
-              bottleKecap,
-              tissueBox,
-              eatBench,
-            );
-            steamOrigins.push(new THREE.Vector3(bayX + 1.14, baseY + 1.68, bayFrontZ + 1.45));
-            dinerSeats.push({ pos: new THREE.Vector3(bayX - 0.92, 0.16, bayFrontZ + 2.94), rotY: Math.PI });
+            tissueBox.position.set(bx + 0.24, plazaY + SPATIAL.tableTopOffsetY + 0.09, tblZ + 0.02);
+            // Bench seat top at exact plazaY + 0.42m + grounded steel legs touching plazaY!
+            const eatBench = new THREE.Mesh(mats.box(1.38, 0.06, 0.34), mats.matWoodDark);
+            eatBench.position.set(bx, plazaY + SPATIAL.seatTopOffsetY - 0.03, benchZ);
+            eatBench.castShadow = true;
+            addInstanced(stageGroup, mats.box(0.07, SPATIAL.seatTopOffsetY - 0.06, 0.28), mats.matDarkMetal, [
+              { pos: [bx - 0.54, plazaY + (SPATIAL.seatTopOffsetY - 0.06) / 2, benchZ] },
+              { pos: [bx + 0.54, plazaY + (SPATIAL.seatTopOffsetY - 0.06) / 2, benchZ] },
+            ]);
+            stageGroup.add(eatTbl, bottleSambal, bottleKecap, tissueBox, eatBench);
+            steamOrigins.push(new THREE.Vector3(bayX + 1.24, baseY + 1.68, bayFrontZ + 1.08));
+            dinerSeats.push(makeSeatAnchor(plazaY, bx, benchZ, Math.PI));
           }
         } else if (f >= 2) {
           // Cantilevered Balcony Slab + Wrought-Iron Balustrade (Handrail + Slender Balusters)
@@ -1308,10 +1345,25 @@ export function rebuildPlayerProperty(
       stageGroup.add(expandBoard);
     }
 
-    // Si Juragan greets & serves actively right beside the Warkop counter on the tiled veranda!
-    juraganSlot = new THREE.Vector3(-3.25, 0.58, bayFrontZ + 0.42);
+    // Record physical facility positions for Mini Cutscene camera focus!
+    facilityAnchors.set('genset_auto', new THREE.Vector3(-RUKO_WIDTH / 2 - 1.18, 1.1, RUKO_Z - 1.5));
+    facilityAnchors.set('wifi_fiber', new THREE.Vector3(5.85, roofY + 2.2, RUKO_Z - 2.25));
+    facilityAnchors.set('ac_central', new THREE.Vector3(0, roofY + 1.0, RUKO_Z - 2.75));
+    facilityAnchors.set('cctv_smart', new THREE.Vector3(0, 3.35, bayFrontZ + 0.35));
+    facilityAnchors.set('qris_pos', new THREE.Vector3(-6.4, 1.1, bayFrontZ + 2.25));
 
-    // 6 Clean Customer Queue Slots inside Plaza (z = 4.55..4.88 — 100% clear of z >= 5.25 sidewalk & terrace tables!)
+    // Si Juragan stands full-bodied inside an unstaffed Floor-1 counter (or welcomes from clear veranda if all staffed!)
+    const f1OpenNoCrew = STALLS.find(
+      (stDef) => stDef.floor === 1 && state.stalls[stDef.id]?.unlocked && !state.stalls[stDef.id]?.partnerId,
+    );
+    if (f1OpenNoCrew) {
+      const jBayX = (f1OpenNoCrew.slotIndex - 1) * 4.72;
+      juraganSlot = new THREE.Vector3(jBayX, 0.6, bayFrontZ - 0.52);
+    } else {
+      juraganSlot = new THREE.Vector3(-2.38, 0.58, bayFrontZ + 1.05);
+    }
+
+    // 6 Clean Customer Queue Slots inside Plaza (z = 4.62..4.82 — 100% clear of sidewalk & Bakso bench z=4.04!)
     queueAnchors.push(
       new THREE.Vector3(-4.8, 0.16, 4.68),
       new THREE.Vector3(-2.9, 0.16, 4.82),
@@ -1322,10 +1374,10 @@ export function rebuildPlayerProperty(
     );
   }
 
-  // Batch static shop props before any stage-pop scale animation!
+  // Batch static shop props before any stage construction animation!
   batchStaticGroup(stageGroup, 'batch_player_stage');
 
-  // Elastic construction pop-in when upgrading visual stage!
+  // Elastic construction pop-in fallback when no cinematic director overrides it
   if (animateStagePop) {
     stageGroup.scale.set(0.05, 0.05, 0.05);
     popAnimations.push({ obj: stageGroup, progress: 0 });
@@ -1333,12 +1385,15 @@ export function rebuildPlayerProperty(
 
   return {
     stallPositions,
+    bayDoorAnchors,
+    facilityAnchors,
     queueAnchors,
     steamOrigins,
     crewSlots,
     juraganSlot,
     dinerSeats,
     barberPole,
+    stageGroup,
   };
 }
 

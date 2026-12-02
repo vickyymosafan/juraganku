@@ -459,6 +459,19 @@ impl WasmWorldSim {
         self.inner.force_apill_phase(phase_code);
     }
 
+    pub fn set_parked_obstacle(
+        &mut self,
+        slot: u8,
+        active: bool,
+        x: f32,
+        z: f32,
+        half_length: f32,
+        half_width: f32,
+    ) {
+        self.inner
+            .set_parked_obstacle(slot, active, x, z, half_length, half_width);
+    }
+
     pub fn spawn_coin_burst(&mut self, wx: f32, wy: f32, wz: f32, count: u32) {
         self.inner.spawn_coin_burst(wx, wy, wz, count);
     }

@@ -20,41 +20,46 @@ import * as THREE from 'three';
  * - Permukiman Selatan         : z >= +31.5
  */
 export const SPATIAL = {
-  // Roadway & Left-Hand Indonesian Traffic (Lajur Kiri!)
-  roadCenterZ: 10.0,
-  roadMinZ: 7.25,
-  roadMaxZ: 12.75,
+  // Roadway & Left-Hand Indonesian Traffic (5 Non-Overlapping Z Corridors!)
+  roadCenterZ: 10.6,
+  roadMinZ: 7.0,
+  roadMaxZ: 14.2,
+  roadDividerZ: 10.95,
   roadSurfaceY: 0.08,
 
   // Eastbound travels -> +X on the NORTH half (driver's LEFT side in Indonesia!)
-  eastboundCarZ: 9.05,
-  eastboundMotorZ: 8.25,
+  eastboundMotorZ: 8.48,
+  eastboundCarZ: 10.02,
   eastboundStopX: -4.25,
 
   // Westbound travels <- -X on the SOUTH half (driver's LEFT side in Indonesia!)
-  westboundCarZ: 10.95,
-  westboundMotorZ: 11.82,
+  westboundCarZ: 11.9,
+  westboundMotorZ: 13.45,
   westboundStopX: 4.25,
 
   // Crosswalk & APILL Poles (wider clear aperture so arms NEVER block Gerobak/Ruko!)
   crosswalkHalfX: 2.1,
   apillNorthPoleX: 3.55,
-  apillNorthPoleZ: 7.06,
+  apillNorthPoleZ: 6.92,
   apillSouthPoleX: -3.55,
-  apillSouthPoleZ: 12.94,
+  apillSouthPoleZ: 14.3,
 
   // Obstacle-Free Sidewalks
   sidewalkSurfaceY: 0.16,
-  northSidewalkZ: 6.12,
-  northCurbWaitZ: 6.66,
-  southSidewalkZ: 14.1,
-  southCurbWaitZ: 13.34,
+  northSidewalkZ: 5.95,
+  northCurbWaitZ: 6.55,
+  southSidewalkZ: 15.05,
+  southCurbWaitZ: 14.52,
 
-  // Dedicated Curbside Bays (100% separated from sidewalk pedestrians & planters!)
-  ojolBayX: -6.8,
-  ojolBayZ: 7.62,
-  grosirBayX: 7.6,
-  grosirBayZ: 7.62,
+  // Dedicated Curbside Bays (100% separated from sidewalk pedestrians & moving lanes!)
+  ojolBayX: -7.6,
+  ojolBayZ: 7.42,
+  grosirBayX: 7.8,
+  grosirBayZ: 7.72,
+
+  // Standard ergonomic seat surface height above standing floor for `sit_chill` rig
+  seatTopOffsetY: 0.42,
+  tableTopOffsetY: 0.72,
 
   // Cross Streets (Continuous Through-Roads — zero dead ends!)
   westRoadX: -24.5,
@@ -99,23 +104,23 @@ export const STATIC_OBSTACLES: CircleZone[] = [
  */
 export function getSurfaceHeight(x: number, z: number, propertyStage = 0): number {
   // Smooth curb ramp transitions entering/leaving Jl. Kalibaru Raya
-  if (z >= 7.35 && z <= 12.65) {
+  if (z >= 7.1 && z <= 14.1) {
     return SPATIAL.roadSurfaceY;
   }
-  if (z > 7.05 && z < 7.35) {
-    const t = (z - 7.05) / 0.3;
+  if (z > 6.85 && z < 7.1) {
+    const t = (z - 6.85) / 0.25;
     return THREE.MathUtils.lerp(SPATIAL.sidewalkSurfaceY, SPATIAL.roadSurfaceY, t);
   }
-  if (z > 12.65 && z < 12.95) {
-    const t = (12.95 - z) / 0.3;
+  if (z > 14.1 && z < 14.35) {
+    const t = (14.35 - z) / 0.25;
     return THREE.MathUtils.lerp(SPATIAL.sidewalkSurfaceY, SPATIAL.roadSurfaceY, t);
   }
 
   // North & South Sidewalks
-  if (z >= 5.15 && z <= 7.05 && Math.abs(x) <= 23.0) {
+  if (z >= 5.15 && z <= 6.85 && Math.abs(x) <= 23.0) {
     return SPATIAL.sidewalkSurfaceY;
   }
-  if (z >= 12.95 && z <= 15.45) {
+  if (z >= 14.35 && z <= 15.65) {
     return SPATIAL.sidewalkSurfaceY;
   }
 
@@ -173,4 +178,17 @@ export function computeObstacleAvoidance(
     }
   }
   return out;
+}
+
+/**
+ * Computes an exact zero-clipping seated character anchor given the standing floor elevation.
+ * Pairs with `sit_chill` (`hipY = 0.85`, `bodyRootY = -0.34`, seat top at `floorY + 0.42m`).
+ */
+export function makeSeatAnchor(
+  floorY: number,
+  x: number,
+  z: number,
+  rotY: number,
+): { pos: THREE.Vector3; rotY: number } {
+  return { pos: new THREE.Vector3(x, floorY, z), rotY };
 }

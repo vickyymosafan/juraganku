@@ -31,7 +31,6 @@ interface VehicleVisual {
 export interface ActiveRushOrder {
   kind: 'ojol' | 'vip';
   group: THREE.Group;
-  ring: THREE.Mesh;
   beacon: THREE.Mesh;
   active: boolean;
   timer: number;
@@ -66,6 +65,8 @@ interface CrewActor {
   rig: ArticulatedHumanRig;
   animator: HumanAnimator;
   handoverTimer: number;
+  walkInTimer: number;
+  homePos: THREE.Vector3;
   seed: number;
 }
 
@@ -209,7 +210,7 @@ export class DistrictCharacters {
       opacity: 0.88,
     });
     this.queueRingMat.userData.shared = true;
-    this.queueRingsInst = new THREE.InstancedMesh(this.mats.ring(0.42, 0.6, 20), this.queueRingMat, 8);
+    this.queueRingsInst = new THREE.InstancedMesh(this.mats.ring(0.36, 0.5, 20), this.queueRingMat, 8);
     this.queueRingsInst.count = 0;
     this.queueRingsInst.frustumCulled = false;
     this.queueRingsInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -398,9 +399,9 @@ export class DistrictCharacters {
         },
         prop: 'clipboard',
       },
-      // Taman Warga Citizens (seated squarely on SW backed wooden park bench + standing by fountain!)
+      // Taman Warga Citizens (seated squarely on SW backed wooden park bench, innerPlaza top y=0.185!)
       {
-        pos: [32.72, 0.22, -6.72],
+        pos: [32.72, 0.185, -6.72],
         rotY: Math.PI * 0.75,
         anim: 'sit_chill',
         appearance: {
@@ -767,7 +768,6 @@ export class DistrictCharacters {
           headwear: hw,
           headwearColor: hw === 'hijab' ? '#0F766E' : pDef.shirtColor,
           hasApron: true,
-          behindCounter: true,
         },
         this.mats,
       );
@@ -776,7 +776,15 @@ export class DistrictCharacters {
       attachCarriedProp(crewRig, stallId === 'bakso' ? 'ladle' : stallId === 'warkop' ? 'cup' : null, this.mats);
       const animator = this.humanLib.createAnimator(crewRig, 'serve_cook', idx * 0.65);
       this.crewGroup.add(crewRig.group);
-      this.crewActors.push({ stallId, rig: crewRig, animator, handoverTimer: 0, seed: idx * 2.3 });
+      this.crewActors.push({
+        stallId,
+        rig: crewRig,
+        animator,
+        handoverTimer: 0,
+        walkInTimer: 0,
+        homePos: pos.clone(),
+        seed: idx * 2.3,
+      });
       idx++;
     }
 
@@ -963,12 +971,14 @@ export class DistrictCharacters {
     let scoWIdx = 0;
     for (let i = 0; i < this.vehicles.length; i++) {
       const v = this.vehicles[i];
-      const base = i * 8;
+      const base = i * 9;
       const vx = veh[base];
       const vy = veh[base + 1];
       const wheelRot = veh[base + 3];
+      const vz = veh[base + 8] || v.laneZ;
       v.group.position.x = vx;
       v.group.position.y = vy;
+      v.group.position.z = vz;
 
       const rotY = v.dir === 1 ? 0 : Math.PI;
       this.scratchEuler.set(0, rotY, wheelRot, 'YXZ');
@@ -976,7 +986,7 @@ export class DistrictCharacters {
       const targetInst = v.isMotor ? this.scooterWheelsInst : this.carWheelsInst;
       for (let wi = 0; wi < v.wheelOffsets.length; wi++) {
         const [ox, oy, oz] = v.wheelOffsets[wi];
-        this.scratchVec3.set(vx + v.dir * ox, vy - SPATIAL.roadSurfaceY + oy, v.laneZ + v.dir * oz);
+        this.scratchVec3.set(vx + v.dir * ox, vy - SPATIAL.roadSurfaceY + oy, vz + v.dir * oz);
         this.scratchMat4.compose(this.scratchVec3, this.scratchQuat, this.scratchScale3);
         const wSlot = v.isMotor ? scoWIdx++ : carWIdx++;
         targetInst.setMatrixAt(wSlot, this.scratchMat4);
@@ -1286,34 +1296,26 @@ export class DistrictCharacters {
 
   /**
    * Interactive Rush Order (Ojol / VIP) — ALWAYS parks cleanly in the painted
-   * `OJOL DROP-OFF` asphalt bay (`x = -6.8, z = 7.62, y = 0.08`) with lowered foot & kickstand!
-   * ZERO clipping with north sidewalk pedestrians (`z = 6.12`), planters (`z = 4.65`), or APILL poles!
+   * `OJOL DROP-OFF` asphalt bay (`x = -7.6, z = 7.42, y = 0.08`) with lowered foot & kickstand!
+   * Zero oversized ground ring; registered as a 2D AABB parked obstacle in Rust WorldSim!
    */
   private initRushOrderActor(): ActiveRushOrder {
     const g = new THREE.Group();
     g.name = 'interactive_rush_order';
 
-    const ring = new THREE.Mesh(
-      this.mats.ring(0.75, 1.02, 24),
-      new THREE.MeshBasicMaterial({ color: '#10B981', side: THREE.DoubleSide, transparent: true, opacity: 0.85 }),
-    );
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.025;
-    g.add(ring);
-
     const ojolBuilt = this.buildScooterRig('ojol', '#16A34A', '#16A34A', '#16A34A', true);
     this.ojolActorModel = ojolBuilt.group;
-    this.ojolActorModel.rotation.y = 0.08; // Parked parallel along north curb facing +X (Eastbound Lajur Kiri!)
+    this.ojolActorModel.rotation.y = 0.04; // Parked parallel inside north drop-off bay facing +X
     g.add(this.ojolActorModel);
 
     const vipBuilt = this.buildScooterRig('vip', '#F59E0B', '#D97706', '#EAB308', true);
     this.vipActorModel = vipBuilt.group;
-    this.vipActorModel.rotation.y = 0.08;
+    this.vipActorModel.rotation.y = 0.04;
     this.vipActorModel.visible = false;
     g.add(this.vipActorModel);
 
     const beacon = new THREE.Mesh(this.sharedBeaconGeo, this.sharedBeaconMat);
-    beacon.scale.set(1.45, 1.45, 1.45);
+    beacon.scale.set(1.35, 1.35, 1.35);
     beacon.position.y = 2.65;
 
     const hitbox = new THREE.Mesh(this.mats.cyl(1.25, 1.25, 3.1, 10), this.sharedHitboxMat);
@@ -1336,7 +1338,6 @@ export class DistrictCharacters {
     return {
       kind: 'ojol',
       group: g,
-      ring,
       beacon,
       active: false,
       timer: 0,
@@ -1348,13 +1349,12 @@ export class DistrictCharacters {
   public previewRushOrder(kind: 'ojol' | 'vip' = 'ojol', x: number = SPATIAL.ojolBayX) {
     const ro = this.rushOrder;
     ro.kind = kind;
-    // Clamp strictly inside the painted Ojol Drop-Off bay so Ojol NEVER clips sidewalks or planters!
+    // Clamp strictly inside the painted Ojol Drop-Off bay so Ojol NEVER clips sidewalks or moving traffic!
     const safeX = THREE.MathUtils.clamp(x, SPATIAL.ojolBayX - 0.55, SPATIAL.ojolBayX + 0.55);
     ro.position.set(safeX, SPATIAL.roadSurfaceY, SPATIAL.ojolBayZ);
     ro.group.position.copy(ro.position);
     this.ojolActorModel.visible = kind === 'ojol';
     this.vipActorModel.visible = kind === 'vip';
-    (ro.ring.material as THREE.MeshBasicMaterial).color.set(kind === 'vip' ? '#F59E0B' : '#10B981');
     this.rushHitbox.userData.pick = {
       kind,
       id: 'rush_order',
@@ -1364,6 +1364,17 @@ export class DistrictCharacters {
     ro.active = true;
     ro.timer = 60;
     ro.group.visible = true;
+    this.worldSim.set_parked_obstacle(0, true, safeX, SPATIAL.ojolBayZ, 1.05, 0.42);
+  }
+
+  public triggerCrewWalkIn(stallId?: string) {
+    for (const crew of this.crewActors) {
+      if (stallId && crew.stallId !== stallId) continue;
+      crew.walkInTimer = 1.6;
+      crew.rig.group.position.set(crew.homePos.x - 1.15, crew.homePos.y, crew.homePos.z);
+      crew.rig.group.rotation.y = Math.PI / 2;
+      crew.animator.setState('walk', 0.16);
+    }
   }
 
   /**
@@ -1395,6 +1406,7 @@ export class DistrictCharacters {
     this.rushOrder.active = false;
     this.rushOrder.group.visible = false;
     this.rushOrder.cooldown = 16 + Math.random() * 8;
+    this.worldSim.set_parked_obstacle(0, false, 0, 0, 1, 0.4);
     return kind;
   }
 
@@ -1406,6 +1418,7 @@ export class DistrictCharacters {
     hasStock: boolean,
     trafficLight: TrafficLightSystem,
     mascotCat?: THREE.Group,
+    grosirTruckParked = false,
   ) {
     const clampedDt = Math.min(dt, 0.08);
 
@@ -1422,7 +1435,24 @@ export class DistrictCharacters {
     this.juraganAnimator.update(clampedDt);
 
     for (const crew of this.crewActors) {
-      if (crew.handoverTimer > 0) {
+      if (crew.walkInTimer > 0) {
+        crew.walkInTimer -= clampedDt;
+        const t = Math.max(0, Math.min(1, 1 - crew.walkInTimer / 1.6));
+        if (t < 0.72) {
+          const p = t / 0.72;
+          crew.rig.group.position.x = THREE.MathUtils.lerp(crew.homePos.x - 1.15, crew.homePos.x, p);
+          crew.rig.group.rotation.y = Math.PI / 2;
+        } else {
+          crew.rig.group.position.copy(crew.homePos);
+          crew.rig.group.rotation.y = lerpAngle(crew.rig.group.rotation.y, 0, Math.min(1, clampedDt * 12));
+          crew.animator.setState('drama_celebrate', 0.16);
+        }
+        if (crew.walkInTimer <= 0) {
+          crew.rig.group.position.copy(crew.homePos);
+          crew.rig.group.rotation.y = 0;
+          crew.animator.setState('serve_cook', 0.24);
+        }
+      } else if (crew.handoverTimer > 0) {
         crew.handoverTimer -= clampedDt;
         if (crew.handoverTimer <= 0) {
           crew.animator.setState('serve_cook', 0.25);
@@ -1508,16 +1538,16 @@ export class DistrictCharacters {
       }
     }
 
-    // 5-7 & 9: Pedestrians, LHT Vehicles, APILL Traffic Light & Coins computed in Rust WASM!
+    // 5-7 & 9: Sync parked Ojol/Grosir obstacles into Rust WASM, then step 2D AABB traffic & pedestrians!
+    const ro = this.rushOrder;
+    this.worldSim.set_parked_obstacle(0, ro.active, ro.position.x, SPATIAL.ojolBayZ, 1.05, 0.42);
+    this.worldSim.set_parked_obstacle(1, grosirTruckParked, SPATIAL.grosirBayX, SPATIAL.grosirBayZ, 1.92, 0.78);
     this.worldSim.step(clampedDt, elapsed);
     this.syncWorldSimFromWasm(trafficLight, elapsed);
 
     // 8. Rush Order (Ojol/VIP parked cleanly inside painted Ojol Drop-Off Bay!)
-    const ro = this.rushOrder;
     if (ro.active) {
       ro.timer -= clampedDt;
-      const pulse = 1 + Math.sin(elapsed * 6.2) * 0.14;
-      ro.ring.scale.set(pulse, pulse, 1);
       ro.beacon.position.y = 2.68 + Math.sin(elapsed * 5.0) * 0.18;
       ro.beacon.rotation.y = elapsed * 2.8;
       const idleY = Math.sin(elapsed * 22) * 0.008;
@@ -1527,6 +1557,7 @@ export class DistrictCharacters {
         ro.active = false;
         ro.group.visible = false;
         ro.cooldown = storyChapter >= 1 ? 12 : 22;
+        this.worldSim.set_parked_obstacle(0, false, 0, 0, 1, 0.4);
       }
     } else if (hasStock) {
       ro.cooldown -= clampedDt;
