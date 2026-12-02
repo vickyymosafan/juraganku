@@ -6,7 +6,13 @@ import { ProceduralHDRI } from '../../scene/engine/ProceduralHDRI';
 import { batchStaticGroup } from '../../scene/engine/StaticBatcher';
 import { disposeGroupChildren, MaterialLibrary } from '../../scene/materials';
 import { PostProcessingPipeline } from '../../scene/postfx/PostProcessingPipeline';
-import { createSkyDome, type RiverWaterHandles, type SkyDomeHandles } from '../../scene/shaders';
+import {
+  createSkyDome,
+  createSteamEmitter,
+  type RiverWaterHandles,
+  type SkyDomeHandles,
+  type SteamParticleHandles,
+} from '../../scene/shaders';
 import { SITUBONDO_BUILDINGS } from './catalog';
 import { buildSitubondoHeroBuildings } from './SitubondoBuildings';
 import { buildSitubondoOuterBuildings } from './SitubondoBuildingsOuter';
@@ -47,6 +53,11 @@ export class SitubondoScene3D {
   private sunLight: THREE.DirectionalLight;
   private hemiLight: THREE.HemisphereLight;
   private canalWater: RiverWaterHandles;
+  private bundaranFountainJet: THREE.Mesh;
+  private promenadeFountainJets: THREE.Mesh[] = [];
+  private steam: SteamParticleHandles;
+  private steamOrigins: THREE.Vector3[] = [];
+  private barberPole: THREE.Object3D | null = null;
   private traffic: SitubondoTrafficSystem;
 
   private worldRoot = new THREE.Group();
@@ -107,10 +118,10 @@ export class SitubondoScene3D {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
-    // 2. Scene, SkyDome & Atmospheric Horizon Fog
+    // 2. Scene, SkyDome & Crisp Atmospheric Horizon Fog (calibrated for 110m Situbondo overview!)
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#C9EAFA');
-    this.scene.fog = new THREE.FogExp2('#C9EAFA', 0.0029);
+    this.scene.fog = new THREE.FogExp2('#C9EAFA', 0.00125);
 
     this.skyDome = createSkyDome();
     this.skyDome.mesh.scale.setScalar(2.4);
@@ -144,13 +155,13 @@ export class SitubondoScene3D {
     this.hemiLight.position.set(0, 80, 0);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight('#FFF5DC', 2.2);
+    this.sunLight = new THREE.DirectionalLight('#FFF5DC', 2.4);
     this.sunLight.position.set(58, 76, 46);
     this.sunLight.castShadow = true;
-    // Context7 city generator best practice: suppress shadow acne with normalBias so small objects keep crisp shadows
-    this.sunLight.shadow.normalBias = 0.045;
-    this.sunLight.shadow.bias = -0.00018;
-    this.sunLight.shadow.radius = 1.6;
+    // Context7 city generator best practice: crisp grounded shadows matching Map 1 Distrik Kalibaru!
+    this.sunLight.shadow.normalBias = 0.024;
+    this.sunLight.shadow.bias = -0.0002;
+    this.sunLight.shadow.radius = 1.75;
     this.sunLight.shadow.mapSize.set(2048, 2048);
     this.scene.add(this.sunLight);
     this.fitSunShadowFrustum();
@@ -162,13 +173,23 @@ export class SitubondoScene3D {
 
     const roadsRes = buildSitubondoRoadsAndCanal(this.worldRoot, this.mats, this.pickables);
     this.canalWater = roadsRes.canalWater;
+    this.bundaranFountainJet = roadsRes.bundaranFountainJet;
     this.customDisposables.push(...roadsRes.disposables);
 
     const heroRes = buildSitubondoHeroBuildings(this.worldRoot, this.mats, this.pickables);
     this.festivalGroup = heroRes.festivalGroup;
+    this.promenadeFountainJets = heroRes.promenadeFountainJets;
+    this.steamOrigins.push(...heroRes.steamOrigins);
     this.customDisposables.push(...heroRes.disposables);
 
     const outerRes = buildSitubondoOuterBuildings(this.worldRoot, this.mats, this.pickables);
+    this.steamOrigins.push(...outerRes.steamOrigins);
+    this.barberPole = outerRes.barberPole;
+
+    // Live Rising Culinary Steam Emitter (Pentol Bakar Arief, Seblak Rakyat, RM Padang, Depot Sari Asih!)
+    this.steam = createSteamEmitter(40);
+    this.steam.setOrigins(this.steamOrigins);
+    this.scene.add(this.steam.points);
 
     // Merge project upgrade groups from Hero & Outer builders
     for (const src of [heroRes.upgradeGroups, outerRes.upgradeGroups]) {
@@ -280,10 +301,10 @@ export class SitubondoScene3D {
       this.renderer.shadowMap.enabled = false;
       this.sunLight.castShadow = false;
     } else if (q === 'balanced') {
-      this.renderer.setPixelRatio(Math.min(dpr, 1.15));
+      this.renderer.setPixelRatio(Math.min(dpr, 1.2));
       this.renderer.shadowMap.enabled = true;
       this.sunLight.castShadow = true;
-      this.sunLight.shadow.mapSize.set(1024, 1024);
+      this.sunLight.shadow.mapSize.set(2048, 2048);
     } else {
       this.renderer.setPixelRatio(Math.min(dpr, 1.45));
       this.renderer.shadowMap.enabled = true;
@@ -389,24 +410,27 @@ export class SitubondoScene3D {
     }
 
     this.sunLight.color.copy(sunCol);
-    this.sunLight.intensity = THREE.MathUtils.lerp(2.25, 0.68, nightFactor);
-    this.hemiLight.intensity = THREE.MathUtils.lerp(0.92, 0.42, nightFactor);
-    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.06, 0.92, nightFactor);
+    this.sunLight.intensity = THREE.MathUtils.lerp(2.42, 0.65, nightFactor);
+    this.hemiLight.intensity = THREE.MathUtils.lerp(0.74, 0.36, nightFactor);
+    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.06, 0.94, nightFactor);
 
     const atmo = this.hdri.update(this.scene, this.sunLight, this.hemiLight, h, 'sunny', false);
     this.sunLight.position.set(Math.sin(sunAz) * 78, sunY, Math.cos(sunAz) * 58);
     this.fitSunShadowFrustum();
     this.skyDome.update(this.elapsed, this.sunLight.position, zenith, horizon, sunCol, nightFactor * 0.9, 0.36);
     this.canalWater.update(this.elapsed, this.sunLight.position, horizon, sunCol, nightFactor);
-    const glowBoost = Math.max(nightFactor, this.store.state.festivalTimer > 0 ? 0.85 : 0);
+    const glowBoost = Math.max(nightFactor, this.store.state.festivalTimer > 0 ? 0.88 : 0);
     this.glowHalos.setLighting(glowBoost, this.renderer.getPixelRatio(), false);
     this.postfx.setBloomAtmosphere(nightFactor, atmo.sunsetFactor);
 
-    // Warm window & lamp emission at dusk/night or during Festival!
+    // Warm window, shopfront & lamp emission at dusk/night or during Festival!
     for (const m of this.mats.nightEmissiveMaterials) {
-      m.emissiveIntensity = THREE.MathUtils.lerp(0.18, 1.35, glowBoost);
+      m.emissiveIntensity = THREE.MathUtils.lerp(0.22, 1.45, glowBoost);
     }
-    this.mats.matLampBulb.emissiveIntensity = THREE.MathUtils.lerp(0.35, 1.9, glowBoost);
+    for (const m of this.mats.neighborhoodLampMaterials) {
+      m.emissiveIntensity = THREE.MathUtils.lerp(0.16, 1.55, glowBoost);
+    }
+    this.mats.matLampBulb.emissiveIntensity = THREE.MathUtils.lerp(0.4, 2.2, glowBoost);
   }
 
   private exposeQaAndDiagnostics() {
@@ -585,6 +609,18 @@ export class SitubondoScene3D {
     this.traffic.syncConvoyOffer(this.store.state.activeConvoys);
     this.traffic.update(dt, this.elapsed);
 
+    // Animate Bundaran & Promenade Dancing Fountain Jets + Culinary Steam + Zibond Barber Pole!
+    const jetPulse = 1 + Math.sin(this.elapsed * 5.2) * 0.14;
+    this.bundaranFountainJet.scale.set(1, jetPulse, 1);
+    this.bundaranFountainJet.rotation.y += dt * 0.9;
+    this.promenadeFountainJets.forEach((jet, idx) => {
+      const p = 1 + Math.sin(this.elapsed * 6.0 + idx * 1.4) * 0.22;
+      jet.scale.set(1, p, 1);
+      jet.rotation.y -= dt * 1.1;
+    });
+    if (this.barberPole) this.barberPole.rotation.y += dt * 3.2;
+    this.steam.update(this.elapsed);
+
     if (this.glideTarget && this.glidePos) {
       const a = 1 - Math.exp(-5.0 * dt);
       this.controls.target.lerp(this.glideTarget, a);
@@ -629,6 +665,8 @@ export class SitubondoScene3D {
     this.glowHalos.dispose();
     this.hdri.dispose();
     this.traffic.dispose();
+    this.steam.dispose();
+    this.scene.remove(this.steam.points);
     disposeGroupChildren(this.worldRoot);
     this.scene.remove(this.worldRoot);
     for (const d of this.customDisposables) d.dispose();
