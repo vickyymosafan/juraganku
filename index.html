@@ -116,6 +116,9 @@
 
               <!-- Compact Right Controls -->
               <div class="topbar-right">
+                <button type="button" id="btn-map-switcher-kalibaru" class="map-switch-pill" title="Pindah Peta Kota (Kalibaru / Situbondo)" aria-label="Pindah peta kota">
+                  🗺️ <span class="hide-mobile">Peta</span>
+                </button>
                 <button type="button" id="btn-music" class="icon-pill is-on" title="Musik Latar" aria-label="Toggle musik latar" aria-pressed="true">🎵</button>
                 <button type="button" id="btn-sound" class="icon-pill hide-mobile" title="Efek Suara" aria-label="Toggle efek suara" aria-pressed="true">🔊</button>
                 <button type="button" id="btn-notif" class="icon-pill bell-btn" title="Drama Warga" aria-label="Drama Warga">
@@ -274,6 +277,9 @@
             </nav>
           </div>
         </div>
+
+        <!-- Dedicated HUD Layer for Map 2: Alun-Alun Situbondo -->
+        <div id="situbondo-hud-layer" class="hud-layer situbondo-hud-layer" hidden></div>
       </main>
 
       <!-- Mandatory Anti-AFK Away Report Modal -->
@@ -418,6 +424,38 @@
       <dialog id="event-dialog" class="event-dialog" closedby="closerequest" aria-labelledby="event-title">
         <span class="sheet-handle" aria-hidden="true"></span>
         <div id="event-dialog-inner" class="event-dialog-inner"></div>
+      </dialog>
+
+      <!-- Native Modal Dialog for Map 2: Alun-Alun Situbondo Panels -->
+      <dialog id="situbondo-dialog" class="panel-dialog" closedby="any" aria-labelledby="stb-dialog-title">
+        <span class="sheet-handle" aria-hidden="true"></span>
+        <div class="panel-header">
+          <div class="panel-title-group">
+            <span id="stb-dialog-icon" class="panel-icon" aria-hidden="true">🏛️</span>
+            <div>
+              <h1 id="stb-dialog-title" class="panel-title">Alun-Alun Situbondo</h1>
+              <p id="stb-dialog-subtitle" class="panel-subtitle"></p>
+            </div>
+          </div>
+          <button type="button" id="stb-dialog-close" class="panel-close" aria-label="Tutup panel Situbondo">✕</button>
+        </div>
+        <div id="stb-dialog-body" class="panel-body"></div>
+      </dialog>
+
+      <!-- Multi-Map City Switcher Modal (Modern Web Guidance light-dismiss dialog) -->
+      <dialog id="map-switcher-dialog" class="panel-dialog map-switcher-dialog" closedby="any" aria-labelledby="map-switcher-title">
+        <span class="sheet-handle" aria-hidden="true"></span>
+        <div class="panel-header">
+          <div class="panel-title-group">
+            <span class="panel-icon" aria-hidden="true">🗺️</span>
+            <div>
+              <h1 id="map-switcher-title" class="panel-title">Pilih Peta Kota Nusantara</h1>
+              <p class="panel-subtitle">Progres setiap kota tersimpan terpisah — peta lama tetap utuh</p>
+            </div>
+          </div>
+          <button type="button" id="map-switcher-close" class="panel-close" aria-label="Tutup pemilih peta">✕</button>
+        </div>
+        <div id="map-switcher-list" class="panel-body"></div>
       </dialog>
 
       <!-- Toast Notifications Region -->

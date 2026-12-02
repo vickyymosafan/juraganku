@@ -1,0 +1,642 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import type { GraphicsQuality } from '../../game/types';
+import { GlowHaloSystem } from '../../scene/engine/GlowHaloSystem';
+import { ProceduralHDRI } from '../../scene/engine/ProceduralHDRI';
+import { batchStaticGroup } from '../../scene/engine/StaticBatcher';
+import { disposeGroupChildren, MaterialLibrary } from '../../scene/materials';
+import { PostProcessingPipeline } from '../../scene/postfx/PostProcessingPipeline';
+import { createSkyDome, type RiverWaterHandles, type SkyDomeHandles } from '../../scene/shaders';
+import { SITUBONDO_BUILDINGS } from './catalog';
+import { buildSitubondoHeroBuildings } from './SitubondoBuildings';
+import { buildSitubondoOuterBuildings } from './SitubondoBuildingsOuter';
+import { buildSitubondoRoadsAndCanal } from './SitubondoRoads';
+import { SITUBONDO_CAMERA_PRESETS, SITUBONDO_SPATIAL } from './SitubondoSpatial';
+import { SitubondoTrafficSystem } from './SitubondoTraffic';
+import type { SitubondoStore } from './store';
+import type { SitubondoBuildingId, SitubondoPick, SitubondoProjectId } from './types';
+
+export interface SitubondoSceneCallbacks {
+  onPick?: (pick: SitubondoPick) => void;
+  onHover?: (pick: SitubondoPick | null, clientX: number, clientY: number) => void;
+}
+
+/**
+ * Dedicated 3D Engine for Map 2: Alun-Alun Situbondo.
+ * Implements Context7 Three.js r174+ standards:
+ * - Tight cityBounds shadow frustum projection for DirectionalLight + normalBias
+ * - Batched static architecture + InstancedMesh foliage/housing
+ * - Complete GPU resource disposal on map switch (InstancedMesh.dispose, textures, geometries, renderer)
+ * - Window diagnostics (`__SCENE_READY__`, `__SCENE_DIAGNOSTICS__`) for automated per-building visual audit
+ */
+export class SitubondoScene3D {
+  private canvas: HTMLCanvasElement;
+  private labelsLayer: HTMLDivElement;
+  private store: SitubondoStore;
+  private cb: SitubondoSceneCallbacks;
+
+  private renderer: THREE.WebGLRenderer;
+  private scene: THREE.Scene;
+  private camera: THREE.PerspectiveCamera;
+  private controls: OrbitControls;
+  private mats: MaterialLibrary;
+  private hdri: ProceduralHDRI;
+  private skyDome: SkyDomeHandles;
+  private glowHalos: GlowHaloSystem;
+  private postfx: PostProcessingPipeline;
+  private sunLight: THREE.DirectionalLight;
+  private hemiLight: THREE.HemisphereLight;
+  private canalWater: RiverWaterHandles;
+  private traffic: SitubondoTrafficSystem;
+
+  private worldRoot = new THREE.Group();
+  private pickables: THREE.Object3D[] = [];
+  private upgradeGroups: Partial<Record<SitubondoProjectId, THREE.Group[]>> = {};
+  private festivalGroup: THREE.Group;
+  private customDisposables: { dispose: () => void }[] = [];
+
+  // Selection highlight ring around currently focused building
+  private highlightRing: THREE.Mesh;
+
+  // Smooth camera glide targets
+  private glideTarget: THREE.Vector3 | null = null;
+  private glidePos: THREE.Vector3 | null = null;
+
+  // Floating Pantura Bus Pill
+  private busPillEl: HTMLDivElement;
+  private scratchVec = new THREE.Vector3();
+
+  // Raycasting
+  private raycaster = new THREE.Raycaster();
+  private pointerNdc = new THREE.Vector2();
+  private pointerDownPos = { x: 0, y: 0 };
+  private dragged = false;
+  private lastHoverAt = 0;
+
+  // Loop
+  private rafId = 0;
+  private lastTime = 0;
+  private elapsed = 0;
+  private renderPaused = false;
+  private qaHourOverride: number | null = null;
+
+  constructor(
+    canvas: HTMLCanvasElement,
+    labelsLayer: HTMLDivElement,
+    store: SitubondoStore,
+    cb: SitubondoSceneCallbacks,
+  ) {
+    this.canvas = canvas;
+    this.labelsLayer = labelsLayer;
+    this.store = store;
+    this.cb = cb;
+
+    const w = canvas.clientWidth || window.innerWidth;
+    const h = canvas.clientHeight || window.innerHeight;
+
+    // 1. Renderer
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      powerPreference: 'high-performance',
+      alpha: false,
+    });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.06;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+
+    // 2. Scene, SkyDome & Atmospheric Horizon Fog
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color('#C9EAFA');
+    this.scene.fog = new THREE.FogExp2('#C9EAFA', 0.0029);
+
+    this.skyDome = createSkyDome();
+    this.skyDome.mesh.scale.setScalar(2.4);
+    this.scene.add(this.skyDome.mesh);
+
+    // 3. Camera & OrbitControls
+    const aspect = w / Math.max(1, h);
+    this.camera = new THREE.PerspectiveCamera(aspect < 0.75 ? 52 : 42, aspect, 0.8, 520);
+    const ov = SITUBONDO_CAMERA_PRESETS.overview;
+    this.camera.position.set(ov.pos[0], ov.pos[1], ov.pos[2]);
+
+    this.controls = new OrbitControls(this.camera, canvas);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.075;
+    this.controls.screenSpacePanning = false;
+    this.controls.minDistance = 14;
+    this.controls.maxDistance = 165;
+    this.controls.minPolarAngle = 0.22;
+    this.controls.maxPolarAngle = Math.PI / 2.22;
+    this.controls.target.set(ov.target[0], ov.target[1], ov.target[2]);
+    this.controls.update();
+
+    this.controls.addEventListener('start', () => {
+      this.glideTarget = null;
+      this.glidePos = null;
+    });
+
+    // 4. Lighting + Procedural HDRI (Context7 cityBounds dynamic shadow frustum!)
+    this.hdri = new ProceduralHDRI(this.renderer);
+    this.hemiLight = new THREE.HemisphereLight('#FFFDF4', '#6E8A5E', 0.88);
+    this.hemiLight.position.set(0, 80, 0);
+    this.scene.add(this.hemiLight);
+
+    this.sunLight = new THREE.DirectionalLight('#FFF5DC', 2.2);
+    this.sunLight.position.set(58, 76, 46);
+    this.sunLight.castShadow = true;
+    // Context7 city generator best practice: suppress shadow acne with normalBias so small objects keep crisp shadows
+    this.sunLight.shadow.normalBias = 0.045;
+    this.sunLight.shadow.bias = -0.00018;
+    this.sunLight.shadow.radius = 1.6;
+    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.scene.add(this.sunLight);
+    this.fitSunShadowFrustum();
+
+    // 5. Build Real-World Situbondo Roads, Bundaran, Canal & All 22 Audited Buildings!
+    this.mats = new MaterialLibrary();
+    this.worldRoot.name = 'alun_alun_situbondo_world';
+    this.scene.add(this.worldRoot);
+
+    const roadsRes = buildSitubondoRoadsAndCanal(this.worldRoot, this.mats, this.pickables);
+    this.canalWater = roadsRes.canalWater;
+    this.customDisposables.push(...roadsRes.disposables);
+
+    const heroRes = buildSitubondoHeroBuildings(this.worldRoot, this.mats, this.pickables);
+    this.festivalGroup = heroRes.festivalGroup;
+    this.customDisposables.push(...heroRes.disposables);
+
+    const outerRes = buildSitubondoOuterBuildings(this.worldRoot, this.mats, this.pickables);
+
+    // Merge project upgrade groups from Hero & Outer builders
+    for (const src of [heroRes.upgradeGroups, outerRes.upgradeGroups]) {
+      for (const [k, list] of Object.entries(src)) {
+        const pid = k as SitubondoProjectId;
+        if (!this.upgradeGroups[pid]) this.upgradeGroups[pid] = [];
+        if (list) this.upgradeGroups[pid]!.push(...list);
+      }
+    }
+
+    // Batch non-dynamic static geometry for silky 60 FPS!
+    batchStaticGroup(this.worldRoot, 'batch_situbondo_city');
+
+    // Glow Halos for Streetlamps, Masjid Minarets, Bundaran & Monumen Garuda
+    this.glowHalos = new GlowHaloSystem();
+    this.glowHalos.addMany(roadsRes.lampGlowHalos);
+    this.glowHalos.addMany(heroRes.lampGlowHalos);
+    this.glowHalos.rebuildIfNeeded();
+    this.scene.add(this.glowHalos.points);
+
+    // Living LHT Pantura/Bundaran Traffic & Alun-Alun Pedestrians
+    this.traffic = new SitubondoTrafficSystem(this.scene, this.mats, this.pickables);
+
+    // Selection Highlight Ring
+    const ringGeo = new THREE.RingGeometry(4.8, 5.8, 32);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: '#FDE047',
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.85,
+    });
+    this.customDisposables.push(ringGeo, ringMat);
+    this.highlightRing = new THREE.Mesh(ringGeo, ringMat);
+    this.highlightRing.rotation.x = -Math.PI / 2;
+    this.highlightRing.position.y = 0.28;
+    this.highlightRing.visible = false;
+    this.scene.add(this.highlightRing);
+
+    // Floating Clickable Pill over Pantura Tourist Bus
+    this.busPillEl = document.createElement('div');
+    this.busPillEl.className = 'world-rush-tag situbondo-bus-tag';
+    this.busPillEl.textContent = '🚌 BUS PANTURA! KLIK SAMBUT';
+    this.busPillEl.style.pointerEvents = 'auto';
+    this.busPillEl.style.cursor = 'pointer';
+    this.busPillEl.addEventListener('click', () => {
+      const offer = this.store.state.activeConvoys[0];
+      if (offer) this.cb.onPick?.({ kind: 'convoy', id: offer.id, label: offer.label });
+    });
+    this.labelsLayer.appendChild(this.busPillEl);
+
+    // Post-processing
+    this.postfx = new PostProcessingPipeline(this.renderer, this.scene, this.camera);
+
+    this.applyGraphicsQuality(store.state.graphicsQuality);
+    this.syncVisualState();
+    this.updateAtmosphere(store.state.hour);
+    this.handleResize();
+    this.bindEvents();
+    this.exposeQaAndDiagnostics();
+
+    this.lastTime = performance.now();
+    this.rafId = requestAnimationFrame(this.loop);
+  }
+
+  /**
+   * Context7 official Three.js cityBounds shadow camera fitting:
+   * Projects all 8 corners of the Situbondo city bounds into light space so shadows stay crisp across 200m!
+   */
+  private fitSunShadowFrustum() {
+    const lightSpace = new THREE.Quaternion()
+      .setFromRotationMatrix(
+        new THREE.Matrix4().lookAt(this.sunLight.position, new THREE.Vector3(0, 0, 0), THREE.Object3D.DEFAULT_UP),
+      )
+      .invert();
+
+    const fit = new THREE.Box3();
+    const corner = new THREE.Vector3();
+    const min = SITUBONDO_SPATIAL.boundsMin;
+    const max = SITUBONDO_SPATIAL.boundsMax;
+
+    for (let i = 0; i < 8; i++) {
+      corner
+        .set(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z)
+        .sub(this.sunLight.position)
+        .applyQuaternion(lightSpace);
+      fit.expandByPoint(corner);
+    }
+
+    const pad = 4;
+    const cam = this.sunLight.shadow.camera;
+    cam.left = fit.min.x - pad;
+    cam.right = fit.max.x + pad;
+    cam.bottom = fit.min.y - pad;
+    cam.top = fit.max.y + pad;
+    cam.near = Math.max(1, -fit.max.z - pad);
+    cam.far = -fit.min.z + pad;
+    cam.updateProjectionMatrix();
+  }
+
+  public setRenderPaused(paused: boolean) {
+    this.renderPaused = paused;
+    if (!paused) this.lastTime = performance.now();
+  }
+
+  public applyGraphicsQuality(q: GraphicsQuality) {
+    const dpr = window.devicePixelRatio || 1;
+    if (q === 'low') {
+      this.renderer.setPixelRatio(0.8);
+      this.renderer.shadowMap.enabled = false;
+      this.sunLight.castShadow = false;
+    } else if (q === 'balanced') {
+      this.renderer.setPixelRatio(Math.min(dpr, 1.15));
+      this.renderer.shadowMap.enabled = true;
+      this.sunLight.castShadow = true;
+      this.sunLight.shadow.mapSize.set(1024, 1024);
+    } else {
+      this.renderer.setPixelRatio(Math.min(dpr, 1.45));
+      this.renderer.shadowMap.enabled = true;
+      this.sunLight.castShadow = true;
+      this.sunLight.shadow.mapSize.set(2048, 2048);
+    }
+    this.postfx.setQuality(q);
+    if (this.sunLight.shadow.map) {
+      this.sunLight.shadow.map.dispose();
+      this.sunLight.shadow.map = null;
+    }
+    this.renderer.shadowMap.needsUpdate = true;
+    this.handleResize();
+  }
+
+  public syncVisualState() {
+    const s = this.store.state;
+    for (const [projId, tiers] of Object.entries(this.upgradeGroups)) {
+      const lv = s.projects[projId as SitubondoProjectId] ?? 0;
+      tiers?.forEach((tierObj, idx) => {
+        tierObj.visible = lv >= idx + 1;
+      });
+    }
+    this.festivalGroup.visible = s.festivalTimer > 0;
+    this.traffic.syncConvoyOffer(s.activeConvoys);
+    if (this.renderer.shadowMap.enabled) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+  }
+
+  public focusBuilding(buildingId: SitubondoBuildingId, snap = false) {
+    const def = SITUBONDO_BUILDINGS.find((b) => b.id === buildingId);
+    if (!def) return;
+    const target = new THREE.Vector3(def.position[0], Math.min(def.size[2] * 0.35, 4.5), def.position[2]);
+    const pos = new THREE.Vector3(
+      def.position[0] + def.cameraOffset[0],
+      def.cameraOffset[1],
+      def.position[2] + def.cameraOffset[2],
+    );
+    const ringRadius = Math.max(4.5, Math.min(18, Math.max(def.size[0], def.size[1]) * 0.48));
+    this.highlightRing.scale.set(ringRadius / 5.3, ringRadius / 5.3, 1);
+    this.highlightRing.position.set(def.position[0], 0.32, def.position[2]);
+    this.highlightRing.visible = buildingId !== 'B22';
+
+    if (snap) {
+      this.glideTarget = null;
+      this.glidePos = null;
+      this.controls.target.copy(target);
+      this.camera.position.copy(pos);
+      this.controls.update();
+    } else {
+      this.glideTarget = target;
+      this.glidePos = pos;
+    }
+  }
+
+  public focusPreset(name: keyof typeof SITUBONDO_CAMERA_PRESETS, snap = false) {
+    const p = SITUBONDO_CAMERA_PRESETS[name];
+    if (!p) return;
+    this.highlightRing.visible = false;
+    const target = new THREE.Vector3(p.target[0], p.target[1], p.target[2]);
+    const pos = new THREE.Vector3(p.pos[0], p.pos[1], p.pos[2]);
+    if (snap) {
+      this.glideTarget = null;
+      this.glidePos = null;
+      this.controls.target.copy(target);
+      this.camera.position.copy(pos);
+      this.controls.update();
+    } else {
+      this.glideTarget = target;
+      this.glidePos = pos;
+    }
+  }
+
+  private updateAtmosphere(hour: number) {
+    const h = this.qaHourOverride ?? hour;
+    const tDay = THREE.MathUtils.clamp((h - 6) / 14, 0, 1);
+    const sunElev = Math.sin(tDay * Math.PI);
+    const nightFactor = THREE.MathUtils.clamp((h - 17.4) / 2.2, 0, 1);
+
+    const sunAz = (tDay - 0.5) * Math.PI * 0.85;
+    const sunY = Math.max(16, sunElev * 86);
+    this.sunLight.position.set(Math.sin(sunAz) * 78, sunY, Math.cos(sunAz) * 58);
+    this.fitSunShadowFrustum();
+
+    const zenithDay = new THREE.Color('#2A80CC');
+    const zenithSunset = new THREE.Color('#3B4278');
+    const zenithNight = new THREE.Color('#0B1528');
+    const horizonDay = new THREE.Color('#CBEAF9');
+    const horizonSunset = new THREE.Color('#F5A26B');
+    const horizonNight = new THREE.Color('#192A45');
+
+    const sunsetBand = Math.exp(-Math.pow((h - 17.3) / 1.35, 2));
+    const zenith = zenithDay.clone().lerp(zenithSunset, sunsetBand * 0.78).lerp(zenithNight, nightFactor);
+    const horizon = horizonDay.clone().lerp(horizonSunset, sunsetBand * 0.85).lerp(horizonNight, nightFactor);
+    const sunCol = new THREE.Color('#FFF6DC')
+      .lerp(new THREE.Color('#FFA95E'), sunsetBand * 0.75)
+      .lerp(new THREE.Color('#93C5FD'), nightFactor * 0.65);
+
+    this.scene.background = horizon;
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.color.copy(horizon);
+    }
+
+    this.sunLight.color.copy(sunCol);
+    this.sunLight.intensity = THREE.MathUtils.lerp(2.25, 0.68, nightFactor);
+    this.hemiLight.intensity = THREE.MathUtils.lerp(0.92, 0.42, nightFactor);
+    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.06, 0.92, nightFactor);
+
+    const atmo = this.hdri.update(this.scene, this.sunLight, this.hemiLight, h, 'sunny', false);
+    this.sunLight.position.set(Math.sin(sunAz) * 78, sunY, Math.cos(sunAz) * 58);
+    this.fitSunShadowFrustum();
+    this.skyDome.update(this.elapsed, this.sunLight.position, zenith, horizon, sunCol, nightFactor * 0.9, 0.36);
+    this.canalWater.update(this.elapsed, this.sunLight.position, horizon, sunCol, nightFactor);
+    const glowBoost = Math.max(nightFactor, this.store.state.festivalTimer > 0 ? 0.85 : 0);
+    this.glowHalos.setLighting(glowBoost, this.renderer.getPixelRatio(), false);
+    this.postfx.setBloomAtmosphere(nightFactor, atmo.sunsetFactor);
+
+    // Warm window & lamp emission at dusk/night or during Festival!
+    for (const m of this.mats.nightEmissiveMaterials) {
+      m.emissiveIntensity = THREE.MathUtils.lerp(0.18, 1.35, glowBoost);
+    }
+    this.mats.matLampBulb.emissiveIntensity = THREE.MathUtils.lerp(0.35, 1.9, glowBoost);
+  }
+
+  private exposeQaAndDiagnostics() {
+    const win = window as unknown as Record<string, unknown>;
+    win.__SCENE_READY__ = true;
+    win.__SITUBONDO_SCENE__ = this;
+    win.__THREE_SCENE__ = this.scene;
+    win.__THREE_RENDERER__ = this.renderer;
+    win.__THREE_CAMERA__ = this.camera;
+    win.__SCENE__ = this.scene;
+    win.__RENDERER__ = this.renderer;
+    win.__CAMERA__ = this.camera;
+
+    const getBuildingAuditSnapshot = () => {
+      const box = new THREE.Box3();
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      return SITUBONDO_BUILDINGS.map((b) => {
+        const obj = this.worldRoot.getObjectByName(`building_${b.id}`);
+        if (!obj) return { id: b.id, name: b.name, present: false };
+        box.setFromObject(obj);
+        box.getSize(size);
+        box.getCenter(center);
+        return {
+          id: b.id,
+          name: b.name,
+          present: true,
+          boundsCenter: [Number(center.x.toFixed(1)), Number(center.y.toFixed(1)), Number(center.z.toFixed(1))],
+          boundsSize: [Number(size.x.toFixed(1)), Number(size.y.toFixed(1)), Number(size.z.toFixed(1))],
+        };
+      });
+    };
+
+    win.__SCENE_DIAGNOSTICS__ = () => ({
+      mapId: 'situbondo',
+      ready: true,
+      drawCalls: this.renderer.info.render.calls,
+      triangles: this.renderer.info.render.triangles,
+      geometries: this.renderer.info.memory.geometries,
+      textures: this.renderer.info.memory.textures,
+      buildings: getBuildingAuditSnapshot(),
+      state: {
+        day: this.store.state.day,
+        hour: Number(this.store.state.hour.toFixed(2)),
+        kasKoperasi: this.store.state.kasKoperasi,
+        keramaianPantura: this.store.state.keramaianPantura,
+        harmoniSantri: this.store.state.harmoniSantri,
+        storyChapter: this.store.state.storyChapter,
+        projects: this.store.state.projects,
+      },
+    });
+
+    win.__SITUBONDO_QA__ = (opts: {
+      building?: SitubondoBuildingId;
+      view?: keyof typeof SITUBONDO_CAMERA_PRESETS;
+      hour?: number;
+      upgradeAllLevel?: number;
+      festival?: boolean;
+    }) => {
+      if (typeof opts.hour === 'number') this.qaHourOverride = opts.hour;
+      if (typeof opts.upgradeAllLevel === 'number') {
+        for (const k of Object.keys(this.store.state.projects) as SitubondoProjectId[]) {
+          this.store.state.projects[k] = opts.upgradeAllLevel;
+        }
+      }
+      if (opts.festival) this.store.state.festivalTimer = 40;
+      this.syncVisualState();
+      this.updateAtmosphere(this.store.state.hour);
+      if (opts.building) this.focusBuilding(opts.building, true);
+      else if (opts.view) this.focusPreset(opts.view, true);
+      return (win.__SCENE_DIAGNOSTICS__ as () => unknown)();
+    };
+
+    // URL query QA triggers (`?map=situbondo&qaView=masjid&qaHour=10.5&qaUpgrade=3`)
+    const params = new URLSearchParams(window.location.search);
+    const qaView = params.get('qaView') as keyof typeof SITUBONDO_CAMERA_PRESETS | null;
+    const qaBuilding = params.get('qaBuilding') as SitubondoBuildingId | null;
+    const qaHour = params.get('qaHour');
+    const qaUpgrade = params.get('qaUpgrade');
+    const qaFestival = params.get('qaFestival') === '1';
+    if (qaView || qaBuilding || qaHour || qaUpgrade || qaFestival) {
+      (win.__SITUBONDO_QA__ as (o: Record<string, unknown>) => void)({
+        view: qaView ?? undefined,
+        building: qaBuilding ?? undefined,
+        hour: qaHour !== null ? Number(qaHour) : undefined,
+        upgradeAllLevel: qaUpgrade !== null ? Number(qaUpgrade) : undefined,
+        festival: qaFestival,
+      });
+    }
+  }
+
+  private handleResize = () => {
+    const w = this.canvas.clientWidth || window.innerWidth;
+    const h = this.canvas.clientHeight || window.innerHeight;
+    this.camera.aspect = w / Math.max(1, h);
+    this.camera.fov = this.camera.aspect < 0.75 ? 52 : 42;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h, false);
+    this.postfx.setSize(w, h, this.renderer.getPixelRatio());
+  };
+
+  private raycastPick(clientX: number, clientY: number): SitubondoPick | null {
+    const rect = this.canvas.getBoundingClientRect();
+    this.pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+    const hits = this.raycaster.intersectObjects(this.pickables, false);
+    for (const hit of hits) {
+      let cur: THREE.Object3D | null = hit.object;
+      while (cur) {
+        if (cur.userData?.pick) return cur.userData.pick as SitubondoPick;
+        cur = cur.parent;
+      }
+    }
+    return null;
+  }
+
+  private onPointerDown = (e: PointerEvent) => {
+    this.pointerDownPos = { x: e.clientX, y: e.clientY };
+    this.dragged = false;
+  };
+
+  private onPointerMove = (e: PointerEvent) => {
+    const dx = e.clientX - this.pointerDownPos.x;
+    const dy = e.clientY - this.pointerDownPos.y;
+    if (dx * dx + dy * dy > 36) this.dragged = true;
+
+    const now = performance.now();
+    if (now - this.lastHoverAt < 90) return;
+    this.lastHoverAt = now;
+    const pick = this.raycastPick(e.clientX, e.clientY);
+    this.canvas.style.cursor = pick ? 'pointer' : 'grab';
+    this.cb.onHover?.(pick, e.clientX, e.clientY);
+  };
+
+  private onClick = (e: MouseEvent) => {
+    if (this.dragged) return;
+    const pick = this.raycastPick(e.clientX, e.clientY);
+    if (pick) this.cb.onPick?.(pick);
+  };
+
+  private bindEvents() {
+    window.addEventListener('resize', this.handleResize);
+    this.canvas.addEventListener('pointerdown', this.onPointerDown);
+    this.canvas.addEventListener('pointermove', this.onPointerMove);
+    this.canvas.addEventListener('click', this.onClick);
+  }
+
+  private updateProjectedBusPill() {
+    const pos = this.traffic.getBusWorldPosition(this.scratchVec);
+    if (!pos) {
+      this.busPillEl.style.display = 'none';
+      return;
+    }
+    pos.project(this.camera);
+    if (pos.z > 1) {
+      this.busPillEl.style.display = 'none';
+      return;
+    }
+    const rect = this.canvas.getBoundingClientRect();
+    const x = (pos.x * 0.5 + 0.5) * rect.width;
+    const y = (-pos.y * 0.5 + 0.5) * rect.height;
+    this.busPillEl.style.display = 'flex';
+    this.busPillEl.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y - 26)}px, 0) translate(-50%, -100%)`;
+  }
+
+  private loop = (now: number) => {
+    this.rafId = requestAnimationFrame(this.loop);
+    if (this.renderPaused) return;
+
+    const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
+    this.lastTime = now;
+    this.elapsed += dt;
+
+    this.store.update(dt);
+    this.traffic.syncConvoyOffer(this.store.state.activeConvoys);
+    this.traffic.update(dt, this.elapsed);
+
+    if (this.glideTarget && this.glidePos) {
+      const a = 1 - Math.exp(-5.0 * dt);
+      this.controls.target.lerp(this.glideTarget, a);
+      this.camera.position.lerp(this.glidePos, a);
+      if (this.controls.target.distanceTo(this.glideTarget) < 0.15 && this.camera.position.distanceTo(this.glidePos) < 0.25) {
+        this.glideTarget = null;
+        this.glidePos = null;
+      }
+    }
+
+    this.controls.target.x = THREE.MathUtils.clamp(this.controls.target.x, -95, 95);
+    this.controls.target.z = THREE.MathUtils.clamp(this.controls.target.z, -88, 92);
+    this.controls.target.y = THREE.MathUtils.clamp(this.controls.target.y, 0.5, 16);
+    this.controls.update();
+
+    if (this.highlightRing.visible) {
+      const pulse = 1 + Math.sin(this.elapsed * 4.2) * 0.06;
+      this.highlightRing.scale.z = 1;
+      (this.highlightRing.material as THREE.MeshBasicMaterial).opacity = 0.55 + Math.sin(this.elapsed * 4.2) * 0.28;
+      this.highlightRing.position.y = 0.28 + (pulse - 1) * 0.2;
+    }
+
+    this.updateAtmosphere(this.store.state.hour);
+    this.updateProjectedBusPill();
+    this.postfx.render();
+  };
+
+  public dispose() {
+    cancelAnimationFrame(this.rafId);
+    window.removeEventListener('resize', this.handleResize);
+    this.canvas.removeEventListener('pointerdown', this.onPointerDown);
+    this.canvas.removeEventListener('pointermove', this.onPointerMove);
+    this.canvas.removeEventListener('click', this.onClick);
+    this.busPillEl.remove();
+
+    const win = window as unknown as Record<string, unknown>;
+    delete win.__SITUBONDO_SCENE__;
+    delete win.__SITUBONDO_QA__;
+
+    // Complete Context7-verified GPU cleanup!
+    this.postfx.dispose();
+    this.glowHalos.dispose();
+    this.hdri.dispose();
+    this.traffic.dispose();
+    disposeGroupChildren(this.worldRoot);
+    this.scene.remove(this.worldRoot);
+    for (const d of this.customDisposables) d.dispose();
+    this.customDisposables.length = 0;
+    this.skyDome.mesh.geometry.dispose();
+    this.skyDome.material.dispose();
+    this.controls.dispose();
+    this.mats.dispose();
+    this.renderer.dispose();
+  }
+}
