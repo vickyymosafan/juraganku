@@ -191,7 +191,7 @@ export class DramaStagingSystem {
         title: `Preview Drama: ${defId}`,
         sender: 'Distrik Kalibaru',
         emoji: '🎭',
-        body: 'Preview 3D Drama Warga',
+        body: 'Preview Drama Warga',
         choices: [],
         dayCreated: 1,
         resolved: false,

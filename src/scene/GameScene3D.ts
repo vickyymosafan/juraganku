@@ -428,7 +428,7 @@ export class GameScene3D {
         details: [
           '🛒 Status: Titipan → Milik Sendiri',
           '📜 Bab 1 Terbuka (Izin Bu RT)',
-          '✨ 3D Baru: Plat Kuningan & Bendera Pemilik',
+          '✨ Tampilan Baru: Plat Kuningan & Bendera Pemilik',
         ],
         focusPos: new THREE.Vector3(0, 1.85, 0.5),
         camStartOffset: new THREE.Vector3(-4.8, 3.2, 6.2),
@@ -656,7 +656,7 @@ export class GameScene3D {
           `⬆️ Level ${prevLv} → Level ${lv}`,
           `📈 Minat Pembeli +25% (Total +${totalDemandPct}%)`,
           '💎 Aset +Rp 1,50 jt · Rep +2',
-          `✨ 3D Baru: ${visualLabel}`,
+          `✨ Tampilan Baru: ${visualLabel}`,
         ],
         focusPos: pos,
         camStartOffset: new THREE.Vector3(-4.2, 2.2, 6.8),
@@ -677,7 +677,7 @@ export class GameScene3D {
       this.syncWorld(false);
       const fac = FACILITIES.find((f) => f.id === info.targetId);
       const pos = this.facilityAnchors.get(info.targetId) ?? new THREE.Vector3(0, 3.2, 0.5);
-      const facDetails: string[] = ['🛠️ Prop 3D Terpasang di Kawasan'];
+      const facDetails: string[] = ['🛠️ Fasilitas Terpasang di Kawasan'];
       if (fac?.trafficBoost) facDetails.push(`👥 Arus Pembeli +${Math.round(fac.trafficBoost * 100)}%`);
       if (fac?.repBoost) facDetails.push(`⭐ Reputasi +${fac.repBoost}`);
       if (fac?.priceToleranceBoost) facDetails.push(`💰 Toleransi Harga +${Math.round(fac.priceToleranceBoost * 100)}%`);
@@ -761,7 +761,7 @@ export class GameScene3D {
       this.cinematic.playUpgradeShowcase({
         kicker: 'DEKORASI & GAYA BARU',
         title: `✨ ${info.label ?? 'Tampilan Kawasan Diperbarui'}`,
-        caption: 'Perubahan estetika 3D langsung aktif menghiasi Distrik Kalibaru!',
+        caption: 'Tampilan baru langsung aktif menghiasi Distrik Kalibaru!',
         details: decorDetails,
         focusPos,
         camStartOffset: isCat ? new THREE.Vector3(-3.2, 2.0, 4.4) : new THREE.Vector3(-7.5, 3.8, 10.6),
