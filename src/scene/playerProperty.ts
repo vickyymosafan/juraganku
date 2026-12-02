@@ -19,8 +19,10 @@ const RUKO_DEPTH = 6.8;
 
 export interface PropertyBuildResult {
   stallPositions: Map<string, THREE.Vector3>;
+  stallUpgradeGroups: Map<string, THREE.Object3D>;
   bayDoorAnchors: Map<string, THREE.Vector3>;
   facilityAnchors: Map<string, THREE.Vector3>;
+  facilityGroups: Map<string, THREE.Object3D>;
   queueAnchors: THREE.Vector3[];
   steamOrigins: THREE.Vector3[];
   crewSlots: Map<string, THREE.Vector3>;
@@ -49,8 +51,10 @@ export function rebuildPlayerProperty(
   disposeGroupChildren(root);
 
   const stallPositions = new Map<string, THREE.Vector3>();
+  const stallUpgradeGroups = new Map<string, THREE.Object3D>();
   const bayDoorAnchors = new Map<string, THREE.Vector3>();
   const facilityAnchors = new Map<string, THREE.Vector3>();
+  const facilityGroups = new Map<string, THREE.Object3D>();
   const crewSlots = new Map<string, THREE.Vector3>();
   const steamOrigins: THREE.Vector3[] = [];
   const dinerSeats: { pos: THREE.Vector3; rotY: number }[] = [];
@@ -332,6 +336,58 @@ export function rebuildPlayerProperty(
     aBorder.rotation.set(-0.18, 0.38, 0);
     cart.add(aFrame, aBorder);
 
+    // Physical 3D Upgrade Props for Gerobak Ownership & Warkop Level 2..5
+    const cartLv = state.stalls.warkop?.level ?? 1;
+    if (state.cartOwned || cartLv >= 2) {
+      const cartUpg = new THREE.Group();
+      cartUpg.name = 'upg_warkop_cart';
+      if (state.cartOwned) {
+        // Golden ownership nameplate + celebratory rooftop pennant!
+        const brassPlate = new THREE.Mesh(mats.box(1.55, 0.24, 0.06), mats.matBrass);
+        brassPlate.position.set(0, 1.05, 0.72);
+        const flagPole = new THREE.Mesh(mats.cyl(0.02, 0.025, 0.72, 6), mats.matBrass);
+        flagPole.position.set(1.28, 3.28, 0.85);
+        const pennant = new THREE.Mesh(mats.cone(0.18, 0.42, 3), mats.solid('#F59E0B', 0.5));
+        pennant.rotation.z = -Math.PI / 2;
+        pennant.position.set(1.48, 3.52, 0.85);
+        cartUpg.add(brassPlate, flagPole, pennant);
+      }
+      if (cartLv >= 2) {
+        // Warm glowing LED strip under front canopy + extra brass dispenser jar
+        const ledBar = new THREE.Mesh(mats.box(2.75, 0.06, 0.06), mats.matLampBulb);
+        ledBar.position.set(0, 2.74, 1.04);
+        const extraJar = new THREE.Mesh(mats.cyl(0.14, 0.14, 0.34, 10), mats.matBrass);
+        extraJar.position.set(1.08, 1.66, 0.16);
+        cartUpg.add(ledBar, extraJar);
+      }
+      if (cartLv >= 3) {
+        // Wooden side display tier + extra snack jars + warm corner lanterns
+        const sideShelf = new THREE.Mesh(mats.box(0.42, 0.06, 0.96), mats.matWoodDark);
+        sideShelf.position.set(1.62, 1.38, 0);
+        const jar1 = new THREE.Mesh(mats.cyl(0.11, 0.11, 0.26, 8), mats.matGlassClear);
+        jar1.position.set(1.62, 1.54, -0.22);
+        const jar2 = new THREE.Mesh(mats.cyl(0.11, 0.11, 0.26, 8), mats.matGlassClear);
+        jar2.position.set(1.62, 1.54, 0.22);
+        cartUpg.add(sideShelf, jar1, jar2);
+      }
+      if (cartLv >= 4) {
+        // Gold star crest bar above cart signboard
+        const crest = new THREE.Mesh(mats.box(1.9, 0.16, 0.12), mats.matBrass);
+        crest.position.set(0, 3.44, 1.15);
+        cartUpg.add(crest);
+      }
+      if (cartLv >= 5) {
+        // Deluxe glowing Sultan crown bulbs along canopy peak
+        for (const bx of [-0.95, 0, 0.95]) {
+          const orb = new THREE.Mesh(mats.sphere(0.1, 8, 6), mats.matLampBulb);
+          orb.position.set(bx, 3.58, 1.15);
+          cartUpg.add(orb);
+        }
+      }
+      cart.add(cartUpg);
+      stallUpgradeGroups.set('warkop', cartUpg);
+    }
+
     stageGroup.add(cart);
     stallPositions.set('warkop', new THREE.Vector3(0, 1.9, 1.6));
     steamOrigins.push(new THREE.Vector3(-0.61, 2.08, 0.48));
@@ -538,22 +594,82 @@ export function rebuildPlayerProperty(
     tendaSachets.position.set(-1.35, 2.62, -0.95);
     stageGroup.add(tendaSachets);
 
-    // Upgrade Signboard previewing Ruko Nusantara Lt 1
+    // Physical 3D Upgrade Props for Warung Tenda (Warkop Level 2..5)
+    const tendaLv = state.stalls.warkop?.level ?? 1;
+    if (tendaLv >= 2) {
+      const tendaUpg = new THREE.Group();
+      tendaUpg.name = 'upg_warkop_tenda';
+      // Lv 2+: Warm LED eave fascia strip + stainless syrup rack on counter
+      const ledStrip = new THREE.Mesh(mats.box(8.8, 0.08, 0.08), mats.matLampBulb);
+      ledStrip.position.set(0, 3.12, 2.48);
+      const syrupRack = new THREE.Mesh(mats.box(0.88, 0.08, 0.28), mats.matChrome);
+      syrupRack.position.set(0.95, 1.36, -0.92);
+      tendaUpg.add(ledStrip, syrupRack);
+      const syrupColors = ['#DC2626', '#16A34A', '#F59E0B', '#7C3AED'];
+      for (let i = 0; i < 4; i++) {
+        const bottle = new THREE.Mesh(mats.cyl(0.045, 0.055, 0.28, 8), mats.solid(syrupColors[i], 0.35));
+        bottle.position.set(0.65 + i * 0.2, 1.54, -0.92);
+        tendaUpg.add(bottle);
+      }
+      if (tendaLv >= 3) {
+        // Lv 3+: Twin warm hanging lanterns flanking banner + upgraded chrome grinder tier
+        for (const lx of [-4.2, 4.2]) {
+          const cord = new THREE.Mesh(mats.cyl(0.015, 0.015, 0.45, 6), mats.matDarkMetal);
+          cord.position.set(lx, 3.12, 2.38);
+          const lantern = new THREE.Mesh(mats.sphere(0.18, 10, 8), mats.matLampBulb);
+          lantern.position.set(lx, 2.84, 2.38);
+          tendaUpg.add(cord, lantern);
+        }
+        const grinder = new THREE.Mesh(mats.cyl(0.12, 0.14, 0.42, 10), mats.matChrome);
+        grinder.position.set(-0.28, 1.52, -0.96);
+        tendaUpg.add(grinder);
+      }
+      if (tendaLv >= 4) {
+        // Lv 4+: Golden star marquee bar above front orange spanduk
+        const goldBar = new THREE.Mesh(mats.box(5.6, 0.22, 0.14), mats.matBrass);
+        goldBar.position.set(0, 4.22, 2.58);
+        tendaUpg.add(goldBar);
+      }
+      if (tendaLv >= 5) {
+        // Lv 5: Deluxe glowing crown lights across the golden marquee
+        for (const cx of [-2.2, -1.1, 0, 1.1, 2.2]) {
+          const crownBulb = new THREE.Mesh(mats.sphere(0.1, 8, 6), mats.matLampBulb);
+          crownBulb.position.set(cx, 4.4, 2.58);
+          tendaUpg.add(crownBulb);
+        }
+      }
+      stageGroup.add(tendaUpg);
+      stallUpgradeGroups.set('warkop', tendaUpg);
+    }
+
+    // Freestanding 2-Post Upgrade Signboard previewing Ruko Nusantara Lt 1 (100% OUTSIDE Warung wall & patio!)
     if (state.storyChapter >= 2) {
       const nextCfg = PROPERTY_STAGES[2];
+      const upSignGroup = new THREE.Group();
+      upSignGroup.position.set(7.75, 0, -1.75);
+      upSignGroup.rotation.y = -0.22;
+
+      const postL = new THREE.Mesh(mats.box(0.14, 2.15, 0.14), mats.matWoodDark);
+      postL.position.set(-1.35, 1.075, 0);
+      postL.castShadow = true;
+      const postR = new THREE.Mesh(mats.box(0.14, 2.15, 0.14), mats.matWoodDark);
+      postR.position.set(1.35, 1.075, 0);
+      postR.castShadow = true;
+
       const upBoard = new THREE.Mesh(
-        mats.box(3.8, 1.25, 0.2),
+        mats.box(3.3, 1.18, 0.18),
         mats.sign('upgrade_to_ruko', '+ BANGUN RUKO LT 1', formatRp(nextCfg.cost, true), '#F59E0B', '#1F2421', '#1F5C4A'),
       );
-      upBoard.position.set(4.95, 1.9, -3.25);
-      upBoard.rotation.y = -0.3;
+      upBoard.position.set(0, 1.82, 0.04);
+      upBoard.castShadow = true;
       registerPick(upBoard, {
         kind: 'stage-upgrade',
         id: 'stage_2',
         label: '🏪 Bangun Ruko Nusantara Lantai 1',
         sublabel: `${formatRp(nextCfg.cost, true)} • Buka 3 Gerai & Kru!`,
       });
-      stageGroup.add(upBoard);
+      upSignGroup.add(postL, postR, upBoard);
+      stageGroup.add(upSignGroup);
     }
 
     stallPositions.set('warkop', new THREE.Vector3(-1.2, 1.9, 1.6));
@@ -563,11 +679,12 @@ export function rebuildPlayerProperty(
       makeSeatAnchor(padFloorY, 2.85, -1.25 + 0.86, Math.PI),
       makeSeatAnchor(padFloorY, 2.85, 0.95 + 0.86, Math.PI),
     );
+    // 4 Clean Buyer Queue Slots directly facing the L-shaped counter (100% clear of right dining benches!)
     queueAnchors.push(
-      new THREE.Vector3(-3.3, 0.2, 2.85),
-      new THREE.Vector3(-1.55, 0.2, 3.0),
-      new THREE.Vector3(0.25, 0.2, 2.95),
-      new THREE.Vector3(2.05, 0.2, 2.85),
+      new THREE.Vector3(-3.45, 0.2, 3.38),
+      new THREE.Vector3(-1.95, 0.2, 3.52),
+      new THREE.Vector3(-0.45, 0.2, 3.46),
+      new THREE.Vector3(1.05, 0.2, 3.38),
     );
   } else {
     // ==================== STAGE 2 / 3 / 4: SCULPTED RUKO NUSANTARA 1–3 LANTAI ====================
@@ -855,6 +972,58 @@ export function rebuildPlayerProperty(
         signFace.position.set(0, 2.94, 0.18);
         registerPick(signFace, pick);
         bayGroup.add(signFace);
+
+        // Physical 3D Per-Level Upgrade Visuals (Lv 2..5) so players SEE what upgraded on each stall!
+        if (unlocked && st.level >= 2) {
+          const upgGroup = new THREE.Group();
+          upgGroup.name = `upg_${sDef.id}_lv${st.level}`;
+
+          // Lv 2+: Warm LED under-awning light bar + upgraded stainless display riser on service counter
+          const ledBar = new THREE.Mesh(mats.box(3.82, 0.065, 0.065), mats.matLampBulb);
+          ledBar.position.set(0, 2.08, 1.32);
+          const riser = new THREE.Mesh(mats.box(1.12, 0.08, 0.24), mats.matChrome);
+          riser.position.set(0, 0.96, 0.08);
+          const jarA = new THREE.Mesh(mats.cyl(0.085, 0.085, 0.22, 8), mats.matBrass);
+          jarA.position.set(-0.34, 1.11, 0.08);
+          const jarB = new THREE.Mesh(mats.cyl(0.085, 0.085, 0.22, 8), mats.matGlassClear);
+          jarB.position.set(0.34, 1.11, 0.08);
+          upgGroup.add(ledBar, riser, jarA, jarB);
+
+          if (st.level >= 3) {
+            // Lv 3+: Twin warm architectural sconce lamps flanking the bay + golden star tier plaque
+            for (const sx of [-1.86, 1.86]) {
+              const mount = new THREE.Mesh(mats.box(0.1, 0.18, 0.12), mats.matDarkMetal);
+              mount.position.set(sx, 2.18, 0.22);
+              const lamp = new THREE.Mesh(mats.sphere(0.11, 8, 6), mats.matLampBulb);
+              lamp.position.set(sx, 2.18, 0.32);
+              upgGroup.add(mount, lamp);
+            }
+            const starBar = new THREE.Mesh(mats.box(2.2, 0.14, 0.12), mats.matBrass);
+            starBar.position.set(0, 3.38, 0.22);
+            upgGroup.add(starBar);
+          }
+
+          if (st.level >= 4) {
+            // Lv 4+: Gold counter trim frame + illuminated gold corner finials
+            const goldLedge = new THREE.Mesh(mats.box(3.96, 0.08, 0.14), mats.matBrass);
+            goldLedge.position.set(0, 0.92, 0.18);
+            const goldHeader = new THREE.Mesh(mats.box(3.96, 0.08, 0.14), mats.matBrass);
+            goldHeader.position.set(0, 2.52, 0.22);
+            upgGroup.add(goldLedge, goldHeader);
+          }
+
+          if (st.level >= 5) {
+            // Lv 5: Deluxe Sultan glowing crown orbs along the star plaque
+            for (const ox of [-0.9, -0.45, 0, 0.45, 0.9]) {
+              const orb = new THREE.Mesh(mats.sphere(0.085, 8, 6), mats.matLampBulb);
+              orb.position.set(ox, 3.52, 0.24);
+              upgGroup.add(orb);
+            }
+          }
+
+          bayGroup.add(upgGroup);
+          stallUpgradeGroups.set(sDef.id, upgGroup);
+        }
 
         // Signature Hyper-Detailed Indonesian Outdoor Props per Unlocked Ground-Floor Stall
         if (f === 1 && unlocked) {
@@ -1232,56 +1401,122 @@ export function rebuildPlayerProperty(
       );
     }
 
-    // Physical 3D Owned Facilities Rendered on Building!
+    // Physical 3D Owned Facilities Rendered on Building (all 7 catalog IDs matched & wrapped for cinematic pop!)
     if (state.ownedFacilities.includes('genset_auto')) {
+      const fg = new THREE.Group();
+      fg.position.set(-RUKO_WIDTH / 2 - 1.18, 0.16, RUKO_Z - 1.5);
       const genset = new THREE.Mesh(mats.box(1.65, 1.18, 1.12), mats.solid('#EAB308', 0.42, 0.34));
-      genset.position.set(-RUKO_WIDTH / 2 - 1.18, 0.74, RUKO_Z - 1.5);
+      genset.position.set(0, 0.59, 0);
       genset.castShadow = true;
       const exhaust = new THREE.Mesh(mats.cyl(0.07, 0.07, 0.65, 8), mats.matDarkMetal);
-      exhaust.position.set(-RUKO_WIDTH / 2 - 1.58, 1.62, RUKO_Z - 1.75);
+      exhaust.position.set(-0.4, 1.46, -0.25);
       const vent = new THREE.Mesh(mats.box(0.65, 0.52, 0.08), mats.matDarkMetal);
-      vent.position.set(-RUKO_WIDTH / 2 - 1.18, 0.78, RUKO_Z - 0.92);
-      stageGroup.add(genset, exhaust, vent);
+      vent.position.set(0, 0.62, 0.58);
+      fg.add(genset, exhaust, vent);
+      stageGroup.add(fg);
+      facilityGroups.set('genset_auto', fg);
     }
     if (state.ownedFacilities.includes('wifi_fiber')) {
+      const fg = new THREE.Group();
+      fg.position.set(5.85, roofY + 0.32, RUKO_Z - 2.25);
       const mast = new THREE.Mesh(mats.cyl(0.045, 0.075, 2.45, 8), mats.matChrome);
-      mast.position.set(5.85, roofY + 1.55, RUKO_Z - 2.25);
+      mast.position.set(0, 1.22, 0);
       const dish = new THREE.Mesh(mats.sphere(0.36, 10, 8), mats.matWhite);
       dish.scale.set(1, 1, 0.45);
-      dish.position.set(5.85, roofY + 2.55, RUKO_Z - 2.1);
+      dish.position.set(0, 2.22, 0.15);
       const beacon = new THREE.Mesh(mats.sphere(0.09, 6, 6), mats.matTaillight);
-      beacon.position.set(5.85, roofY + 2.86, RUKO_Z - 2.25);
-      stageGroup.add(mast, dish, beacon);
+      beacon.position.set(0, 2.54, 0);
+      fg.add(mast, dish, beacon);
+      stageGroup.add(fg);
+      facilityGroups.set('wifi_fiber', fg);
     }
     if (state.ownedFacilities.includes('ac_central')) {
+      const fg = new THREE.Group();
+      fg.position.set(0, roofY + 0.38, RUKO_Z - 2.75);
       addInstanced(
-        stageGroup,
+        fg,
         mats.box(0.95, 0.65, 0.65),
         mats.matWhite,
-        [-3.5, 0, 3.5].map((x) => ({ pos: [x, roofY + 0.7, RUKO_Z - 2.75] as [number, number, number] })),
+        [-3.5, 0, 3.5].map((x) => ({ pos: [x, 0.32, 0] as [number, number, number] })),
         { castShadow: true },
       );
       addInstanced(
-        stageGroup,
+        fg,
         mats.cyl(0.24, 0.24, 0.06, 10),
         mats.matDarkMetal,
-        [-3.5, 0, 3.5].map((x) => ({ pos: [x, roofY + 1.04, RUKO_Z - 2.75] as [number, number, number] })),
+        [-3.5, 0, 3.5].map((x) => ({ pos: [x, 0.66, 0] as [number, number, number] })),
       );
+      stageGroup.add(fg);
+      facilityGroups.set('ac_central', fg);
     }
-    if (state.ownedFacilities.includes('cctv_smart')) {
-      addInstanced(stageGroup, mats.sphere(0.16, 8, 8), mats.matWhite, [
-        { pos: [-RUKO_WIDTH / 2 + 0.2, 3.35, bayFrontZ + 0.35] },
-        { pos: [RUKO_WIDTH / 2 - 0.2, 3.35, bayFrontZ + 0.35] },
-      ]);
+    if (state.ownedFacilities.includes('cctv_guard')) {
+      const fg = new THREE.Group();
+      fg.position.set(0, 3.35, bayFrontZ + 0.35);
+      for (const cx of [-RUKO_WIDTH / 2 + 0.25, 0, RUKO_WIDTH / 2 - 0.25]) {
+        const bracket = new THREE.Mesh(mats.box(0.14, 0.12, 0.28), mats.matDarkMetal);
+        bracket.position.set(cx, 0.08, -0.06);
+        const dome = new THREE.Mesh(mats.sphere(0.16, 8, 8), mats.matWhite);
+        dome.position.set(cx, -0.02, 0.06);
+        const lens = new THREE.Mesh(mats.sphere(0.06, 6, 6), mats.matTaillight);
+        lens.position.set(cx, -0.05, 0.18);
+        fg.add(bracket, dome, lens);
+      }
+      stageGroup.add(fg);
+      facilityGroups.set('cctv_guard', fg);
     }
-    if (state.ownedFacilities.includes('qris_pos')) {
-      // Sleek QRIS Digital Totem on Front Courtyard
-      const totem = new THREE.Mesh(mats.box(0.56, 1.38, 0.16), mats.matDarkMetal);
-      totem.position.set(-6.4, 0.85, bayFrontZ + 2.25);
+    if (state.ownedFacilities.includes('pos_qris')) {
+      // Sleek QRIS Digital Payment Totem cleanly on West Veranda corner (zero table overlap!)
+      const fg = new THREE.Group();
+      fg.position.set(-6.85, SPATIAL.verandaSurfaceY, bayFrontZ + 0.85);
+      const base = new THREE.Mesh(mats.box(0.62, 0.08, 0.42), mats.matDarkMetal);
+      base.position.set(0, 0.04, 0);
+      const totem = new THREE.Mesh(mats.box(0.52, 1.32, 0.14), mats.solid('#0F172A', 0.3, 0.25));
+      totem.position.set(0, 0.7, 0);
       totem.castShadow = true;
-      const screen = new THREE.Mesh(mats.box(0.44, 0.72, 0.04), mats.matLampBulb);
-      screen.position.set(-6.4, 1.08, bayFrontZ + 2.34);
-      stageGroup.add(totem, screen);
+      const screen = new THREE.Mesh(
+        mats.box(0.42, 0.72, 0.04),
+        mats.sign('qris_totem_screen', 'QRIS', 'BAYAR INSTAN', '#10B981', '#FFFFFF', '#FEF08A'),
+      );
+      screen.position.set(0, 0.92, 0.08);
+      fg.add(base, totem, screen);
+      stageGroup.add(fg);
+      facilityGroups.set('pos_qris', fg);
+    }
+    if (state.ownedFacilities.includes('cold_storage')) {
+      // Frosted Stainless Walk-in Cold Storage Unit on East Flank of Ruko (clear of Bu RT & plot_parkir!)
+      const fg = new THREE.Group();
+      fg.position.set(RUKO_WIDTH / 2 + 1.15, 0.16, RUKO_Z - 1.35);
+      const unit = new THREE.Mesh(mats.box(1.85, 2.05, 2.35), mats.matChrome);
+      unit.position.set(0, 1.025, 0);
+      unit.castShadow = true;
+      const trim = new THREE.Mesh(mats.box(1.9, 0.22, 2.4), mats.solid('#0EA5E9', 0.3, 0.2));
+      trim.position.set(0, 1.88, 0);
+      const doorFrame = new THREE.Mesh(mats.box(0.92, 1.65, 0.08), mats.matWhite);
+      doorFrame.position.set(0, 0.86, 1.18);
+      const handle = new THREE.Mesh(mats.box(0.08, 0.34, 0.08), mats.matDarkMetal);
+      handle.position.set(0.32, 0.96, 1.24);
+      fg.add(unit, trim, doorFrame, handle);
+      stageGroup.add(fg);
+      facilityGroups.set('cold_storage', fg);
+    }
+    if (state.ownedFacilities.includes('ojol_partner')) {
+      // Illuminated Emerald Super-Merchant Ojol Totem right beside Ojol Drop-Off Bay!
+      const fg = new THREE.Group();
+      fg.position.set(-7.65, SPATIAL.plazaSurfaceY, 5.18);
+      const pole = new THREE.Mesh(mats.cyl(0.06, 0.08, 1.9, 8), mats.matDarkMetal);
+      pole.position.set(0, 0.95, 0);
+      const sign = new THREE.Mesh(
+        mats.box(1.55, 0.68, 0.14),
+        mats.sign('ojol_super_sign', 'SUPER OJOL', 'PICKUP PRIORITAS', '#16A34A', '#FFFFFF', '#FEF08A', {
+          emissive: '#16A34A',
+          emissiveIntensity: 0.35,
+        }),
+      );
+      sign.position.set(0, 2.05, 0);
+      sign.castShadow = true;
+      fg.add(pole, sign);
+      stageGroup.add(fg);
+      facilityGroups.set('ojol_partner', fg);
     }
 
     // Live Custom Business Billboard on Steel Truss Supports + Twin Spotlights
@@ -1318,12 +1553,21 @@ export function rebuildPlayerProperty(
       { pos: [2.8, roofY + 3.46, RUKO_Z + 2.02] },
     ]);
 
-    // Next Floor Upgrade Board on Roof if Stage < 4
+    // Next Floor Upgrade Board on Roof if Stage < 4 (mounted on twin grounded steel legs — zero float/wifi overlap!)
     if (state.propertyStage < 4) {
       const nextStage = state.propertyStage + 1;
       const cfg = PROPERTY_STAGES[nextStage];
+      const expandGroup = new THREE.Group();
+      expandGroup.position.set(4.85, roofY + 0.28, RUKO_Z - 0.85);
+      expandGroup.rotation.y = 0.2;
+
+      const legL = new THREE.Mesh(mats.cyl(0.06, 0.075, 1.25, 6), mats.matDarkMetal);
+      legL.position.set(-1.45, 0.62, 0);
+      const legR = new THREE.Mesh(mats.cyl(0.06, 0.075, 1.25, 6), mats.matDarkMetal);
+      legR.position.set(1.45, 0.62, 0);
+
       const expandBoard = new THREE.Mesh(
-        mats.box(4.4, 1.35, 0.24),
+        mats.box(4.2, 1.28, 0.22),
         mats.sign(
           `expand_stage_${nextStage}`,
           `+ ${cfg.shortName}`,
@@ -1333,8 +1577,7 @@ export function rebuildPlayerProperty(
           '#1F5C4A',
         ),
       );
-      expandBoard.position.set(5.45, roofY + 1.7, RUKO_Z - 1.55);
-      expandBoard.rotation.y = 0.22;
+      expandBoard.position.set(0, 1.32, 0);
       expandBoard.castShadow = true;
       registerPick(expandBoard, {
         kind: 'stage-upgrade',
@@ -1342,15 +1585,18 @@ export function rebuildPlayerProperty(
         label: `🏗️ Bangun ${cfg.title}`,
         sublabel: `${formatRp(cfg.cost, true)} • Minimal Bab ${cfg.minChapter}`,
       });
-      stageGroup.add(expandBoard);
+      expandGroup.add(legL, legR, expandBoard);
+      stageGroup.add(expandGroup);
     }
 
-    // Record physical facility positions for Mini Cutscene camera focus!
+    // Record exact physical facility anchor positions for Full Upgrade Cinematic Videos!
     facilityAnchors.set('genset_auto', new THREE.Vector3(-RUKO_WIDTH / 2 - 1.18, 1.1, RUKO_Z - 1.5));
     facilityAnchors.set('wifi_fiber', new THREE.Vector3(5.85, roofY + 2.2, RUKO_Z - 2.25));
     facilityAnchors.set('ac_central', new THREE.Vector3(0, roofY + 1.0, RUKO_Z - 2.75));
-    facilityAnchors.set('cctv_smart', new THREE.Vector3(0, 3.35, bayFrontZ + 0.35));
-    facilityAnchors.set('qris_pos', new THREE.Vector3(-6.4, 1.1, bayFrontZ + 2.25));
+    facilityAnchors.set('cctv_guard', new THREE.Vector3(0, 3.35, bayFrontZ + 0.35));
+    facilityAnchors.set('pos_qris', new THREE.Vector3(-6.85, 1.35, bayFrontZ + 0.85));
+    facilityAnchors.set('cold_storage', new THREE.Vector3(RUKO_WIDTH / 2 + 1.15, 1.25, RUKO_Z - 1.35));
+    facilityAnchors.set('ojol_partner', new THREE.Vector3(-7.65, 1.85, 5.18));
 
     // Si Juragan stands full-bodied inside an unstaffed Floor-1 counter (or welcomes from clear veranda if all staffed!)
     const f1OpenNoCrew = STALLS.find(
@@ -1385,8 +1631,10 @@ export function rebuildPlayerProperty(
 
   return {
     stallPositions,
+    stallUpgradeGroups,
     bayDoorAnchors,
     facilityAnchors,
+    facilityGroups,
     queueAnchors,
     steamOrigins,
     crewSlots,

@@ -11,6 +11,7 @@ export interface CinematicUiSnapshot {
   kicker: string;
   title: string;
   caption: string;
+  details?: string[];
   progress: number; // 0..1
   stepLabel?: string;
 }
@@ -19,21 +20,44 @@ interface IntroShot {
   kicker: string;
   title: string;
   caption: string;
+  details?: string[];
   duration: number;
   camCurve: THREE.CatmullRomCurve3;
   targetCurve: THREE.CatmullRomCurve3;
 }
 
-interface ActiveCinematic {
-  tier: CinematicTier;
-  kind: 'intro' | 'construction' | 'rolling_door' | 'mini_focus';
-  elapsed: number;
-  duration: number;
+export interface ShowcaseSecondShot {
   kicker: string;
   title: string;
   caption: string;
+  details?: string[];
+  focusPos: THREE.Vector3;
+  camStartOffset: THREE.Vector3;
+  camEndOffset: THREE.Vector3;
+  duration?: number;
+}
+
+interface ActiveCinematic {
+  tier: CinematicTier;
+  kind: 'intro' | 'construction' | 'rolling_door' | 'upgrade_showcase' | 'mini_focus';
+  elapsed: number;
+  duration: number;
+  buildDuration?: number;
+  kicker: string;
+  title: string;
+  caption: string;
+  details?: string[];
   camCurve: THREE.CatmullRomCurve3;
   targetCurve: THREE.CatmullRomCurve3;
+  secondShot?: {
+    kicker: string;
+    title: string;
+    caption: string;
+    details?: string[];
+    camCurve: THREE.CatmullRomCurve3;
+    targetCurve: THREE.CatmullRomCurve3;
+    duration: number;
+  };
   introShots?: IntroShot[];
   targetObj?: THREE.Object3D | null;
   scaffoldCenter?: THREE.Vector3;
@@ -196,18 +220,21 @@ export class CinematicDirector {
   }
 
   /**
-   * Full Construction Cutscene (3.0–3.8s) for Cart Buyout, Stage Upgrade, or Land Plot Build!
+   * Full Construction Cutscene (1-shot or 2-shot with close-up detail reveal!)
+   * Used for Cart Buyout, Stage Upgrade (Naik Kelas 1–4), and Land Plot Build (Kavling 1–7).
    */
   public playConstructionCutscene(opts: {
     kicker: string;
     title: string;
     caption: string;
+    details?: string[];
     center: THREE.Vector3;
     footprint: [number, number, number]; // width, depth, height
     targetObj?: THREE.Object3D | null;
     duration?: number;
     useScaffolding?: boolean;
     returnAfter?: boolean;
+    showcaseShot?: ShowcaseSecondShot;
     onRevealPeak?: () => void;
     onComplete?: () => void;
   }) {
@@ -230,6 +257,30 @@ export class CinematicDirector {
       new THREE.Vector3(c.x, c.y + h * 0.48, c.z),
     ]);
 
+    const buildDuration = opts.duration ?? 2.8;
+    let secondShot: ActiveCinematic['secondShot'];
+    if (opts.showcaseShot) {
+      const sh = opts.showcaseShot;
+      const sDur = sh.duration ?? 2.4;
+      const startCam = sh.focusPos.clone().add(sh.camStartOffset);
+      const endCam = sh.focusPos.clone().add(sh.camEndOffset);
+      const midCam = startCam.clone().lerp(endCam, 0.5);
+      midCam.y += 0.45;
+      secondShot = {
+        kicker: sh.kicker,
+        title: sh.title,
+        caption: sh.caption,
+        details: sh.details,
+        duration: sDur,
+        camCurve: new THREE.CatmullRomCurve3([startCam, midCam, endCam]),
+        targetCurve: new THREE.CatmullRomCurve3([
+          sh.focusPos.clone(),
+          sh.focusPos.clone().add(new THREE.Vector3(0, 0.2, 0)),
+          sh.focusPos.clone(),
+        ]),
+      };
+    }
+
     if (opts.useScaffolding !== false) {
       this.vfx.startScaffolding(new THREE.Vector3(c.x, Math.max(0.08, c.y), c.z), w, d, h);
     } else {
@@ -245,12 +296,15 @@ export class CinematicDirector {
       tier: 'full',
       kind: 'construction',
       elapsed: 0,
-      duration: opts.duration ?? 3.6,
+      duration: buildDuration + (secondShot?.duration ?? 0),
+      buildDuration,
       kicker: opts.kicker,
       title: opts.title,
       caption: opts.caption,
+      details: opts.details,
       camCurve,
       targetCurve,
+      secondShot,
       targetObj: opts.targetObj ?? null,
       scaffoldCenter: new THREE.Vector3(c.x, Math.max(0.08, c.y), c.z),
       scaffoldDims: opts.footprint,
@@ -267,12 +321,13 @@ export class CinematicDirector {
   }
 
   /**
-   * Full Rolling-Door Grand Opening Cutscene (3.0s) when unlocking a Ruko stall!
+   * Full Rolling-Door Grand Opening Cutscene (3.2s) when unlocking a Ruko stall!
    */
   public playRollingDoorOpening(opts: {
     kicker: string;
     title: string;
     caption: string;
+    details?: string[];
     doorWorldPos: THREE.Vector3;
     onRevealPeak?: () => void;
     onComplete?: () => void;
@@ -299,15 +354,82 @@ export class CinematicDirector {
       tier: 'full',
       kind: 'rolling_door',
       elapsed: 0,
-      duration: 3.0,
+      duration: 3.2,
       kicker: opts.kicker,
       title: opts.title,
       caption: opts.caption,
+      details: opts.details,
       camCurve,
       targetCurve,
       revealCenter: p.clone(),
       revealFired: false,
       buildTickAccum: 0,
+      onRevealPeak: opts.onRevealPeak,
+      onComplete: opts.onComplete,
+    };
+    this.emitUi(true);
+  }
+
+  /**
+   * Full Close-Up Cinematic Video Showcase (3.2–3.6s, letterbox + skip + detail chips!)
+   * Used for Stall Level Upgrade, Facility Install, Crew Walk-In, and Decor/Theme Upgrade
+   * so players literally SEE what changed in 3D + read every upgraded stat cleanly!
+   */
+  public playUpgradeShowcase(opts: {
+    kicker: string;
+    title: string;
+    caption: string;
+    details: string[];
+    focusPos: THREE.Vector3;
+    camStartOffset: THREE.Vector3;
+    camEndOffset: THREE.Vector3;
+    highlightObj?: THREE.Object3D | null;
+    duration?: number;
+    returnAfter?: boolean;
+    onRevealPeak?: () => void;
+    onComplete?: () => void;
+  }) {
+    this.stopCurrent(true);
+
+    const prevTarget = this.camDir.controls.target.clone();
+    const prevCamPos = this.camDir.camera.position.clone();
+    const startCam = opts.focusPos.clone().add(opts.camStartOffset);
+    const endCam = opts.focusPos.clone().add(opts.camEndOffset);
+    const midCam = startCam.clone().lerp(endCam, 0.52);
+    midCam.y += 0.48;
+
+    const camCurve = new THREE.CatmullRomCurve3([startCam, midCam, endCam]);
+    const targetCurve = new THREE.CatmullRomCurve3([
+      opts.focusPos.clone().add(new THREE.Vector3(0, -0.15, 0)),
+      opts.focusPos.clone().add(new THREE.Vector3(0, 0.12, 0)),
+      opts.focusPos.clone(),
+    ]);
+
+    if (opts.highlightObj) {
+      opts.highlightObj.scale.set(0.05, 0.05, 0.05);
+    }
+
+    this.vfx.emitDustRing(opts.focusPos, 1.5, 16, true);
+    sfx.buildTick();
+
+    this.camDir.controls.enabled = false;
+    this.active = {
+      tier: 'full',
+      kind: 'upgrade_showcase',
+      elapsed: 0,
+      duration: opts.duration ?? 3.4,
+      kicker: opts.kicker,
+      title: opts.title,
+      caption: opts.caption,
+      details: opts.details,
+      camCurve,
+      targetCurve,
+      targetObj: opts.highlightObj ?? null,
+      revealCenter: opts.focusPos.clone(),
+      revealFired: false,
+      buildTickAccum: 0,
+      returnTarget: opts.returnAfter ? prevTarget : undefined,
+      returnCamPos: opts.returnAfter ? prevCamPos : undefined,
       onRevealPeak: opts.onRevealPeak,
       onComplete: opts.onComplete,
     };
@@ -440,6 +562,62 @@ export class CinematicDirector {
       this.camDir.camera.position.copy(this.scratchCamPos);
       this.camDir.controls.target.copy(this.scratchTarget);
       this.camDir.controls.update();
+    } else if (cur.kind === 'construction') {
+      const buildDur = cur.buildDuration ?? cur.duration;
+      if (cur.elapsed <= buildDur || !cur.secondShot) {
+        const buildProgress = Math.min(1, cur.elapsed / Math.max(0.1, buildDur));
+        const easedT = smoothstep(buildProgress);
+        cur.camCurve.getPoint(easedT, this.scratchCamPos);
+        cur.targetCurve.getPoint(easedT, this.scratchTarget);
+        this.camDir.camera.position.copy(this.scratchCamPos);
+        this.camDir.controls.target.copy(this.scratchTarget);
+        this.camDir.controls.update();
+
+        this.vfx.updateScaffoldingProgress(buildProgress);
+        if (cur.targetObj) {
+          const riseT = Math.min(1, buildProgress / 0.82);
+          const easedRise = 1 - Math.pow(1 - riseT, 3);
+          const sx = 0.94 + easedRise * 0.06;
+          const sy = Math.max(0.06, easedRise);
+          cur.targetObj.scale.set(sx, sy, sx);
+        }
+        if (buildProgress < 0.8) {
+          cur.buildTickAccum += clampedDt;
+          if (cur.buildTickAccum >= 0.42) {
+            cur.buildTickAccum = 0;
+            sfx.buildTick();
+          }
+        }
+        if (!cur.revealFired && buildProgress >= 0.84) {
+          cur.revealFired = true;
+          if (cur.targetObj) cur.targetObj.scale.set(1, 1, 1);
+          this.vfx.stopScaffolding();
+          if (cur.revealCenter) this.vfx.burstCelebrate(cur.revealCenter, 3.6);
+          sfx.grandReveal();
+          cur.onRevealPeak?.();
+        }
+      } else {
+        // Shot 2: Close-Up Detail Showcase Pan highlighting exactly what rose/unlocked!
+        if (!cur.revealFired) {
+          cur.revealFired = true;
+          if (cur.targetObj) cur.targetObj.scale.set(1, 1, 1);
+          this.vfx.stopScaffolding();
+          if (cur.revealCenter) this.vfx.burstCelebrate(cur.revealCenter, 3.6);
+          sfx.grandReveal();
+          cur.onRevealPeak?.();
+        }
+        const sh = cur.secondShot;
+        const shotT = smoothstep((cur.elapsed - buildDur) / Math.max(0.1, sh.duration));
+        cur.kicker = sh.kicker;
+        cur.title = sh.title;
+        cur.caption = sh.caption;
+        if (sh.details) cur.details = sh.details;
+        sh.camCurve.getPoint(shotT, this.scratchCamPos);
+        sh.targetCurve.getPoint(shotT, this.scratchTarget);
+        this.camDir.camera.position.copy(this.scratchCamPos);
+        this.camDir.controls.target.copy(this.scratchTarget);
+        this.camDir.controls.update();
+      }
     } else {
       const easedT = smoothstep(totalProgress);
       cur.camCurve.getPoint(easedT, this.scratchCamPos);
@@ -448,27 +626,27 @@ export class CinematicDirector {
       this.camDir.controls.target.copy(this.scratchTarget);
       this.camDir.controls.update();
 
-      if (cur.kind === 'construction') {
-        this.vfx.updateScaffoldingProgress(totalProgress);
-        // Staged vertical construction rise (foundation -> walls -> roof & sign)
+      if (cur.kind === 'upgrade_showcase') {
         if (cur.targetObj) {
-          const riseT = Math.min(1, totalProgress / 0.78);
-          const easedRise = 1 - Math.pow(1 - riseT, 3);
-          const sx = 0.94 + easedRise * 0.06;
-          const sy = Math.max(0.06, easedRise);
-          cur.targetObj.scale.set(sx, sy, sx);
+          const popT = Math.min(1, totalProgress / 0.52);
+          // Smooth overshoot elastic pop so new 3D upgrade props visibly materialize!
+          const s =
+            popT < 0.78
+              ? 0.05 + (1.07 - 0.05) * (1 - Math.pow(1 - popT / 0.78, 3))
+              : 1.07 - 0.07 * ((popT - 0.78) / 0.22);
+          cur.targetObj.scale.set(s, s, s);
         }
-        if (totalProgress < 0.76) {
+        if (totalProgress < 0.45) {
           cur.buildTickAccum += clampedDt;
-          if (cur.buildTickAccum >= 0.42) {
+          if (cur.buildTickAccum >= 0.36) {
             cur.buildTickAccum = 0;
             sfx.buildTick();
           }
         }
-        if (!cur.revealFired && totalProgress >= 0.78) {
+        if (!cur.revealFired && totalProgress >= 0.48) {
           cur.revealFired = true;
           if (cur.targetObj) cur.targetObj.scale.set(1, 1, 1);
-          if (cur.revealCenter) this.vfx.burstCelebrate(cur.revealCenter, 3.6);
+          if (cur.revealCenter) this.vfx.burstCelebrate(cur.revealCenter, 2.2);
           sfx.grandReveal();
           cur.onRevealPeak?.();
         }
@@ -519,6 +697,7 @@ export class CinematicDirector {
       kicker: this.active.kicker,
       title: this.active.title,
       caption: this.active.caption,
+      details: this.active.details,
       progress: Math.min(1, this.active.elapsed / Math.max(0.1, this.active.duration)),
     });
   }

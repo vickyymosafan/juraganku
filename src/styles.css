@@ -1324,6 +1324,32 @@ body,
   color: #e2e8f0;
 }
 
+.cinematic-details {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.cinematic-details[hidden] {
+  display: none;
+}
+
+.cinematic-detail-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #143328;
+  border: 1px solid rgba(134, 239, 172, 0.55);
+  color: #f8fafc;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
 .cinematic-progress-track {
   margin-top: 5px;
   block-size: 4px;

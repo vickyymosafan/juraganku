@@ -52,7 +52,9 @@ export class HudController {
   private cinematicKickerEl: HTMLElement | null;
   private cinematicTitleEl: HTMLElement | null;
   private cinematicCaptionEl: HTMLElement | null;
+  private cinematicDetailsEl: HTMLUListElement | null;
   private cinematicFillEl: HTMLElement | null;
+  private lastCinematicDetailsKey = '';
   private sceneShellEl: HTMLElement | null;
 
   private activePanel: PanelId | null = null;
@@ -100,6 +102,7 @@ export class HudController {
     this.cinematicKickerEl = document.getElementById('cinematic-kicker');
     this.cinematicTitleEl = document.getElementById('cinematic-title');
     this.cinematicCaptionEl = document.getElementById('cinematic-caption');
+    this.cinematicDetailsEl = document.getElementById('cinematic-details') as HTMLUListElement | null;
     this.cinematicFillEl = document.getElementById('cinematic-progress-fill');
     this.sceneShellEl = document.querySelector('.scene-shell');
 
@@ -135,10 +138,30 @@ export class HudController {
       if (this.cinematicKickerEl) this.cinematicKickerEl.textContent = snap.kicker;
       if (this.cinematicTitleEl) this.cinematicTitleEl.textContent = snap.title;
       if (this.cinematicCaptionEl) this.cinematicCaptionEl.textContent = snap.caption;
+      if (this.cinematicDetailsEl) {
+        const items = snap.details ?? [];
+        const dKey = items.join('|');
+        if (dKey !== this.lastCinematicDetailsKey) {
+          this.lastCinematicDetailsKey = dKey;
+          if (items.length > 0) {
+            this.cinematicDetailsEl.innerHTML = items
+              .map((it) => `<li class="cinematic-detail-chip">${escapeHtml(it)}</li>`)
+              .join('');
+            this.cinematicDetailsEl.hidden = false;
+          } else {
+            this.cinematicDetailsEl.innerHTML = '';
+            this.cinematicDetailsEl.hidden = true;
+          }
+        }
+      }
       if (this.cinematicFillEl) {
         this.cinematicFillEl.style.width = `${Math.round(Math.max(0, Math.min(1, snap.progress)) * 100)}%`;
       }
       this.tooltipEl.hidden = true;
+    } else if (this.cinematicDetailsEl && this.lastCinematicDetailsKey !== '') {
+      this.lastCinematicDetailsKey = '';
+      this.cinematicDetailsEl.innerHTML = '';
+      this.cinematicDetailsEl.hidden = true;
     }
     this.onboarding.sync(this.store.state, snap.active);
   }

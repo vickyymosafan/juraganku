@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { FACILITIES, LAND_PLOTS, PARTNERS, PROPERTY_STAGES, STALLS } from '../game/catalog';
+import { FACILITIES, LAND_PLOTS, PARTNERS, PRODUCTS, PROPERTY_STAGES, STALLS } from '../game/catalog';
 import type { GameStore } from '../game/store';
 import type {
   GraphicsQuality,
@@ -102,8 +102,10 @@ export class GameScene3D {
 
   private worldPickables: THREE.Object3D[] = [];
   private stallPositions = new Map<string, THREE.Vector3>();
+  private stallUpgradeGroups = new Map<string, THREE.Object3D>();
   private bayDoorAnchors = new Map<string, THREE.Vector3>();
   private facilityAnchors = new Map<string, THREE.Vector3>();
+  private facilityGroups = new Map<string, THREE.Object3D>();
   private crewSlots = new Map<string, THREE.Vector3>();
   private juraganSlot = new THREE.Vector3(0.15, 0.12, -0.78);
   private dinerSeats: { pos: THREE.Vector3; rotY: number }[] = [];
@@ -335,8 +337,10 @@ export class GameScene3D {
       this.popAnimations,
     );
     this.stallPositions = propRes.stallPositions;
+    this.stallUpgradeGroups = propRes.stallUpgradeGroups;
     this.bayDoorAnchors = propRes.bayDoorAnchors;
     this.facilityAnchors = propRes.facilityAnchors;
+    this.facilityGroups = propRes.facilityGroups;
     this.crewSlots = propRes.crewSlots;
     this.juraganSlot.copy(propRes.juraganSlot);
     this.dinerSeats = propRes.dinerSeats;
@@ -417,15 +421,21 @@ export class GameScene3D {
     const s = this.store.state;
     if (info.kind === 'cart_buyout') {
       this.syncWorld(false);
-      this.cinematic.playConstructionCutscene({
+      this.cinematic.playUpgradeShowcase({
         kicker: 'RESMI MILIKMU!',
         title: '🛒 Gerobak Resmi Ditebus',
-        caption: 'Gerobak kayu & kanopi baru siap melaju ke Warung Tenda!',
-        center: new THREE.Vector3(0, 0.2, 0.4),
-        footprint: [4.2, 3.2, 3.2],
-        targetObj: this.currentStageGroup,
-        duration: 3.0,
-        useScaffolding: false,
+        caption: 'Gerobak kayu kini 100% milikmu lengkap dengan plat kuningan & bendera pemilik!',
+        details: [
+          '🛒 Status: Titipan → Milik Sendiri',
+          '📜 Bab 1 Terbuka (Izin Bu RT)',
+          '✨ 3D Baru: Plat Kuningan & Bendera Pemilik',
+        ],
+        focusPos: new THREE.Vector3(0, 1.85, 0.5),
+        camStartOffset: new THREE.Vector3(-4.8, 3.2, 6.2),
+        camEndOffset: new THREE.Vector3(4.8, 3.6, 6.4),
+        highlightObj: this.stallUpgradeGroups.get('warkop') ?? null,
+        duration: 3.3,
+        returnAfter: true,
         onRevealPeak: () => {
           this.characters.spawnCoinBurst(new THREE.Vector3(0, 2.0, 1.2), 24);
           this.spawnFloatingText(new THREE.Vector3(0, 2.8, 1.0), '🛒 GEROBAK MILIKMU!', 'is-vip');
@@ -437,6 +447,8 @@ export class GameScene3D {
 
     if (info.kind === 'stage_upgrade') {
       this.syncWorld(true, { skipStagePop: true });
+      const prevStage = Math.max(0, s.propertyStage - 1);
+      const prevDef = PROPERTY_STAGES[prevStage] ?? PROPERTY_STAGES[0];
       const stageDef = PROPERTY_STAGES[s.propertyStage] ?? PROPERTY_STAGES[1];
       const footprint: [number, number, number] =
         s.propertyStage === 1
@@ -447,15 +459,94 @@ export class GameScene3D {
               ? [15.6, 8.4, 8.8]
               : [15.8, 8.6, 12.6];
       const centerZ = s.propertyStage >= 2 ? -1.8 : -0.4;
+
+      const stageDetailsMap: Record<
+        number,
+        {
+          details: string[];
+          shotTitle: string;
+          shotCaption: string;
+          focusPos: THREE.Vector3;
+          camStartOffset: THREE.Vector3;
+          camEndOffset: THREE.Vector3;
+        }
+      > = {
+        1: {
+          details: [
+            `⛺ ${prevDef.shortName} → ${stageDef.shortName}`,
+            `👥 Antrean: ${prevDef.maxQueueSlots} → ${stageDef.maxQueueSlots} Slot`,
+            '☕ Menu Baru: Kopi Susu & Indomie',
+            '🪑 2 Meja Makan + Rak Stok Fisik',
+          ],
+          shotTitle: '☕ Konter Kopi, Rak Stok & 2 Meja Makan',
+          shotCaption: 'Warung Tenda permanen dengan tenda spanduk, mesin espresso, dan area duduk mahasiswa!',
+          focusPos: new THREE.Vector3(0.4, 1.85, -0.4),
+          camStartOffset: new THREE.Vector3(-6.2, 3.6, 8.6),
+          camEndOffset: new THREE.Vector3(6.4, 3.9, 8.2),
+        },
+        2: {
+          details: [
+            `🏪 ${prevDef.shortName} → ${stageDef.shortName}`,
+            `👥 Antrean: ${prevDef.maxQueueSlots} → ${stageDef.maxQueueSlots} Slot`,
+            '🚪 3 Bay: Warkop, Sembako & Bakso',
+            '👨‍🍳 Buka Rekrut Kru & Fasilitas Modern',
+          ],
+          shotTitle: '🏪 3 Bay Gerai Permanen & Teras Ruko',
+          shotCaption: 'Ruko Tropis Nusantara resmi berdiri dengan Warkop aktif, bay Sembako, dan bay Bakso!',
+          focusPos: new THREE.Vector3(0, 2.2, 1.2),
+          camStartOffset: new THREE.Vector3(-8.5, 4.2, 10.2),
+          camEndOffset: new THREE.Vector3(8.5, 4.5, 10.2),
+        },
+        3: {
+          details: [
+            `🏬 Tambah Lantai 2 (${prevDef.floors} → ${stageDef.floors} Lantai)`,
+            `👥 Antrean: ${prevDef.maxQueueSlots} → ${stageDef.maxQueueSlots} Slot`,
+            '💈 Buka Barber, Laundry & Konter HP',
+            '🪜 Balkon Besi Tempa & Tangga Samping',
+          ],
+          shotTitle: '🏬 Ekspansi Lantai 2 & Balkon Besi Tempa',
+          shotCaption: 'Lantai 2 kini siap menampung Barbershop Fade, Laundry Kilat, dan Konter HP!',
+          focusPos: new THREE.Vector3(0, 5.4, 1.3),
+          camStartOffset: new THREE.Vector3(-9.2, 3.4, 11.4),
+          camEndOffset: new THREE.Vector3(9.2, 3.8, 11.4),
+        },
+        4: {
+          details: [
+            `🏙️ Tambah Lantai 3 (${prevDef.floors} → ${stageDef.floors} Lantai)`,
+            '🍵 Buka Kafe Matcha, Studio & NusaMart',
+            '✨ Pergola Atap, Panel Surya & Toren',
+            '🗺️ Siap Ekspansi 7 Kavling Kawasan',
+          ],
+          shotTitle: '🏙️ Puncak Menara 3 Lantai & Kafe Atap',
+          shotCaption: 'Landmark ekonomi Distrik Kalibaru dengan Kafe Matcha Atap, panel surya, dan papan neon!',
+          focusPos: new THREE.Vector3(0, 9.2, 0.4),
+          camStartOffset: new THREE.Vector3(-10.5, 4.4, 12.8),
+          camEndOffset: new THREE.Vector3(10.5, 4.8, 12.8),
+        },
+      };
+
+      const stInfo = stageDetailsMap[s.propertyStage] ?? stageDetailsMap[2];
+
       this.cinematic.playConstructionCutscene({
-        kicker: `NAIK KELAS · TAHAP ${s.propertyStage}`,
-        title: `${stageDef.emoji} ${stageDef.title} Berdiri!`,
+        kicker: `NAIK KELAS · TAHAP ${s.propertyStage} · 1/2`,
+        title: `${stageDef.emoji} Membangun ${stageDef.title}`,
         caption: stageDef.visualSummary,
+        details: stInfo.details,
         center: new THREE.Vector3(0, 0.2, centerZ),
         footprint,
         targetObj: this.currentStageGroup,
-        duration: 3.8,
+        duration: 2.6,
         useScaffolding: true,
+        showcaseShot: {
+          kicker: `DETAIL NAIK KELAS · 2/2`,
+          title: stInfo.shotTitle,
+          caption: stInfo.shotCaption,
+          details: stInfo.details,
+          focusPos: stInfo.focusPos,
+          camStartOffset: stInfo.camStartOffset,
+          camEndOffset: stInfo.camEndOffset,
+          duration: 2.6,
+        },
         onRevealPeak: () => {
           this.characters.spawnCoinBurst(new THREE.Vector3(0, 2.5, 1.5), 32);
           this.spawnFloatingText(new THREE.Vector3(0, 3.6, 1.0), `🏗️ ${stageDef.shortName} BERDIRI!`, 'is-vip');
@@ -476,16 +567,33 @@ export class GameScene3D {
         const [px, py, pz] = plotDef.position;
         const [pw, pd] = plotDef.size;
         const height = plotDef.visualType === 'plasa' ? 9.0 : plotDef.visualType === 'minimarket' ? 7.2 : 4.5;
+        const plotDetails = [
+          `🏗️ ${plotDef.buildingName} Berdiri`,
+          `💰 Bagi Hasil +${formatRp(plotDef.activeDividendPerDay, true)}/hari`,
+          `👥 Arus Pembeli +${Math.round(plotDef.trafficBonus * 100)}%`,
+          `⭐ Reputasi +${plotDef.reputationBonus}`,
+        ];
         this.cinematic.playConstructionCutscene({
-          kicker: 'KAVLING BARU BERDIRI',
-          title: `${plotDef.emoji} ${plotDef.buildingName}`,
-          caption: `Bagi hasil aktif +${formatRp(plotDef.activeDividendPerDay, true)}/hari!`,
+          kicker: 'KAVLING BARU · 1/2',
+          title: `${plotDef.emoji} Membangun ${plotDef.buildingName}`,
+          caption: plotDef.description,
+          details: plotDetails,
           center: new THREE.Vector3(px, py, pz),
           footprint: [pw, pd, height],
           targetObj: plotObj,
-          duration: 3.6,
+          duration: 2.4,
           useScaffolding: true,
           returnAfter: true,
+          showcaseShot: {
+            kicker: 'DETAIL KAVLING · 2/2',
+            title: `${plotDef.emoji} ${plotDef.buildingName} Resmi Beroperasi!`,
+            caption: `Aset kawasan bertambah ${formatRp(plotDef.assetValue, true)} dan menarik warga baru setiap hari.`,
+            details: plotDetails,
+            focusPos: new THREE.Vector3(px, py + height * 0.42, pz),
+            camStartOffset: new THREE.Vector3(-pw * 0.85, height * 0.65 + 3.2, pd * 1.05),
+            camEndOffset: new THREE.Vector3(pw * 0.85, height * 0.72 + 3.6, pd * 1.05),
+            duration: 2.2,
+          },
           onRevealPeak: () => {
             this.characters.spawnCoinBurst(new THREE.Vector3(px, py + 2.4, pz), 28);
             this.spawnFloatingText(new THREE.Vector3(px, py + 3.4, pz), `🏗️ ${plotDef.buildingName}!`, 'is-vip');
@@ -501,10 +609,20 @@ export class GameScene3D {
       const stallDef = STALLS.find((st) => st.id === info.targetId);
       const doorPos = this.bayDoorAnchors.get(info.targetId) ?? this.stallPositions.get(info.targetId);
       if (stallDef && doorPos) {
+        const menuList = PRODUCTS.filter((p) => p.stallId === stallDef.id)
+          .slice(0, 3)
+          .map((p) => p.name)
+          .join(', ');
         this.cinematic.playRollingDoorOpening({
           kicker: 'GERAI BARU DIBUKA',
           title: `${stallDef.emoji} ${stallDef.name}`,
-          caption: 'Rolling door terbuka — gerai resmi mulai melayani warga Kalibaru!',
+          caption: 'Rolling door terbuka — konter, rak stok, dan menu baru resmi siap melayani pembeli!',
+          details: [
+            '🚪 Rolling Door Terbuka',
+            menuList ? `🍽️ Menu: ${menuList}` : `🏪 Gerai ${stallDef.shortName} Aktif`,
+            '📦 Bonus Stok Awal +8/menu',
+            '⭐ Reputasi +4',
+          ],
           doorWorldPos: doorPos,
           onRevealPeak: () => {
             this.characters.spawnCoinBurst(doorPos, 24);
@@ -521,14 +639,35 @@ export class GameScene3D {
       const stallDef = STALLS.find((st) => st.id === info.targetId);
       const pos = this.stallPositions.get(info.targetId) ?? new THREE.Vector3(0, 1.8, 1.4);
       const lv = s.stalls[info.targetId]?.level ?? 2;
-      this.cinematic.playMiniFocus({
-        title: `${stallDef?.emoji ?? '⭐'} ${stallDef?.shortName ?? 'Gerai'} Naik Lv ${lv}`,
-        caption: 'Kapasitas & kecepatan pelayanan meningkat!',
+      const prevLv = Math.max(1, lv - 1);
+      const totalDemandPct = (lv - 1) * 25;
+      const visualByLv: Record<number, string> = {
+        2: s.propertyStage <= 1 ? 'Lampu LED Kanopi & Rak Sirup/Toples' : 'Lampu LED Kanopi & Rak Display Konter',
+        3: s.propertyStage <= 1 ? 'Lentera Gantung & Peralatan Pro' : 'Lampu Pilar Ganda & Lencana Bintang Emas',
+        4: s.propertyStage <= 1 ? 'Papan Mahkota Emas & Detail Premium' : 'Bingkai Emas Konter & Fascia Premium',
+        5: 'Mahkota Lampu Sultan Lv 5',
+      };
+      const visualLabel = visualByLv[lv] ?? 'Upgrade Visual & Peralatan Pro';
+      this.cinematic.playUpgradeShowcase({
+        kicker: `UPGRADE LAPAK · LV ${prevLv} → LV ${lv}`,
+        title: `${stallDef?.emoji ?? '⭐'} ${stallDef?.name ?? 'Gerai'} Naik Level ${lv}!`,
+        caption: `Peralatan & tampilan ${stallDef?.shortName ?? 'gerai'} diperbarui — ${visualLabel} terpasang!`,
+        details: [
+          `⬆️ Level ${prevLv} → Level ${lv}`,
+          `📈 Minat Pembeli +25% (Total +${totalDemandPct}%)`,
+          '💎 Aset +Rp 1,50 jt · Rep +2',
+          `✨ 3D Baru: ${visualLabel}`,
+        ],
         focusPos: pos,
-        camOffset: new THREE.Vector3(6.2, 5.4, 9.8),
-        duration: 1.5,
+        camStartOffset: new THREE.Vector3(-4.2, 2.2, 6.8),
+        camEndOffset: new THREE.Vector3(4.2, 2.5, 6.8),
+        highlightObj: this.stallUpgradeGroups.get(info.targetId) ?? null,
+        duration: 3.4,
+        returnAfter: true,
         onRevealPeak: () => {
-          this.characters.spawnCoinBurst(pos, 16);
+          this.characters.spawnCoinBurst(pos, 22);
+          this.spawnFloatingText(pos, `⬆️ ${stallDef?.shortName ?? 'LAPAK'} LV ${lv}!`, 'is-vip');
+          if (this.renderer.shadowMap.enabled) this.renderer.shadowMap.needsUpdate = true;
         },
       });
       return;
@@ -538,14 +677,28 @@ export class GameScene3D {
       this.syncWorld(false);
       const fac = FACILITIES.find((f) => f.id === info.targetId);
       const pos = this.facilityAnchors.get(info.targetId) ?? new THREE.Vector3(0, 3.2, 0.5);
-      this.cinematic.playMiniFocus({
-        title: `${fac?.emoji ?? '🛠️'} ${fac?.name ?? 'Fasilitas'} Terpasang`,
-        caption: 'Fasilitas modern aktif memperkuat usahamu!',
+      const facDetails: string[] = ['🛠️ Prop 3D Terpasang di Kawasan'];
+      if (fac?.trafficBoost) facDetails.push(`👥 Arus Pembeli +${Math.round(fac.trafficBoost * 100)}%`);
+      if (fac?.repBoost) facDetails.push(`⭐ Reputasi +${fac.repBoost}`);
+      if (fac?.priceToleranceBoost) facDetails.push(`💰 Toleransi Harga +${Math.round(fac.priceToleranceBoost * 100)}%`);
+      if (fac?.stockCapBonus) facDetails.push(`📦 Kapasitas Stok +${Math.round(fac.stockCapBonus * 100)}%`);
+      if (fac?.preventsOutage) facDetails.push('⚡ Anti Padam Listrik PLN');
+      if (fac?.preventsTheft) facDetails.push('🛡️ Anti Drama Pungli');
+      this.cinematic.playUpgradeShowcase({
+        kicker: 'FASILITAS MODERN TERPASANG',
+        title: `${fac?.emoji ?? '🛠️'} ${fac?.name ?? 'Fasilitas Baru'}`,
+        caption: fac?.description ?? 'Fasilitas modern aktif memperkuat kawasan usahamu!',
+        details: facDetails,
         focusPos: pos,
-        camOffset: new THREE.Vector3(8.5, 6.2, 11.5),
-        duration: 1.65,
+        camStartOffset: new THREE.Vector3(-5.2, 2.8, 7.6),
+        camEndOffset: new THREE.Vector3(5.2, 3.2, 7.6),
+        highlightObj: this.facilityGroups.get(info.targetId) ?? null,
+        duration: 3.3,
+        returnAfter: true,
         onRevealPeak: () => {
-          this.characters.spawnCoinBurst(pos, 16);
+          this.characters.spawnCoinBurst(pos, 22);
+          this.spawnFloatingText(pos, `${fac?.emoji ?? '🛠️'} TERPASANG!`, 'is-vip');
+          if (this.renderer.shadowMap.enabled) this.renderer.shadowMap.needsUpdate = true;
         },
       });
       return;
@@ -554,16 +707,32 @@ export class GameScene3D {
     if (info.kind === 'partner_hired') {
       this.syncWorld(false);
       const targetStallId = info.targetId ?? Object.values(s.stalls).find((st) => st.partnerId)?.id;
+      const stallDef = targetStallId ? STALLS.find((st) => st.id === targetStallId) : undefined;
+      const partnerId = targetStallId ? s.stalls[targetStallId]?.partnerId : s.hiredPartners[s.hiredPartners.length - 1];
+      const partnerDef = partnerId ? PARTNERS.find((p) => p.id === partnerId) : undefined;
       const pos = (targetStallId ? this.crewSlots.get(targetStallId) : null) ?? new THREE.Vector3(0, 1.6, 1.2);
       this.characters.triggerCrewWalkIn(targetStallId);
-      this.cinematic.playMiniFocus({
-        title: `👨‍🍳 ${info.label ?? 'Kru Baru Bergabung!'}`,
-        caption: 'Kru masuk ke pos konter dan siap membantu melayani antrean.',
-        focusPos: pos,
-        camOffset: new THREE.Vector3(5.8, 4.6, 8.8),
-        duration: 1.8,
+      const crewDetails = [
+        `👨‍🍳 ${partnerDef?.name ?? 'Kru'} → ${stallDef?.shortName ?? 'Konter'}`,
+        partnerDef ? `⚡ Kecepatan Layani +${Math.round(partnerDef.serveSpeedBonus * 100)}%` : '⚡ Layanan Lebih Cepat',
+        '🤖 Auto-Layani Saat Kamu Online',
+      ];
+      if (partnerDef?.repBonus) crewDetails.push(`⭐ Reputasi +${partnerDef.repBonus}`);
+      this.cinematic.playUpgradeShowcase({
+        kicker: 'KRU BARU BERTUGAS',
+        title: `${partnerDef?.emoji ?? '👨‍🍳'} ${info.label ?? 'Kru Baru Bergabung!'}`,
+        caption: partnerDef
+          ? `${partnerDef.role} (${partnerDef.trait}) resmi menempati konter & langsung siap meracik pesanan!`
+          : 'Kru masuk ke pos konter dan siap membantu melayani antrean.',
+        details: crewDetails,
+        focusPos: pos.clone().add(new THREE.Vector3(0, 0.9, 0)),
+        camStartOffset: new THREE.Vector3(-3.8, 2.2, 6.6),
+        camEndOffset: new THREE.Vector3(3.8, 2.4, 6.6),
+        duration: 3.1,
+        returnAfter: true,
         onRevealPeak: () => {
-          this.characters.spawnCoinBurst(pos, 14);
+          this.characters.spawnCoinBurst(pos, 18);
+          this.spawnFloatingText(pos, `👨‍🍳 ${partnerDef?.name ?? 'KRU'} SIAP!`, 'is-vip');
         },
       });
       return;
@@ -571,18 +740,38 @@ export class GameScene3D {
 
     if (info.kind === 'decor_changed') {
       this.syncWorld(false);
-      const focusPos =
-        info.targetId === 'cat'
-          ? new THREE.Vector3(-4.35, 0.8, 3.6)
-          : info.targetId === 'lights'
-            ? new THREE.Vector3(0, 3.4, 4.8)
-            : new THREE.Vector3(0, 3.2, 0.4);
-      this.cinematic.playMiniFocus({
+      const isCat = info.targetId === 'cat';
+      const isLights = info.targetId === 'lights';
+      const isNeon = info.targetId === 'neon';
+      const focusPos = isCat
+        ? new THREE.Vector3(-4.35, 0.85, 3.6)
+        : isLights
+          ? new THREE.Vector3(0, 3.5, 4.6)
+          : isNeon
+            ? new THREE.Vector3(0, s.propertyStage >= 4 ? 12.6 : s.propertyStage === 3 ? 9.0 : 5.4, -0.5)
+            : new THREE.Vector3(0, 2.8, 0.6);
+      const highlightObj = isCat ? this.mascotCat : isLights ? this.fairyLightsGroup : null;
+      const decorDetails = isCat
+        ? ['🐱 Maskot Kucing Oren Hadir di Teras', '⭐ Reputasi +5 · Daya Tarik Naik', '✨ Animasi Ekor & Napas Aktif']
+        : isLights
+          ? ['✨ Lampu Hias Hangat Terpasang', '🌙 Mempercantik Suasana Sore & Malam', '⭐ Daya Tarik Kawasan Naik']
+          : isNeon
+            ? ['💡 Papan Neon Atap Menyala Terang', '🏙️ Tampak Mencolok dari Jalan Utama', '⭐ Reputasi & Prestise Naik']
+            : [`🎨 ${info.label ?? 'Tema Fasad Baru'}`, '✨ Cat Dinding, Atap & Trim Diperbarui', '🏪 Tampilan Gedung Langsung Berubah'];
+      this.cinematic.playUpgradeShowcase({
+        kicker: 'DEKORASI & GAYA BARU',
         title: `✨ ${info.label ?? 'Tampilan Kawasan Diperbarui'}`,
-        caption: 'Suasana Distrik Kalibaru makin estetik & menarik perhatian!',
+        caption: 'Perubahan estetika 3D langsung aktif menghiasi Distrik Kalibaru!',
+        details: decorDetails,
         focusPos,
-        camOffset: new THREE.Vector3(7.5, 6.0, 12.2),
-        duration: 1.55,
+        camStartOffset: isCat ? new THREE.Vector3(-3.2, 2.0, 4.4) : new THREE.Vector3(-7.5, 3.8, 10.6),
+        camEndOffset: isCat ? new THREE.Vector3(3.2, 2.2, 4.4) : new THREE.Vector3(7.5, 4.2, 10.6),
+        highlightObj,
+        duration: 3.1,
+        returnAfter: true,
+        onRevealPeak: () => {
+          this.characters.spawnCoinBurst(focusPos, 18);
+        },
       });
       return;
     }
@@ -1319,7 +1508,7 @@ export class GameScene3D {
         s.hasRoofNeon = true;
         s.hasFairyLights = true;
         s.hasMascotCat = true;
-        for (const f of ['genset_auto', 'wifi_fiber', 'ac_central', 'cctv_smart', 'qris_pos']) {
+        for (const f of ['genset_auto', 'wifi_fiber', 'ac_central', 'cctv_guard', 'pos_qris', 'cold_storage', 'ojol_partner']) {
           if (!s.ownedFacilities.includes(f)) s.ownedFacilities.push(f);
         }
       }
@@ -1427,8 +1616,11 @@ export class GameScene3D {
           cameraTarget = [0.0, 1.5, 0.8];
         }
 
+        const qaStoryRaw = params.get('qaStory');
+        const qaChapterNum = qaStoryRaw !== null ? Number(qaStoryRaw) : Math.min(5, stNum + (qaPlots ? 1 : 0));
+
         (win.__PREVIEW_STAGE__ as (s: number, o?: Record<string, unknown>) => void)(stNum, {
-          chapter: Math.min(5, stNum + (qaPlots ? 1 : 0)),
+          chapter: qaChapterNum,
           unlockAllStalls: stNum >= 2,
           unlockAllPlots: qaPlots,
           hireCrew: stNum >= 2,
@@ -1475,6 +1667,16 @@ export class GameScene3D {
           if (qaIntro) {
             this.playIntroTrailer();
           } else if (qaCinematic) {
+            const s = this.store.state;
+            s.propertyStage = Math.max(0, Math.min(4, stNum)) as PropertyStage;
+            s.storyChapter = qaChapterNum as StoryChapter;
+            if (qaTarget && s.stalls[qaTarget]) {
+              s.stalls[qaTarget].unlocked = true;
+              s.stalls[qaTarget].level = Math.max(s.stalls[qaTarget].level, 3);
+            }
+            if (qaCinematic === 'facility_bought' && qaTarget && !s.ownedFacilities.includes(qaTarget)) {
+              s.ownedFacilities.push(qaTarget);
+            }
             this.playMutationCinematic({ kind: qaCinematic, targetId: qaTarget });
           } else if (qaChapterRaw !== null && typeof win.__PLAY_CHAPTER__ === 'function') {
             (win.__PLAY_CHAPTER__ as (ch: number) => void)(Number(qaChapterRaw));
