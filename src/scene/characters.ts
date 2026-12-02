@@ -625,7 +625,7 @@ export class DistrictCharacters {
         id: 'pak_harjo',
         name: '👴 Pak Harjo (Mentor)',
         sub: 'Klik untuk baca cerita & misi Bab aktif',
-        pos: [-3.35, 0.14, 1.65],
+        pos: [-4.2, 0.11, 1.85],
         rotY: 0.65,
         style: {
           shirtColor: '#B45309',
@@ -641,8 +641,8 @@ export class DistrictCharacters {
         id: 'bu_rt',
         name: '👩‍💼 Bu Sari (Bu RT)',
         sub: 'Klik untuk info izin & drama warga Kalibaru',
-        pos: [5.4, 0.16, 4.35],
-        rotY: -0.7,
+        pos: [8.25, 0.16, 2.65],
+        rotY: -0.78,
         style: {
           shirtColor: '#047857',
           pantsColor: '#1E293B',
@@ -656,7 +656,7 @@ export class DistrictCharacters {
         id: 'bang_tigor',
         name: '🕶️ Bang Tigor',
         sub: 'Ada Drama Warga menunggu keputusanmu!',
-        pos: [-7.2, 0.16, 4.55],
+        pos: [-12.2, 0.0, 4.35],
         rotY: 0.45,
         style: {
           shirtColor: '#1F2937',
@@ -671,7 +671,7 @@ export class DistrictCharacters {
         id: 'mbak_rara',
         name: '👩‍🎨 Mbak Rara',
         sub: 'Barista & Kreator Distrik Kalibaru',
-        pos: [7.1, 0.16, 4.35],
+        pos: [12.2, 0.0, 4.35],
         rotY: -0.85,
         style: {
           shirtColor: '#DB2777',
@@ -727,21 +727,33 @@ export class DistrictCharacters {
       this.juraganRig.group.rotation.y = 0;
     }
 
-    // 2. Story NPC visibility (avoid duplicating Bang Tigor or Bu RT when Live Drama Staging shows them!)
+    // 2. Story NPC visibility & stage-aware surface grounding (zero overlap with live 3D Drama slots!)
     const hasDrama = state.events.some((e) => !e.resolved);
-    const tigorStaged = activeDramaDefIds.includes('preman_pungli');
+    const anyLiveDramaStaged = activeDramaDefIds.length > 0;
     const buRtStaged = activeDramaDefIds.includes('emak_arisan');
     for (const npc of this.storyNpcs) {
       if (npc.id === 'pak_harjo') {
+        const px = state.propertyStage >= 2 ? -8.25 : -4.2;
+        const pz = state.propertyStage >= 2 ? 2.65 : 1.85;
+        npc.rig.group.position.set(px, getSurfaceHeight(px, pz, state.propertyStage), pz);
         npc.rig.group.visible = state.storyChapter <= 1 || state.storyChapter >= 4;
         npc.beacon.visible = state.storyChapter === 0 || state.storyChapter === 4;
       } else if (npc.id === 'bu_rt') {
+        const bx = 8.25;
+        const bz = 2.65;
+        npc.rig.group.position.set(bx, getSurfaceHeight(bx, bz, state.propertyStage), bz);
         npc.rig.group.visible = state.storyChapter >= 1 && !buRtStaged;
         npc.beacon.visible = state.storyChapter === 1 || state.storyChapter === 5;
       } else if (npc.id === 'bang_tigor') {
-        npc.rig.group.visible = hasDrama && !tigorStaged;
-        npc.beacon.visible = hasDrama && !tigorStaged;
+        const tx = -12.2;
+        const tz = 4.35;
+        npc.rig.group.position.set(tx, getSurfaceHeight(tx, tz, state.propertyStage), tz);
+        npc.rig.group.visible = hasDrama && !anyLiveDramaStaged;
+        npc.beacon.visible = hasDrama && !anyLiveDramaStaged;
       } else if (npc.id === 'mbak_rara') {
+        const rx = 12.2;
+        const rz = 4.35;
+        npc.rig.group.position.set(rx, getSurfaceHeight(rx, rz, state.propertyStage), rz);
         npc.rig.group.visible = state.storyChapter >= 3;
         npc.beacon.visible = state.storyChapter === 3;
       }

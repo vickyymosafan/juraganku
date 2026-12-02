@@ -8,7 +8,56 @@ import {
   type HumanRigLibrary,
 } from '../humanRig';
 import { disposeGroupChildren, type MaterialLibrary } from '../materials';
-import { SPATIAL } from '../world/SpatialLayout';
+import { getSurfaceHeight, SPATIAL } from '../world/SpatialLayout';
+
+type DramaStageSlot = 'east_grosir' | 'west_plaza' | 'west_outer';
+
+interface StageSlotSpec {
+  id: DramaStageSlot;
+  x: number;
+  z: number;
+  secondaryOffsetX: number;
+  secondaryOffsetZ: number;
+  walkOutDir: number;
+  facingShopRotY: number;
+}
+
+/**
+ * Exclusive, non-overlapping courtyard drama stages — guaranteed >= 1.05m clear of:
+ * - All 6 Ruko customer queue slots (`x in [-4.8, +4.85], z = 4.62..4.82`)
+ * - Warkop & Bakso outdoor dining tables/stools/benches
+ * - All Story NPCs (`pak_harjo`, `bu_rt`, `mbak_rara`, `bang_tigor`)
+ * - Ornamental planters (`±8.6, 4.65`), shade trees (`±10.0, 4.2`), and sidewalk walkers (`z = 5.95`)
+ */
+const DRAMA_SLOTS: Record<DramaStageSlot, StageSlotSpec> = {
+  east_grosir: {
+    id: 'east_grosir',
+    x: 6.45,
+    z: 4.76,
+    secondaryOffsetX: 0.92,
+    secondaryOffsetZ: -0.06,
+    walkOutDir: 1,
+    facingShopRotY: -Math.PI * 0.78,
+  },
+  west_plaza: {
+    id: 'west_plaza',
+    x: -6.85,
+    z: 4.8,
+    secondaryOffsetX: 0.95,
+    secondaryOffsetZ: 0.1,
+    walkOutDir: -1,
+    facingShopRotY: Math.PI * 0.85,
+  },
+  west_outer: {
+    id: 'west_outer',
+    x: -11.95,
+    z: 4.55,
+    secondaryOffsetX: -0.95,
+    secondaryOffsetZ: 0.1,
+    walkOutDir: -1,
+    facingShopRotY: Math.PI * 0.65,
+  },
+};
 
 interface StagedActor {
   rig: ArticulatedHumanRig;
@@ -22,6 +71,7 @@ interface StagedActor {
 interface StagedDramaScene {
   uid: string;
   defId: string;
+  slotId: DramaStageSlot;
   root: THREE.Group;
   markerGroup: THREE.Group;
   hitbox: THREE.Mesh;
@@ -47,6 +97,7 @@ export class DramaStagingSystem {
   private staged = new Map<string, StagedDramaScene>();
   private pickables: THREE.Object3D[] = [];
   private previewDefId: string | null = null;
+  private currentPropertyStage = 0;
 
   private sharedHitboxMat: THREE.MeshBasicMaterial;
   private sharedMarkerRedMat: THREE.MeshStandardMaterial;
@@ -124,7 +175,8 @@ export class DramaStagingSystem {
   /**
    * Dev/QA helper: deterministically stages any drama defId immediately without mutating gameplay save.
    */
-  public previewDrama(defId: string | null) {
+  public previewDrama(defId: string | null, propertyStage = this.currentPropertyStage) {
+    this.currentPropertyStage = propertyStage;
     this.previewDefId = defId;
     // Immediately clear previous preview if changed
     for (const [uid, st] of this.staged.entries()) {
@@ -149,7 +201,31 @@ export class DramaStagingSystem {
     }
   }
 
-  public sync(activeEvents: ActiveDramaEvent[], dt: number, elapsed: number) {
+  private allocateSlot(defId: string): StageSlotSpec | null {
+    const usedSlots = new Set<DramaStageSlot>();
+    for (const st of this.staged.values()) {
+      usedSlots.add(st.slotId);
+    }
+    const preferredOrder: DramaStageSlot[] =
+      defId === 'supplier_cuci_gudang'
+        ? ['east_grosir', 'west_plaza', 'west_outer']
+        : ['west_plaza', 'east_grosir', 'west_outer'];
+    for (const slotId of preferredOrder) {
+      if (!usedSlots.has(slotId)) {
+        return DRAMA_SLOTS[slotId];
+      }
+    }
+    return null;
+  }
+
+  public sync(
+    activeEvents: ActiveDramaEvent[],
+    dt: number,
+    elapsed: number,
+    propertyStage = this.currentPropertyStage,
+  ) {
+    const stageChanged = propertyStage !== this.currentPropertyStage;
+    this.currentPropertyStage = propertyStage;
     const clampedDt = Math.min(dt, 0.08);
     const unresolved = activeEvents.filter((e) => !e.resolved);
 
@@ -161,17 +237,35 @@ export class DramaStagingSystem {
 
     let pickablesDirty = false;
 
-    // 1. Spawn any newly active unresolved dramas (limit to 2 simultaneous physical stages to keep courtyard crisp)
+    // 1. Spawn any newly active unresolved dramas (limit 2 simultaneous, unique defId, exclusive slot!)
     let activeCount = 0;
+    const activeDefIds = new Set<string>();
     for (const s of this.staged.values()) {
-      if (s.phase === 'active') activeCount++;
+      if (s.phase === 'active') {
+        activeCount++;
+        activeDefIds.add(s.defId);
+      }
     }
     for (const ev of unresolved) {
       if (this.staged.has(ev.uid)) continue;
+      if (activeDefIds.has(ev.defId)) continue;
       if (activeCount >= 2) break;
-      this.spawnDramaScene(ev);
-      activeCount++;
-      pickablesDirty = true;
+      if (this.spawnDramaScene(ev)) {
+        activeCount++;
+        activeDefIds.add(ev.defId);
+        pickablesDirty = true;
+      }
+    }
+
+    // Re-ground existing active actors cleanly if property stage upgraded while drama is on stage
+    if (stageChanged) {
+      for (const st of this.staged.values()) {
+        for (const a of st.actors) {
+          const gy = getSurfaceHeight(a.rig.group.position.x, a.rig.group.position.z, propertyStage);
+          a.rig.group.position.y = gy;
+          a.homePos.y = gy;
+        }
+      }
     }
 
     // 2. Transition resolved dramas cleanly to celebrate -> walk away -> dispose!
@@ -193,7 +287,7 @@ export class DramaStagingSystem {
     for (const [uid, st] of this.staged.entries()) {
       // Animate floating `!` alert marker
       if (st.phase === 'active') {
-        st.markerGroup.position.y = 2.38 + Math.sin(elapsed * 5.2) * 0.14;
+        st.markerGroup.position.y = st.anchorPos.y + 2.22 + Math.sin(elapsed * 5.2) * 0.14;
         st.markerGroup.rotation.y = elapsed * 2.1;
       }
 
@@ -219,8 +313,13 @@ export class DramaStagingSystem {
         st.phaseTimer -= clampedDt;
         for (const a of st.actors) {
           a.rig.group.position.x += a.walkOutDir * 1.45 * clampedDt;
-          // Gently steer out toward sidewalk clear of stalls
+          // Gently steer out toward sidewalk clear of stalls & stay grounded
           a.rig.group.position.z = THREE.MathUtils.lerp(a.rig.group.position.z, SPATIAL.northSidewalkZ, clampedDt * 1.4);
+          a.rig.group.position.y = getSurfaceHeight(
+            a.rig.group.position.x,
+            a.rig.group.position.z,
+            this.currentPropertyStage,
+          );
         }
         if (st.phaseTimer <= 0) {
           toRemove.push([uid, st]);
@@ -277,11 +376,16 @@ export class DramaStagingSystem {
     return mg;
   }
 
-  private spawnDramaScene(ev: ActiveDramaEvent) {
+  private spawnDramaScene(ev: ActiveDramaEvent): boolean {
+    const slot = this.allocateSlot(ev.defId);
+    if (!slot) return false;
+
     const root = new THREE.Group();
     root.name = `drama_${ev.defId}`;
     const actors: StagedActor[] = [];
     const blinkerMats: THREE.MeshStandardMaterial[] = [];
+
+    const groundAt = (x: number, z: number) => getSurfaceHeight(x, z, this.currentPropertyStage);
 
     const addActor = (
       x: number,
@@ -290,9 +394,9 @@ export class DramaStagingSystem {
       anim: HumanAnimState,
       appearance: Parameters<HumanRigLibrary['buildHumanRig']>[0],
       prop: Parameters<typeof attachCarriedProp>[1] = null,
-      walkOutDir = -1,
-      y = SPATIAL.plazaSurfaceY,
+      walkOutDir = slot.walkOutDir,
     ) => {
+      const y = groundAt(x, z);
       const rig = this.humanLib.buildHumanRig(appearance, this.mats);
       rig.group.position.set(x, y, z);
       rig.group.rotation.y = rotY;
@@ -309,15 +413,18 @@ export class DramaStagingSystem {
       });
     };
 
-    const anchorPos = new THREE.Vector3(SPATIAL.dramaStageX, SPATIAL.plazaSurfaceY, SPATIAL.dramaStageZ);
+    const px = slot.x;
+    const pz = slot.z;
+    const sx = slot.x + slot.secondaryOffsetX;
+    const sz = slot.z + slot.secondaryOffsetZ;
+    const anchorPos = new THREE.Vector3(px, groundAt(px, pz), pz);
 
     if (ev.defId === 'preman_pungli') {
-      // Bang Tigor confronting the shop + nervous sidekick (clear plaza between Warkop & Sembako!)
-      anchorPos.set(-2.55, SPATIAL.plazaSurfaceY, 4.62);
+      // Bang Tigor confronting the shop + nervous sidekick on exclusive slot
       addActor(
-        -2.55,
-        4.62,
-        Math.PI * 0.88,
+        px,
+        pz,
+        slot.facingShopRotY,
         'drama_argue',
         {
           shirtColor: '#1F2937',
@@ -328,12 +435,12 @@ export class DramaStagingSystem {
           hasShades: true,
         },
         null,
-        -1,
+        slot.walkOutDir,
       );
       addActor(
-        -1.52,
-        4.78,
-        Math.PI * 0.94,
+        sx,
+        sz,
+        slot.facingShopRotY * 1.05,
         'idle',
         {
           shirtColor: '#7F1D1D',
@@ -343,15 +450,14 @@ export class DramaStagingSystem {
           headwearColor: '#18181B',
         },
         null,
-        -1,
+        slot.walkOutDir,
       );
     } else if (ev.defId === 'food_vlogger') {
       // Nex Kuliner Food Vlogger holding camera + glowing tripod ring-light aimed at the shop!
-      anchorPos.set(-2.9, SPATIAL.plazaSurfaceY, 4.55);
       addActor(
-        -2.9,
-        4.55,
-        Math.PI * 0.9,
+        px,
+        pz,
+        slot.facingShopRotY,
         'drama_film',
         {
           shirtColor: '#E11D48',
@@ -362,12 +468,13 @@ export class DramaStagingSystem {
           hasGlasses: true,
         },
         'camera',
-        1,
+        slot.walkOutDir,
       );
 
-      // Tripod + Illuminated Ring-Light facing shop (-Z)
+      // Tripod + Illuminated Ring-Light facing shop (-Z) cleanly separated at secondary offset
+      const tripodZ = pz - 0.18;
       const tripod = new THREE.Group();
-      tripod.position.set(-2.0, SPATIAL.plazaSurfaceY, 4.25);
+      tripod.position.set(sx, groundAt(sx, tripodZ), tripodZ);
       const pole = new THREE.Mesh(this.mats.cyl(0.022, 0.028, 1.48, 8), this.mats.matDarkMetal);
       pole.position.y = 0.74;
       tripod.add(pole);
@@ -395,12 +502,11 @@ export class DramaStagingSystem {
       tripod.add(ringLight, phone);
       root.add(tripod);
     } else if (ev.defId === 'supplier_cuci_gudang') {
-      // Grosir Box Truck cleanly parked in Grosir Loading Bay (x = +7.6, z = 7.62) + Agent with supply cartons!
-      anchorPos.set(5.45, SPATIAL.plazaSurfaceY, 4.6);
+      // Grosir Box Truck cleanly parked in Grosir Loading Bay + Agent with supply cartons (zero Bu RT overlap!)
       addActor(
-        5.45,
-        4.6,
-        -Math.PI * 0.78,
+        px,
+        pz,
+        slot.facingShopRotY,
         'handover',
         {
           shirtColor: '#D97706',
@@ -410,16 +516,17 @@ export class DramaStagingSystem {
           headwearColor: '#92400E',
         },
         'box',
-        1,
+        slot.walkOutDir,
       );
 
-      // Stacked wholesale cardboard cartons beside agent (100% off sidewalk)
+      // Stacked wholesale cardboard cartons grounded cleanly beside agent (100% off sidewalk & planter!)
+      const cartonY = groundAt(sx, sz);
       const cartonMat = this.mats.solid('#C68B59', 0.85);
       const c1 = new THREE.Mesh(this.mats.box(0.56, 0.44, 0.46), cartonMat);
-      c1.position.set(6.2, SPATIAL.plazaSurfaceY + 0.22, 4.45);
+      c1.position.set(sx, cartonY + 0.22, sz);
       c1.castShadow = true;
       const c2 = new THREE.Mesh(this.mats.box(0.48, 0.38, 0.42), this.mats.solid('#B47B48', 0.85));
-      c2.position.set(6.22, SPATIAL.plazaSurfaceY + 0.63, 4.45);
+      c2.position.set(sx + 0.02, cartonY + 0.63, sz);
       c2.rotation.y = 0.14;
       c2.castShadow = true;
       root.add(c1, c2);
@@ -463,12 +570,11 @@ export class DramaStagingSystem {
       }
       root.add(truck);
     } else if (ev.defId === 'emak_arisan') {
-      // Bu Sari (Bu RT) + 2 Ibu-Ibu Arisan chatting excitedly in front of the shop!
-      anchorPos.set(-3.1, SPATIAL.plazaSurfaceY, 4.6);
+      // Bu Sari (Bu RT) + Ibu Arisan chatting excitedly on exclusive slot (zero queue/table clipping!)
       addActor(
-        -3.1,
-        4.6,
-        Math.PI * 0.88,
+        px,
+        pz,
+        slot.facingShopRotY,
         'drama_argue',
         {
           shirtColor: '#047857',
@@ -479,12 +585,12 @@ export class DramaStagingSystem {
           hasShoulderBag: true,
         },
         'clipboard',
-        -1,
+        slot.walkOutDir,
       );
       addActor(
-        -4.15,
-        4.75,
-        Math.PI * 0.68,
+        sx,
+        sz,
+        slot.facingShopRotY * 0.86,
         'handover',
         {
           shirtColor: '#BE185D',
@@ -495,31 +601,14 @@ export class DramaStagingSystem {
           hasShoulderBag: true,
         },
         'bag',
-        -1,
-      );
-      addActor(
-        -2.05,
-        4.72,
-        -Math.PI * 0.72,
-        'idle',
-        {
-          shirtColor: '#7C3AED',
-          pantsColor: '#1E293B',
-          skinColor: '#DFAC86',
-          headwear: 'bun',
-          headwearColor: '#27201E',
-          hasShoulderBag: true,
-        },
-        null,
-        1,
+        slot.walkOutDir,
       );
     } else if (ev.defId === 'pln_padam') {
-      // PLN Technician inspecting electrical box with flashing amber safety cone!
-      anchorPos.set(-5.2, SPATIAL.plazaSurfaceY, 4.55);
+      // PLN Technician inspecting electrical box with flashing amber safety cone on exclusive slot!
       addActor(
-        -5.2,
-        4.55,
-        Math.PI * 0.75,
+        px,
+        pz,
+        slot.facingShopRotY,
         'serve_cook',
         {
           shirtColor: '#EA580C',
@@ -529,15 +618,22 @@ export class DramaStagingSystem {
           headwearColor: '#FACC15',
         },
         'clipboard',
-        -1,
+        slot.walkOutDir,
       );
 
+      const boxX = sx;
+      const boxZ = pz - 0.24;
+      const boxY = groundAt(boxX, boxZ);
+      const coneX = px + slot.secondaryOffsetX * 0.56;
+      const coneZ = pz + 0.26;
+      const coneY = groundAt(coneX, coneZ);
+
       const cone = new THREE.Mesh(this.mats.cone(0.22, 0.56, 10), this.mats.solid('#F97316', 0.5));
-      cone.position.set(-4.45, SPATIAL.plazaSurfaceY + 0.28, 4.82);
+      cone.position.set(coneX, coneY + 0.28, coneZ);
       const coneStripe = new THREE.Mesh(this.mats.cyl(0.11, 0.15, 0.12, 10), this.mats.matWhite);
-      coneStripe.position.set(-4.45, SPATIAL.plazaSurfaceY + 0.32, 4.82);
+      coneStripe.position.set(coneX, coneY + 0.32, coneZ);
       const box = new THREE.Mesh(this.mats.box(0.55, 1.05, 0.42), this.mats.solid('#64748B', 0.65, 0.25));
-      box.position.set(-5.85, SPATIAL.plazaSurfaceY + 0.52, 4.15);
+      box.position.set(boxX, boxY + 0.52, boxZ);
       box.castShadow = true;
       const sparkMat = new THREE.MeshStandardMaterial({
         color: '#38BDF8',
@@ -547,15 +643,14 @@ export class DramaStagingSystem {
       });
       blinkerMats.push(sparkMat);
       const spark = new THREE.Mesh(this.mats.sphere(0.08, 8, 6), sparkMat);
-      spark.position.set(-5.65, SPATIAL.plazaSurfaceY + 0.85, 4.38);
+      spark.position.set(boxX, boxY + 0.86, boxZ + 0.23);
       root.add(cone, coneStripe, box, spark);
     } else {
       // festival_jalan — Bazar Kuliner Car Free Day Kalibaru (festive bunting pennants + Karang Taruna!)
-      anchorPos.set(-2.8, SPATIAL.plazaSurfaceY, 4.65);
       addActor(
-        -2.8,
-        4.65,
-        Math.PI * 0.88,
+        px,
+        pz,
+        slot.facingShopRotY,
         'drama_celebrate',
         {
           shirtColor: '#DB2777',
@@ -565,12 +660,12 @@ export class DramaStagingSystem {
           headwearColor: '#2E2320',
         },
         null,
-        1,
+        slot.walkOutDir,
       );
       addActor(
-        -1.75,
-        4.72,
-        Math.PI * 0.94,
+        sx,
+        sz,
+        slot.facingShopRotY * 1.05,
         'drama_celebrate',
         {
           shirtColor: '#0284C7',
@@ -580,14 +675,15 @@ export class DramaStagingSystem {
           headwearColor: '#FACC15',
         },
         null,
-        1,
+        slot.walkOutDir,
       );
 
       // Overhead festive triangular pennants strung across plaza edge (high at y = 3.9m, zero obstruction!)
       const flagColors = ['#EF4444', '#F59E0B', '#10B981', '#3B82F6', '#EC4899'];
-      for (const px of [-7.6, 7.6]) {
+      for (const poleX of [-7.6, 7.6]) {
+        const poleY = groundAt(poleX, 5.05);
         const pole = new THREE.Mesh(this.mats.cyl(0.045, 0.055, 4.0, 8), this.mats.matDarkMetal);
-        pole.position.set(px, SPATIAL.plazaSurfaceY + 2.0, 5.05);
+        pole.position.set(poleX, poleY + 2.0, 5.05);
         root.add(pole);
       }
       for (let f = 0; f < 13; f++) {
@@ -606,7 +702,7 @@ export class DramaStagingSystem {
 
     // Floating `!` Drama Marker + Clickable Hitbox (zero oversized ground ring!)
     const markerGroup = this.buildExclamationMarker();
-    markerGroup.position.set(anchorPos.x, 2.38, anchorPos.z);
+    markerGroup.position.set(anchorPos.x, anchorPos.y + 2.22, anchorPos.z);
     root.add(markerGroup);
 
     const hitbox = new THREE.Mesh(this.mats.cyl(1.05, 1.05, 2.8, 10), this.sharedHitboxMat);
@@ -623,6 +719,7 @@ export class DramaStagingSystem {
     this.staged.set(ev.uid, {
       uid: ev.uid,
       defId: ev.defId,
+      slotId: slot.id,
       root,
       markerGroup,
       hitbox,
@@ -632,6 +729,7 @@ export class DramaStagingSystem {
       phaseTimer: 0,
       anchorPos,
     });
+    return true;
   }
 
   public dispose() {

@@ -1615,6 +1615,15 @@ impl GameStore {
             if e.min_chapter > self.state.story_chapter {
                 continue;
             }
+            // Never spawn a duplicate unresolved drama of the same def_id (prevents 3D actor/truck overlap)
+            if self
+                .state
+                .events
+                .iter()
+                .any(|ev| !ev.resolved && ev.def_id == e.id)
+            {
+                continue;
+            }
             if e.id == "pln_padam" && has_genset && self.rng.next_f64() < 0.7 {
                 continue;
             }
@@ -2596,5 +2605,25 @@ mod tests {
             "Continuous clock/patience ticks should stay zero-copy without full JSON sync"
         );
         assert!(store.state.hour > 7.0);
+    }
+
+    #[test]
+    fn spawn_random_drama_event_never_duplicates_active_def_id() {
+        let mut store = GameStore::new_deterministic(77);
+        store.state.story_chapter = 1; // Only 3 Bab-1 dramas available
+        for _ in 0..10 {
+            store.spawn_random_drama_event();
+        }
+        let mut seen = std::collections::HashSet::new();
+        for ev in &store.state.events {
+            if !ev.resolved {
+                assert!(
+                    seen.insert(ev.def_id.clone()),
+                    "Duplicate unresolved drama def_id spawned: {}",
+                    ev.def_id
+                );
+            }
+        }
+        assert!(seen.len() >= 2);
     }
 }

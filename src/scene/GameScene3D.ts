@@ -1101,7 +1101,7 @@ export class GameScene3D {
 
     // 2. Sync Live 3D Customer Queue & Live 3D Drama Warga Staging
     this.characters.syncActiveOrders(this.store.state.activeOrders, this.queueAnchors);
-    this.dramaStaging.sync(this.store.state.events, dt, this.elapsed);
+    this.dramaStaging.sync(this.store.state.events, dt, this.elapsed, this.store.state.propertyStage);
 
     const activeDramaIds = this.dramaStaging.getActiveDramaDefIds();
     const dramaKey = activeDramaIds.join(',');
@@ -1268,7 +1268,7 @@ export class GameScene3D {
       if (this.renderer.shadowMap.enabled) this.renderer.shadowMap.needsUpdate = true;
     };
     win.__PREVIEW_DRAMA__ = (defId: string | null) => {
-      this.dramaStaging.previewDrama(defId);
+      this.dramaStaging.previewDrama(defId, this.store.state.propertyStage);
       if (this.renderer.shadowMap.enabled) this.renderer.shadowMap.needsUpdate = true;
     };
     win.__PLAY_INTRO__ = () => {
@@ -1339,7 +1339,7 @@ export class GameScene3D {
         this.applyGraphicsQuality(opts.quality);
       }
       if (opts?.drama) {
-        this.dramaStaging.previewDrama(opts.drama);
+        this.dramaStaging.previewDrama(opts.drama, s.propertyStage);
       }
       this.syncWorld(false);
       this.updateAtmosphere(s.hour);
