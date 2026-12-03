@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { GraphicsQuality } from '../../game/types';
+import { UniversalAvatarSystem } from '../../scene/avatar/UniversalAvatarSystem';
+import type {
+  AvatarInteractionTarget,
+  AvatarObstacleBox,
+  AvatarObstacleCircle,
+  WorldAvatarAdapter,
+} from '../../scene/avatar/types';
 import { GlowHaloSystem } from '../../scene/engine/GlowHaloSystem';
 import { ProceduralHDRI } from '../../scene/engine/ProceduralHDRI';
 import { batchStaticGroup } from '../../scene/engine/StaticBatcher';
@@ -59,6 +66,29 @@ export class SitubondoScene3D {
   private steamOrigins: THREE.Vector3[] = [];
   private barberPole: THREE.Object3D | null = null;
   private traffic: SitubondoTrafficSystem;
+  private avatar: UniversalAvatarSystem;
+  private avatarObstacleBoxes: AvatarObstacleBox[] = [];
+  private avatarObstacleCircles: AvatarObstacleCircle[] = [];
+
+  // Cached viewport + zero-allocation atmosphere colors (zero GC churn & 60 FPS stability!)
+  private viewportW = 1280;
+  private viewportH = 720;
+  private lastAtmoHour = -999;
+  private lastFestivalActive = false;
+  private shadowUpdateTimer = 0;
+  private readonly atmoZenithDay = new THREE.Color('#2A80CC');
+  private readonly atmoZenithSunset = new THREE.Color('#3B4278');
+  private readonly atmoZenithNight = new THREE.Color('#0B1528');
+  private readonly atmoHorizonDay = new THREE.Color('#CBEAF9');
+  private readonly atmoHorizonSunset = new THREE.Color('#F5A26B');
+  private readonly atmoHorizonNight = new THREE.Color('#192A45');
+  private readonly atmoSunDay = new THREE.Color('#FFF6DC');
+  private readonly atmoSunSunset = new THREE.Color('#FFA95E');
+  private readonly atmoSunNight = new THREE.Color('#93C5FD');
+  private readonly atmoZenith = new THREE.Color();
+  private readonly atmoHorizon = new THREE.Color();
+  private readonly atmoSunCol = new THREE.Color();
+  private lastNightFactor = 0;
 
   private worldRoot = new THREE.Group();
   private pickables: THREE.Object3D[] = [];
@@ -245,9 +275,24 @@ export class SitubondoScene3D {
     // Post-processing
     this.postfx = new PostProcessingPipeline(this.renderer, this.scene, this.camera);
 
+    // Universal Playable Chibi Avatar (default TPP on entry; honors explicit ?qaView for aerial QA captures)
+    const urlParams = new URLSearchParams(window.location.search);
+    const hasExplicitAerialQa = urlParams.has('qaView') || urlParams.has('qaBuilding');
+    this.avatar = new UniversalAvatarSystem({
+      scene: this.scene,
+      camera: this.camera,
+      controls: this.controls,
+      canvas: this.canvas,
+      mats: this.mats,
+      labelsLayer: this.labelsLayer,
+      overlayHost: this.canvas.parentElement ?? document.body,
+      adapter: this.createAvatarAdapter(),
+      initialMode: hasExplicitAerialQa ? 'free-orbit' : 'tpp-follow',
+    });
+
     this.applyGraphicsQuality(store.state.graphicsQuality);
     this.syncVisualState();
-    this.updateAtmosphere(store.state.hour);
+    this.updateAtmosphere(store.state.hour, true);
     this.handleResize();
     this.bindEvents();
     this.exposeQaAndDiagnostics();
@@ -301,15 +346,18 @@ export class SitubondoScene3D {
     if (q === 'low') {
       this.renderer.setPixelRatio(0.8);
       this.renderer.shadowMap.enabled = false;
+      this.renderer.shadowMap.autoUpdate = false;
       this.sunLight.castShadow = false;
     } else if (q === 'balanced') {
-      this.renderer.setPixelRatio(Math.min(dpr, 1.2));
+      this.renderer.setPixelRatio(Math.min(dpr, 1.15));
       this.renderer.shadowMap.enabled = true;
+      this.renderer.shadowMap.autoUpdate = false;
       this.sunLight.castShadow = true;
-      this.sunLight.shadow.mapSize.set(2048, 2048);
+      this.sunLight.shadow.mapSize.set(1024, 1024);
     } else {
-      this.renderer.setPixelRatio(Math.min(dpr, 1.45));
+      this.renderer.setPixelRatio(Math.min(dpr, 1.4));
       this.renderer.shadowMap.enabled = true;
+      this.renderer.shadowMap.autoUpdate = false;
       this.sunLight.castShadow = true;
       this.sunLight.shadow.mapSize.set(2048, 2048);
     }
@@ -337,7 +385,126 @@ export class SitubondoScene3D {
     }
   }
 
+  private createAvatarAdapter(): WorldAvatarAdapter {
+    const S = SITUBONDO_SPATIAL;
+    const boxes: AvatarObstacleBox[] = [];
+    const circles: AvatarObstacleCircle[] = [
+      // Monumen Garuda pedestal (surrounding Promenade stays walkable!)
+      { x: 0, z: -37, radius: 2.6, maxY: 8.0, label: 'monumen_garuda' },
+      // Bundaran Alun-Alun Situbondo central fountain island
+      { x: S.bundaranX, z: S.bundaranZ, radius: S.bundaranIslandR + 0.35, maxY: 6.5, label: 'bundaran_island' },
+    ];
+
+    // Canal water segments (leaving both PU bridges at z=-52 & z=+50 walkable!)
+    const canalMinX = S.canalX - S.canalWaterWidth * 0.5 - 0.4;
+    const canalMaxX = S.canalX + S.canalWaterWidth * 0.5 + 0.4;
+    boxes.push(
+      // Monument signboard wall ("ALUN-ALUN SITUBONDO") so Chibi walks cleanly around it
+      { minX: -6.8, maxX: 6.8, minZ: -41.5, maxZ: -39.3, maxY: 4.4, label: 'alun_signboard' },
+      { minX: canalMinX, maxX: canalMaxX, minZ: -105, maxZ: S.panturaZ - (S.panturaWidth + 3.4) * 0.5, maxY: 1.0, label: 'canal_north' },
+      { minX: canalMinX, maxX: canalMaxX, minZ: S.panturaZ + (S.panturaWidth + 3.4) * 0.5, maxZ: S.kartiniZ - (S.kartiniWidth + 2.8) * 0.5, maxY: 1.0, label: 'canal_mid' },
+      { minX: canalMinX, maxX: canalMaxX, minZ: S.kartiniZ + (S.kartiniWidth + 2.8) * 0.5, maxZ: 105, maxY: 1.0, label: 'canal_south' },
+    );
+
+    // Solid building footprint colliders from all 22 audited buildings (skip open walkable park spaces)
+    const walkableIds = new Set(['B01', 'B02', 'B03', 'B11', 'B22']);
+    for (const b of SITUBONDO_BUILDINGS) {
+      if (walkableIds.has(b.id)) continue;
+      const halfW = b.size[0] * 0.48;
+      const halfD = b.size[1] * 0.48;
+      boxes.push({
+        minX: b.position[0] - halfW,
+        maxX: b.position[0] + halfW,
+        minZ: b.position[2] - halfD,
+        maxZ: b.position[2] + halfD,
+        maxY: b.size[2],
+        label: b.id,
+      });
+    }
+    this.avatarObstacleBoxes = boxes;
+    this.avatarObstacleCircles = circles;
+
+    return {
+      mapId: 'situbondo',
+      // Scenic sunlit spawn on Alun-Alun promenade facing diagonally across green lawn, Masjid Al-Abror & Pendopo!
+      spawnPosition: new THREE.Vector3(13.5, S.sidewalkY, -31.5),
+      spawnYaw: -0.36,
+      bounds: { minX: -96, maxX: 92, minZ: -86, maxZ: 90 },
+      getGroundY: (x, z) => {
+        // Road corridors
+        if (Math.abs(z - S.panturaZ) <= S.panturaWidth * 0.52) return S.roadY;
+        if (Math.abs(z - S.kartiniZ) <= S.kartiniWidth * 0.52) return S.roadY;
+        if (Math.abs(x - S.wahidHasyimX) <= S.wahidHasyimWidth * 0.52 && z >= S.panturaZ - 6 && z <= S.kartiniZ + 6) return S.roadY;
+        if (Math.abs(x - S.jakfarX) <= S.jakfarWidth * 0.52 && z >= S.panturaZ - 6 && z <= S.kartiniZ + 6) return S.roadY;
+        // Central Alun-Alun park plaza & grass field
+        if (x >= S.parkMinX && x <= S.parkMaxX && z >= S.parkMinZ && z <= S.parkMaxZ) {
+          if (Math.abs(x) <= 22 && z >= -10 && z <= 32) return 0.12;
+          return S.sidewalkY;
+        }
+        return 0.08;
+      },
+      getObstacleBoxes: () => this.avatarObstacleBoxes,
+      getObstacleCircles: () => this.avatarObstacleCircles,
+      findNearestInteraction: (pos, maxRadius): AvatarInteractionTarget | null => {
+        // 1. Prioritize welcoming nearby active Pantura Tourist Bus
+        const activeOffer = this.store.state.activeConvoys[0];
+        if (activeOffer) {
+          const busPos = this.traffic.getBusWorldPosition(this.scratchVec);
+          if (busPos && Math.hypot(pos.x - busPos.x, pos.z - busPos.z) <= 9.5) {
+            return {
+              id: activeOffer.id,
+              label: 'Sambut Bus Pantura!',
+              position: busPos.clone(),
+              kind: 'convoy',
+              onInteract: () => this.cb.onPick?.({ kind: 'convoy', id: activeOffer.id, label: activeOffer.label }),
+            };
+          }
+        }
+        // 2. Nearest of 22 real-world buildings (measured from footprint edge so large landmarks trigger cleanly)
+        let bestDist = maxRadius;
+        let bestBldg: (typeof SITUBONDO_BUILDINGS)[number] | null = null;
+        for (let i = 0; i < SITUBONDO_BUILDINGS.length; i++) {
+          const b = SITUBONDO_BUILDINGS[i];
+          if (b.id === 'B22') continue;
+          const halfW = b.size[0] * 0.5;
+          const halfD = b.size[1] * 0.5;
+          const dx = Math.max(0, Math.abs(pos.x - b.position[0]) - halfW);
+          const dz = Math.max(0, Math.abs(pos.z - b.position[2]) - halfD);
+          const edgeDist = Math.hypot(dx, dz);
+          if (edgeDist < bestDist) {
+            bestDist = edgeDist;
+            bestBldg = b;
+          }
+        }
+        if (bestBldg) {
+          const chosen = bestBldg;
+          return {
+            id: chosen.id,
+            label: `Audit ${chosen.shortName}`,
+            position: new THREE.Vector3(chosen.position[0], 1.8, chosen.position[2]),
+            kind: 'building',
+            onInteract: () => this.cb.onPick?.({ kind: 'building', id: chosen.id, label: chosen.name }),
+          };
+        }
+        return null;
+      },
+      getDefaultFreeCamera: () => {
+        const ov = SITUBONDO_CAMERA_PRESETS.overview;
+        return {
+          position: new THREE.Vector3(ov.pos[0], ov.pos[1], ov.pos[2]),
+          target: new THREE.Vector3(ov.target[0], ov.target[1], ov.target[2]),
+        };
+      },
+      isInteractionBlocked: () => {
+        if (document.querySelector('dialog[open]')) return true;
+        const story = document.getElementById('stb-story-overlay');
+        return Boolean(story && !story.hidden);
+      },
+    };
+  }
+
   public focusBuilding(buildingId: SitubondoBuildingId, snap = false) {
+    this.avatar?.setCameraMode('free-orbit', snap);
     const def = SITUBONDO_BUILDINGS.find((b) => b.id === buildingId);
     if (!def) return;
     const target = new THREE.Vector3(def.position[0], Math.min(def.size[2] * 0.35, 4.5), def.position[2]);
@@ -364,6 +531,7 @@ export class SitubondoScene3D {
   }
 
   public focusPreset(name: keyof typeof SITUBONDO_CAMERA_PRESETS, snap = false) {
+    this.avatar?.setCameraMode('free-orbit', snap);
     const p = SITUBONDO_CAMERA_PRESETS[name];
     if (!p) return;
     this.highlightRing.visible = false;
@@ -381,58 +549,63 @@ export class SitubondoScene3D {
     }
   }
 
-  private updateAtmosphere(hour: number) {
+  private updateAtmosphere(hour: number, force = false) {
     const h = this.qaHourOverride ?? hour;
-    const tDay = THREE.MathUtils.clamp((h - 6) / 14, 0, 1);
-    const sunElev = Math.sin(tDay * Math.PI);
-    const nightFactor = THREE.MathUtils.clamp((h - 17.4) / 2.2, 0, 1);
+    const festivalActive = this.store.state.festivalTimer > 0;
+    const needsHeavyAtmo = force || Math.abs(h - this.lastAtmoHour) >= 0.018 || festivalActive !== this.lastFestivalActive;
 
-    const sunAz = (tDay - 0.5) * Math.PI * 0.85;
-    const sunY = Math.max(16, sunElev * 86);
-    this.sunLight.position.set(Math.sin(sunAz) * 78, sunY, Math.cos(sunAz) * 58);
-    this.fitSunShadowFrustum();
+    if (needsHeavyAtmo) {
+      this.lastAtmoHour = h;
+      this.lastFestivalActive = festivalActive;
 
-    const zenithDay = new THREE.Color('#2A80CC');
-    const zenithSunset = new THREE.Color('#3B4278');
-    const zenithNight = new THREE.Color('#0B1528');
-    const horizonDay = new THREE.Color('#CBEAF9');
-    const horizonSunset = new THREE.Color('#F5A26B');
-    const horizonNight = new THREE.Color('#192A45');
+      const tDay = THREE.MathUtils.clamp((h - 6) / 14, 0, 1);
+      const sunElev = Math.sin(tDay * Math.PI);
+      const nightFactor = THREE.MathUtils.clamp((h - 17.4) / 2.2, 0, 1);
+      this.lastNightFactor = nightFactor;
 
-    const sunsetBand = Math.exp(-Math.pow((h - 17.3) / 1.35, 2));
-    const zenith = zenithDay.clone().lerp(zenithSunset, sunsetBand * 0.78).lerp(zenithNight, nightFactor);
-    const horizon = horizonDay.clone().lerp(horizonSunset, sunsetBand * 0.85).lerp(horizonNight, nightFactor);
-    const sunCol = new THREE.Color('#FFF6DC')
-      .lerp(new THREE.Color('#FFA95E'), sunsetBand * 0.75)
-      .lerp(new THREE.Color('#93C5FD'), nightFactor * 0.65);
+      const sunAz = (tDay - 0.5) * Math.PI * 0.85;
+      const sunY = Math.max(16, sunElev * 86);
+      this.sunLight.position.set(Math.sin(sunAz) * 78, sunY, Math.cos(sunAz) * 58);
 
-    this.scene.background = horizon;
-    if (this.scene.fog instanceof THREE.FogExp2) {
-      this.scene.fog.color.copy(horizon);
+      const sunsetBand = Math.exp(-Math.pow((h - 17.3) / 1.35, 2));
+      this.atmoZenith.copy(this.atmoZenithDay).lerp(this.atmoZenithSunset, sunsetBand * 0.78).lerp(this.atmoZenithNight, nightFactor);
+      this.atmoHorizon.copy(this.atmoHorizonDay).lerp(this.atmoHorizonSunset, sunsetBand * 0.85).lerp(this.atmoHorizonNight, nightFactor);
+      this.atmoSunCol.copy(this.atmoSunDay).lerp(this.atmoSunSunset, sunsetBand * 0.75).lerp(this.atmoSunNight, nightFactor * 0.65);
+
+      this.scene.background = this.atmoHorizon;
+      if (this.scene.fog instanceof THREE.FogExp2) {
+        this.scene.fog.color.copy(this.atmoHorizon);
+      }
+
+      this.sunLight.color.copy(this.atmoSunCol);
+      this.sunLight.intensity = THREE.MathUtils.lerp(2.42, 0.65, nightFactor);
+      this.hemiLight.intensity = THREE.MathUtils.lerp(0.74, 0.36, nightFactor);
+      this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.06, 0.94, nightFactor);
+
+      const atmo = this.hdri.update(this.scene, this.sunLight, this.hemiLight, h, 'sunny', false);
+      this.sunLight.position.set(Math.sin(sunAz) * 78, sunY, Math.cos(sunAz) * 58);
+      this.fitSunShadowFrustum();
+
+      const glowBoost = Math.max(nightFactor, festivalActive ? 0.88 : 0);
+      this.glowHalos.setLighting(glowBoost, this.renderer.getPixelRatio(), false);
+      this.postfx.setBloomAtmosphere(nightFactor, atmo.sunsetFactor);
+
+      // Warm window, shopfront & lamp emission at dusk/night or during Festival!
+      for (const m of this.mats.nightEmissiveMaterials) {
+        m.emissiveIntensity = THREE.MathUtils.lerp(0.22, 1.45, glowBoost);
+      }
+      for (const m of this.mats.neighborhoodLampMaterials) {
+        m.emissiveIntensity = THREE.MathUtils.lerp(0.16, 1.55, glowBoost);
+      }
+      this.mats.matLampBulb.emissiveIntensity = THREE.MathUtils.lerp(0.4, 2.2, glowBoost);
+      if (this.renderer.shadowMap.enabled) {
+        this.renderer.shadowMap.needsUpdate = true;
+      }
     }
 
-    this.sunLight.color.copy(sunCol);
-    this.sunLight.intensity = THREE.MathUtils.lerp(2.42, 0.65, nightFactor);
-    this.hemiLight.intensity = THREE.MathUtils.lerp(0.74, 0.36, nightFactor);
-    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.06, 0.94, nightFactor);
-
-    const atmo = this.hdri.update(this.scene, this.sunLight, this.hemiLight, h, 'sunny', false);
-    this.sunLight.position.set(Math.sin(sunAz) * 78, sunY, Math.cos(sunAz) * 58);
-    this.fitSunShadowFrustum();
-    this.skyDome.update(this.elapsed, this.sunLight.position, zenith, horizon, sunCol, nightFactor * 0.9, 0.36);
-    this.canalWater.update(this.elapsed, this.sunLight.position, horizon, sunCol, nightFactor);
-    const glowBoost = Math.max(nightFactor, this.store.state.festivalTimer > 0 ? 0.88 : 0);
-    this.glowHalos.setLighting(glowBoost, this.renderer.getPixelRatio(), false);
-    this.postfx.setBloomAtmosphere(nightFactor, atmo.sunsetFactor);
-
-    // Warm window, shopfront & lamp emission at dusk/night or during Festival!
-    for (const m of this.mats.nightEmissiveMaterials) {
-      m.emissiveIntensity = THREE.MathUtils.lerp(0.22, 1.45, glowBoost);
-    }
-    for (const m of this.mats.neighborhoodLampMaterials) {
-      m.emissiveIntensity = THREE.MathUtils.lerp(0.16, 1.55, glowBoost);
-    }
-    this.mats.matLampBulb.emissiveIntensity = THREE.MathUtils.lerp(0.4, 2.2, glowBoost);
+    // Silky 60 FPS animated clouds & canal water ripples (zero heap allocations!)
+    this.skyDome.update(this.elapsed, this.sunLight.position, this.atmoZenith, this.atmoHorizon, this.atmoSunCol, this.lastNightFactor * 0.9, 0.36);
+    this.canalWater.update(this.elapsed, this.sunLight.position, this.atmoHorizon, this.atmoSunCol, this.lastNightFactor);
   }
 
   private exposeQaAndDiagnostics() {
@@ -527,9 +700,12 @@ export class SitubondoScene3D {
   private handleResize = () => {
     const w = this.canvas.clientWidth || window.innerWidth;
     const h = this.canvas.clientHeight || window.innerHeight;
+    this.viewportW = w;
+    this.viewportH = h;
     this.camera.aspect = w / Math.max(1, h);
     this.camera.fov = this.camera.aspect < 0.75 ? 52 : 42;
     this.camera.updateProjectionMatrix();
+    this.avatar?.syncBaseFov(this.camera.fov);
     this.renderer.setSize(w, h, false);
     this.postfx.setSize(w, h, this.renderer.getPixelRatio());
   };
@@ -556,6 +732,10 @@ export class SitubondoScene3D {
   };
 
   private onPointerMove = (e: PointerEvent) => {
+    if (this.avatar?.shouldBlockWorldPick()) {
+      this.cb.onHover?.(null, e.clientX, e.clientY);
+      return;
+    }
     const dx = e.clientX - this.pointerDownPos.x;
     const dy = e.clientY - this.pointerDownPos.y;
     if (dx * dx + dy * dy > 36) this.dragged = true;
@@ -569,6 +749,7 @@ export class SitubondoScene3D {
   };
 
   private onClick = (e: MouseEvent) => {
+    if (this.avatar?.shouldBlockWorldPick()) return;
     if (this.dragged) return;
     const pick = this.raycastPick(e.clientX, e.clientY);
     if (pick) this.cb.onPick?.(pick);
@@ -592,16 +773,17 @@ export class SitubondoScene3D {
       this.busPillEl.style.display = 'none';
       return;
     }
-    const rect = this.canvas.getBoundingClientRect();
-    const rawX = (pos.x * 0.5 + 0.5) * rect.width;
-    const rawY = (-pos.y * 0.5 + 0.5) * rect.height;
+    const w = this.viewportW;
+    const h = this.viewportH;
+    const rawX = (pos.x * 0.5 + 0.5) * w;
+    const rawY = (-pos.y * 0.5 + 0.5) * h;
     this.busPillEl.style.display = 'inline-flex';
-    const halfW = Math.max(66, (this.busPillEl.offsetWidth || 132) * 0.5);
-    const pillH = Math.max(30, this.busPillEl.offsetHeight || 32);
+    const halfW = 68;
+    const pillH = 32;
     const padX = 10;
-    const minY = Math.min(rect.height - 96, (rect.width <= 680 ? 156 : 114) + pillH);
-    const maxY = Math.max(minY, rect.height - 92);
-    const x = THREE.MathUtils.clamp(rawX, halfW + padX, Math.max(halfW + padX, rect.width - halfW - padX));
+    const minY = Math.min(h - 96, (w <= 680 ? 156 : 114) + pillH);
+    const maxY = Math.max(minY, h - 92);
+    const x = THREE.MathUtils.clamp(rawX, halfW + padX, Math.max(halfW + padX, w - halfW - padX));
     const y = THREE.MathUtils.clamp(rawY - 24, minY, maxY);
     this.busPillEl.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0) translate(-50%, -100%)`;
   }
@@ -630,26 +812,39 @@ export class SitubondoScene3D {
     if (this.barberPole) this.barberPole.rotation.y += dt * 3.2;
     this.steam.update(this.elapsed);
 
-    if (this.glideTarget && this.glidePos) {
-      const a = 1 - Math.exp(-5.0 * dt);
-      this.controls.target.lerp(this.glideTarget, a);
-      this.camera.position.lerp(this.glidePos, a);
-      if (this.controls.target.distanceTo(this.glideTarget) < 0.15 && this.camera.position.distanceTo(this.glidePos) < 0.25) {
-        this.glideTarget = null;
-        this.glidePos = null;
+    if (!this.avatar.isTppActive()) {
+      if (this.glideTarget && this.glidePos) {
+        const a = 1 - Math.exp(-5.0 * dt);
+        this.controls.target.lerp(this.glideTarget, a);
+        this.camera.position.lerp(this.glidePos, a);
+        if (this.controls.target.distanceTo(this.glideTarget) < 0.15 && this.camera.position.distanceTo(this.glidePos) < 0.25) {
+          this.glideTarget = null;
+          this.glidePos = null;
+        }
       }
+
+      this.controls.target.x = THREE.MathUtils.clamp(this.controls.target.x, -95, 95);
+      this.controls.target.z = THREE.MathUtils.clamp(this.controls.target.z, -88, 92);
+      this.controls.target.y = THREE.MathUtils.clamp(this.controls.target.y, 0.5, 16);
+      this.controls.update();
     }
 
-    this.controls.target.x = THREE.MathUtils.clamp(this.controls.target.x, -95, 95);
-    this.controls.target.z = THREE.MathUtils.clamp(this.controls.target.z, -88, 92);
-    this.controls.target.y = THREE.MathUtils.clamp(this.controls.target.y, 0.5, 16);
-    this.controls.update();
+    this.avatar.update(dt, this.elapsed, this.viewportW, this.viewportH, false);
 
     if (this.highlightRing.visible) {
       const pulse = 1 + Math.sin(this.elapsed * 4.2) * 0.06;
       this.highlightRing.scale.z = 1;
       (this.highlightRing.material as THREE.MeshBasicMaterial).opacity = 0.55 + Math.sin(this.elapsed * 4.2) * 0.28;
       this.highlightRing.position.y = 0.28 + (pulse - 1) * 0.2;
+    }
+
+    // Throttled dynamic shadow refresh (keeps character + bus shadows crisp with zero lag!)
+    if (this.renderer.shadowMap.enabled) {
+      this.shadowUpdateTimer += dt;
+      if (this.shadowUpdateTimer >= 0.16) {
+        this.shadowUpdateTimer = 0;
+        this.renderer.shadowMap.needsUpdate = true;
+      }
     }
 
     this.updateAtmosphere(this.store.state.hour);
@@ -664,6 +859,7 @@ export class SitubondoScene3D {
     this.canvas.removeEventListener('pointermove', this.onPointerMove);
     this.canvas.removeEventListener('click', this.onClick);
     this.busPillEl.remove();
+    this.avatar.dispose();
 
     const win = window as unknown as Record<string, unknown>;
     delete win.__SITUBONDO_SCENE__;

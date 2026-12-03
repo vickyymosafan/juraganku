@@ -200,7 +200,7 @@ export class SitubondoHudController {
               </div>
               <p id="stb-quest-desc" class="stb-quest-desc"></p>
               <div class="stb-quest-actions">
-                <button type="button" id="stb-btn-focus-target" class="btn btn-primary btn-xs" title="Sorot lokasi target di peta 3D">🎯 Sorot</button>
+                <button type="button" id="stb-btn-focus-target" class="btn btn-primary btn-xs" title="Sorot lokasi target di peta">🎯 Sorot</button>
                 <button type="button" id="stb-btn-festival" class="btn btn-xs stb-fest-btn" title="Gelarkan Festival Alun-Alun Situbondo (Biaya Rp 900rb)">🏮 900rb</button>
               </div>
             </div>
@@ -657,7 +657,7 @@ export class SitubondoHudController {
                   <span>+${formatRp(p.dailyIncomeBase, true)}/hr</span>
                 </div>
               </div>
-              <button type="button" class="btn btn-xs" data-stb-focus-bldg="${p.buildingId}" title="Sorot di peta 3D">📍 3D</button>
+              <button type="button" class="btn btn-xs" data-stb-focus-bldg="${p.buildingId}" title="Sorot lokasi di peta">📍 Lokasi</button>
             </div>
             <p class="stb-card-desc">${escapeHtml(p.description)}</p>
             <div class="stb-card-foot">
@@ -732,7 +732,7 @@ export class SitubondoHudController {
       this.dialogBody.innerHTML = `
         <div class="stb-detail-box">
           <div class="stb-detail-meta">
-            <span>📐 Dimensi 3D: ${b.size[0]} × ${b.size[1]} × ${b.size[2]} m</span>
+            <span>📐 Dimensi: ${b.size[0]} × ${b.size[1]} × ${b.size[2]} m</span>
             <span>📍 Koordinat: (${b.position[0]}, ${b.position[2]})</span>
           </div>
           <div class="stb-detail-section">
@@ -763,7 +763,7 @@ export class SitubondoHudController {
               : ''
           }
           <div class="stb-card-foot" style="margin-top: 8px;">
-            <button type="button" class="btn btn-xs" data-stb-focus-bldg="${b.id}">🎥 Fokus Kamera 3D</button>
+            <button type="button" class="btn btn-xs" data-stb-focus-bldg="${b.id}">🎥 Fokus Kamera</button>
             <button type="button" class="btn btn-xs" data-stb-open-panel="bangunan">📋 Semua 22 Gedung</button>
           </div>
         </div>
@@ -845,7 +845,7 @@ export class SitubondoHudController {
       this.dialogBody.innerHTML = `
         <div class="stb-card-list">
           <article class="stb-card">
-            <strong>Kualitas Grafis 3D</strong>
+            <strong>Kualitas Grafis</strong>
             <div class="stb-btn-group" style="margin-top:8px;">
               ${(['low', 'balanced', 'ultra'] as GraphicsQuality[])
                 .map(

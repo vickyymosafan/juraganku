@@ -1,5 +1,6 @@
 import './styles.css';
 import './maps/situbondo/situbondo.css';
+import './scene/avatar/avatar.css';
 import initWasm from './wasm_pkg/juragan_web_wasm';
 import { bgm } from './game/audio';
 import { PresenceGuard } from './game/presence';
@@ -201,7 +202,7 @@ async function bootstrap() {
     document.title = 'Alun-Alun Situbondo — Revitalisasi & Festival Kota Santri';
 
     const canvas = recreateGameCanvas(
-      'Peta 3D Alun-Alun Situbondo. Seret untuk putar kamera, gulir zoom, klik bangunan atau Bus Pantura.',
+      'Peta Alun-Alun Situbondo. Gerakkan karakter dengan WASD, tekan + untuk kamera bebas, klik bangunan atau Bus Pantura.',
     );
 
     const store = new SitubondoStore();
@@ -233,7 +234,7 @@ async function bootstrap() {
     });
 
     const params = new URLSearchParams(window.location.search);
-    const isQaMode = params.has('qaView') || params.has('qaBuilding') || params.has('qaHour');
+    const isQaMode = params.has('qaView') || params.has('qaBuilding') || params.has('qaHour') || params.has('qaAvatar');
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         splash?.classList.add('is-hidden');

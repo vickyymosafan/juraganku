@@ -11,6 +11,8 @@ import type {
   WorldSaleBurst,
 } from '../game/types';
 import { formatRp } from '../ui/format';
+import { UniversalAvatarSystem } from './avatar/UniversalAvatarSystem';
+import type { AvatarInteractionTarget, AvatarObstacleBox, AvatarObstacleCircle, WorldAvatarAdapter } from './avatar/types';
 import { CameraDirector, type ChapterCameraFocus } from './cameraDirector';
 import { DramaStagingSystem } from './character/DramaStagingSystem';
 import { DistrictCharacters } from './characters';
@@ -33,7 +35,7 @@ import {
   type SkyDomeHandles,
   type SteamParticleHandles,
 } from './shaders';
-import { SPATIAL } from './world/SpatialLayout';
+import { getSurfaceHeight, SPATIAL, STATIC_OBSTACLES } from './world/SpatialLayout';
 
 export interface SceneCallbacks {
   onPick?: (pick: Interactive3DPick) => void;
@@ -92,6 +94,9 @@ export class GameScene3D {
   private humanPool: InstancedHumanPool;
   private buildVfx: ConstructionVfx;
   private cinematic: CinematicDirector;
+  private avatar: UniversalAvatarSystem;
+  private avatarObstacleBoxes: AvatarObstacleBox[] = [];
+  private avatarObstacleCircles: AvatarObstacleCircle[] = [];
   private activeRigsScratch: ArticulatedHumanRig[] = [];
 
   private propertyGroup = new THREE.Group();
@@ -258,6 +263,17 @@ export class GameScene3D {
 
     this.syncWorld(false);
     this.camDir.resetForStage(store.state.propertyStage);
+    this.avatar = new UniversalAvatarSystem({
+      scene: this.scene,
+      camera: this.camDir.camera,
+      controls: this.camDir.controls,
+      canvas: this.canvas,
+      mats: this.mats,
+      labelsLayer: this.labelsLayer,
+      overlayHost: this.canvas.parentElement ?? document.body,
+      adapter: this.createAvatarAdapter(),
+      initialMode: new URLSearchParams(window.location.search).has('qaCam') ? 'free-orbit' : 'tpp-follow',
+    });
     this.applyGraphicsQuality(store.state.graphicsQuality);
     this.updateAtmosphere(store.state.hour);
     this.handleResize();
@@ -780,6 +796,7 @@ export class GameScene3D {
   }
 
   private updateMissionWaypoint() {
+    this.rebuildAvatarObstacles();
     const s = this.store.state;
     if (s.propertyStage === 0) {
       this.camDir.setWaypoint(new THREE.Vector3(0, 4.15, 0.5));
@@ -797,30 +814,126 @@ export class GameScene3D {
     }
   }
 
+  private rebuildAvatarObstacles() {
+    const stage = this.store.state.propertyStage;
+    const bridgeUnlocked = this.store.state.unlockedPlots.includes('bridge_access') || stage >= 4;
+    const boxes: AvatarObstacleBox[] = [];
+    // Main player shop building collider (scales with Gerobak -> Warung -> Ruko -> Menara)
+    if (stage === 0) {
+      boxes.push({ minX: -2.2, maxX: 2.2, minZ: -1.65, maxZ: 0.95, maxY: 3.1, label: 'gerobak' });
+    } else if (stage === 1) {
+      boxes.push({ minX: -4.1, maxX: 4.1, minZ: -3.2, maxZ: 1.55, maxY: 4.2, label: 'warung' });
+    } else {
+      boxes.push({ minX: -7.25, maxX: 7.25, minZ: -5.65, maxZ: 2.25, maxY: stage >= 4 ? 14 : 8.5, label: 'ruko' });
+    }
+    // Sungai Kalibaru water barriers (leave bridge corridor open when bridge is unlocked)
+    if (bridgeUnlocked) {
+      boxes.push({ minX: -40, maxX: -3.4, minZ: 15.8, maxZ: 26.3, maxY: 1.0, label: 'river_west' });
+      boxes.push({ minX: 3.4, maxX: 40, minZ: 15.8, maxZ: 26.3, maxY: 1.0, label: 'river_east' });
+    } else {
+      boxes.push({ minX: -40, maxX: 40, minZ: 15.8, maxZ: 26.3, maxY: 1.0, label: 'river_full' });
+    }
+    this.avatarObstacleBoxes = boxes;
+    this.avatarObstacleCircles = STATIC_OBSTACLES.map((o) => ({
+      x: o.x,
+      z: o.z,
+      radius: o.radius,
+      maxY: 3.2,
+      label: o.label,
+    }));
+  }
+
+  private createAvatarAdapter(): WorldAvatarAdapter {
+    this.rebuildAvatarObstacles();
+    return {
+      mapId: 'kalibaru',
+      spawnPosition: new THREE.Vector3(-4.2, 0.16, 6.0),
+      spawnYaw: 0.42,
+      bounds: { minX: -30, maxX: 30, minZ: -22, maxZ: 29.5 },
+      getGroundY: (x, z) => getSurfaceHeight(x, z, this.store.state.propertyStage),
+      getObstacleBoxes: () => this.avatarObstacleBoxes,
+      getObstacleCircles: () => this.avatarObstacleCircles,
+      findNearestInteraction: (pos, maxRadius): AvatarInteractionTarget | null => {
+        // 1. Prioritize serving nearby queued customer orders
+        const orders = this.store.state.activeOrders;
+        let bestOrderDist = maxRadius;
+        let bestOrderIdx = -1;
+        for (let i = 0; i < orders.length; i++) {
+          const anchor = this.queueAnchors[i];
+          if (!anchor) continue;
+          const d = Math.hypot(pos.x - anchor.x, pos.z - anchor.z);
+          if (d < bestOrderDist) {
+            bestOrderDist = d;
+            bestOrderIdx = i;
+          }
+        }
+        if (bestOrderIdx >= 0) {
+          const ord = orders[bestOrderIdx];
+          const anchor = this.queueAnchors[bestOrderIdx];
+          return {
+            id: ord.id,
+            label: `Layani ${ord.customerName}`,
+            position: anchor,
+            kind: 'customer',
+            onInteract: () => this.cb.onPick?.({ kind: 'order', id: ord.id, label: ord.customerName }),
+          };
+        }
+        // 2. Main property shop interaction when standing in front of Gerobak / Warung / Ruko
+        const shopDist = Math.hypot(pos.x, pos.z - 2.3);
+        if (shopDist <= Math.min(maxRadius, 4.6)) {
+          return {
+            id: 'kalibaru_shop',
+            label: 'Kelola Lapak Utama',
+            position: new THREE.Vector3(0, 1.2, 2.0),
+            kind: 'stall',
+            onInteract: () => this.cb.onPick?.({ kind: 'stage-upgrade', id: 'main', label: 'Kelola Lapak Utama' }),
+          };
+        }
+        return null;
+      },
+      getDefaultFreeCamera: () => ({
+        position: new THREE.Vector3(10.5, 9.8, 15.2),
+        target: new THREE.Vector3(0, 1.5, 1.2),
+      }),
+      isInteractionBlocked: () => {
+        if (this.cinematic.isActive()) return true;
+        if (document.querySelector('dialog[open]')) return true;
+        const cut = document.getElementById('cutscene-overlay');
+        return Boolean(cut && !cut.hidden);
+      },
+    };
+  }
+
   public focusChapter(focus: ChapterCameraFocus) {
+    this.avatar?.setCameraMode('free-orbit', false);
     this.camDir.focusChapter(focus);
   }
 
   public resetCamera() {
+    this.avatar?.setCameraMode('free-orbit', false);
     this.camDir.resetForStage(this.store.state.propertyStage);
   }
 
   public setCameraPreset(preset: 'isometric' | 'front' | 'top' | 'side') {
+    this.avatar?.setCameraMode('free-orbit', false);
     this.camDir.setPreset(preset);
   }
 
   public focusOnStall(stallId: string) {
+    this.avatar?.setCameraMode('free-orbit', false);
     const pos = this.stallPositions.get(stallId) ?? new THREE.Vector3(0, 1.8, 1.2);
     this.camDir.glideTo(pos, new THREE.Vector3(pos.x + 8.5, pos.y + 8.0, pos.z + 12.5));
   }
 
   public focusOnPlot(plotId: string) {
+    this.avatar?.setCameraMode('free-orbit', false);
     const pos = this.plotAnchors.get(plotId);
     if (!pos) return;
     this.camDir.glideTo(pos, new THREE.Vector3(pos.x + 12, pos.y + 12, pos.z + 15));
   }
 
   public focusOnQueue() {
+    this.avatar?.setCameraMode('free-orbit', false);
     const first = this.queueAnchors[0] ?? new THREE.Vector3(0, 1.0, 2.5);
     this.camDir.glideTo(
       new THREE.Vector3(0, 1.4, first.z - 0.6),
@@ -878,6 +991,7 @@ export class GameScene3D {
     this.viewportW = w;
     this.viewportH = h;
     this.camDir.handleResize(w, h);
+    this.avatar?.syncBaseFov(this.camDir.camera.fov);
     this.renderer.setSize(w, h, false);
     this.postfx.setSize(w, h, this.renderer.getPixelRatio());
   };
@@ -932,6 +1046,13 @@ export class GameScene3D {
       }
       return;
     }
+    if (this.avatar?.shouldBlockWorldPick()) {
+      if (this.hoveredPick) {
+        this.hoveredPick = null;
+        this.cb.onHover?.(null, e.clientX, e.clientY);
+      }
+      return;
+    }
     if (this.cinematic.isFullCutsceneActive()) {
       if (this.hoveredPick) {
         this.hoveredPick = null;
@@ -963,6 +1084,7 @@ export class GameScene3D {
   };
 
   private onCanvasClick = (e: MouseEvent) => {
+    if (this.avatar?.shouldBlockWorldPick()) return;
     if (this.lastPointerDragged) return;
     const res = this.raycastAt(e.clientX, e.clientY);
     if (!res) return;
@@ -1305,14 +1427,18 @@ export class GameScene3D {
       );
     }
 
-    // 3. Cinematic Director & Camera Director + Mission Waypoint
+    // 3. Cinematic Director, Camera Director & Universal Chibi Avatar
     this.cinematic.setPaused(this.store.state.sessionPaused);
     this.cinematic.update(dt);
-    if (!this.cinematic.isActive()) {
-      this.camDir.update(dt, this.elapsed);
+    const cinActive = this.cinematic.isActive();
+    if (!cinActive) {
+      if (!this.avatar.isTppActive()) {
+        this.camDir.update(dt, this.elapsed);
+      }
     } else if (this.camDir.waypointGroup.visible) {
       this.camDir.waypointGroup.visible = false;
     }
+    this.avatar.update(dt, this.elapsed, this.viewportW, this.viewportH, cinActive);
 
     // 4. Animate Fountain Jet, Barber Pole, Steam, Rain & Build Pop-Ins
     this.env.fountainJet.scale.y = 0.85 + Math.sin(this.elapsed * 7.5) * 0.18;
@@ -1701,7 +1827,8 @@ export class GameScene3D {
     for (const fx of this.floatingFx) fx.el.remove();
     this.floatingFx.length = 0;
 
-    // Complete GPU memory disposal across every 3D subsystem!
+    // Complete GPU memory disposal across every subsystem!
+    this.avatar.dispose();
     this.postfx.dispose();
     this.buildVfx.dispose();
     this.glowHalos.dispose();
