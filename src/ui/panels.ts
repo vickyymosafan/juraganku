@@ -1,6 +1,5 @@
 import { bgm } from '../game/audio';
 import {
-  CART_BUYOUT_COST,
   DECOR_THEMES,
   FACILITIES,
   LAND_PLOTS,
@@ -11,11 +10,45 @@ import {
   PRODUCTS,
   PROPERTY_STAGES,
   STALLS,
-  STORY_CHAPTERS,
 } from '../game/catalog';
 import type { GameStore } from '../game/store';
-import type { PanelId, WeatherType } from '../game/types';
+import type { LifeStage, LifeTier, PanelId, WeatherType } from '../game/types';
+import { voiceEngine } from '../game/voice';
 import { escapeHtml, formatPct, formatRp, formatSignedRp } from './format';
+
+const LIFE_TIER_META: Record<
+  LifeTier,
+  { id: LifeStage; badge: string; title: string; subtitle: string }
+> = {
+  0: {
+    id: 'rumah_warung_awal',
+    badge: 'Tahap Awal',
+    title: 'Rumah & Warung Samping Rumah',
+    subtitle: 'Merintis usaha dari rumah sendiri, melayani warga & memutar modal awal.',
+  },
+  1: {
+    id: 'warung_berkembang',
+    badge: 'Berkembang',
+    title: 'Warung Berkembang',
+    subtitle: 'Memperluas teras warung, atur stok grosir/tempo & sambut keramaian harian.',
+  },
+  2: {
+    id: 'usaha_kawasan',
+    badge: 'Kawasan',
+    title: 'Usaha Kawasan Kalibaru',
+    subtitle: 'Mengelola ruko, merekrut kru, serta membuka kavling usaha nyata di sekitar.',
+  },
+  3: {
+    id: 'juragan_kalibaru',
+    badge: 'Juragan',
+    title: 'Juragan Kalibaru',
+    subtitle: 'Menggerakkan ekonomi warga, 7 kavling aktif & portofolio investasi jangka panjang.',
+  },
+};
+
+function getLifeTierMeta(tier: LifeTier) {
+  return LIFE_TIER_META[tier] ?? LIFE_TIER_META[0];
+}
 
 export interface PanelRenderContext {
   store: GameStore;
@@ -57,10 +90,16 @@ export function getPanelMeta(ctx: PanelRenderContext): PanelHeaderMeta {
     }
     case 'plot-detail': {
       const p = LAND_PLOTS.find((x) => x.id === selectedId);
+      const pb = p ? store.state.plotBusinesses[p.id] : undefined;
+      const owned = p ? store.state.unlockedPlots.includes(p.id) : false;
       return {
         icon: p?.emoji ?? '🏗️',
-        title: p ? (store.state.unlockedPlots.includes(p.id) ? p.buildingName : p.name) : 'Kavling',
-        subtitle: p ? (store.state.unlockedPlots.includes(p.id) ? 'Sudah berdiri' : `Harga ${formatRp(p.cost, true)}`) : '',
+        title: p ? (owned ? p.buildingName : p.name) : 'Kavling Usaha',
+        subtitle: p
+          ? owned
+            ? `${p.businessType} • Lv ${pb?.level ?? 1} • Stok ${pb?.stock ?? 0}/${pb?.maxStock ?? 0}`
+            : `${p.businessType} • Modal ${formatRp(p.cost, true)}`
+          : '',
       };
     }
     case 'partners':
@@ -78,20 +117,20 @@ export function getPanelMeta(ctx: PanelRenderContext): PanelHeaderMeta {
     case 'invest':
       return {
         icon: '📈',
-        title: 'Pasar Modal',
+        title: 'Tabungan & Investasi',
         subtitle: `Portofolio: ${formatRp(store.getInvestmentPortfolioValue(), true)}`,
       };
     case 'loans':
       return {
         icon: '💳',
-        title: 'Pinjaman UMKM',
-        subtitle: 'Modal ekspansi harian (Bab 2+)',
+        title: 'Pinjaman Usaha',
+        subtitle: 'Koperasi RT, KUR Mikro & modal ekspansi harian',
       };
     case 'shop':
       return {
         icon: '🛒',
-        title: 'Pasar Grosir',
-        subtitle: 'Kulakan stok & pantau 7 kavling',
+        title: 'Pasar Grosir & Kavling',
+        subtitle: 'Kulakan tunai/tempo & pantau 7 kavling usaha',
       };
     case 'decor':
       return {
@@ -99,38 +138,43 @@ export function getPanelMeta(ctx: PanelRenderContext): PanelHeaderMeta {
         title: 'Hias Kawasan',
         subtitle: 'Nama papan, tema ruko & maskot',
       };
-    case 'missions':
+    case 'missions': {
+      const meta = getLifeTierMeta(store.state.lifeTier);
       return {
         icon: '📖',
-        title: 'Misi 6 Bab',
-        subtitle: `Bab ${store.state.storyChapter}/5 • ${store.state.claimedMissions.length}/${MISSIONS.length} tuntas`,
+        title: 'Perjalanan Usaha',
+        subtitle: `${meta.title} • ${store.state.claimedMissions.length}/${MISSIONS.length} tuntas`,
       };
+    }
     case 'events': {
-      const activeCount = store.getActiveDramaEvents().length;
+      const activeCount =
+        store.getActiveDramaEvents().length + (store.state.activePengamen?.active ? 1 : 0);
       return {
         icon: '💬',
-        title: 'Drama Warga',
-        subtitle: activeCount > 0 ? `${activeCount} drama aktif menunggu pilihanmu` : 'Semua drama sudah ditangani',
+        title: 'Drama & Pengamen',
+        subtitle: activeCount > 0 ? `${activeCount} peristiwa menunggu sikapmu` : 'Lingkungan Kalibaru kondusif',
       };
     }
     case 'leaderboard':
       return {
         icon: '🏆',
         title: 'Peringkat Distrik',
-        subtitle: 'Lampaui 6 Taipan Kalibaru',
+        subtitle: 'Lampaui 6 Pengusaha Kalibaru',
       };
     case 'finance':
       return {
         icon: '💵',
-        title: 'Keuangan & Aset',
+        title: 'Keuangan & Kasbon',
         subtitle: `Total aset: ${formatRp(store.getTotalAssets(), true)}`,
       };
-    case 'info':
+    case 'info': {
+      const meta = getLifeTierMeta(store.state.lifeTier);
       return {
         icon: '🏪',
         title: store.state.businessName,
-        subtitle: `Bab ${store.state.storyChapter}/5 • Lv ${store.state.level} • ${store.state.ownerTitle}`,
+        subtitle: `${meta.badge} • Lv ${store.state.level} • ${store.state.ownerTitle}`,
       };
+    }
     case 'menu':
       return {
         icon: '⚙️',
@@ -310,7 +354,8 @@ function renderPosPanel(ctx: PanelRenderContext): string {
           const totalStock = ps.stock + ps.consignedStock;
           const stockPct = Math.min(100, Math.round((totalStock / Math.max(1, maxCap)) * 100));
           const demand = store.getPriceDemandFactor(p, ps.sellPrice);
-          const margin = ps.sellPrice - p.wholesaleCost;
+          const effectiveWholesale = store.getEffectiveWholesaleCost(p.id);
+          const margin = ps.sellPrice - effectiveWholesale;
           return `
             <article class="product-card ${totalStock === 0 ? 'is-oos' : ''}">
               <div class="card-head">
@@ -318,7 +363,7 @@ function renderPosPanel(ctx: PanelRenderContext): string {
                   <span class="card-emoji">${p.emoji}</span>
                   <div>
                     <strong>${escapeHtml(p.name)}</strong>
-                    <small>Modal ${formatRp(p.wholesaleCost, true)} • Laba <b class="text-green">+${formatRp(margin, true)}</b></small>
+                    <small>Modal ${formatRp(effectiveWholesale, true)} • Laba <b class="${margin >= 0 ? 'text-green' : 'text-red'}">${margin >= 0 ? '+' : ''}${formatRp(margin, true)}</b></small>
                   </div>
                 </div>
                 <span class="mini-badge badge-${demand.tone === 'good' ? 'green' : demand.tone === 'warn' ? 'amber' : 'red'}">${demand.tag}</span>
@@ -346,8 +391,8 @@ function renderPosPanel(ctx: PanelRenderContext): string {
                 />
               </div>
               <div class="card-actions">
-                <button type="button" class="btn btn-sm" data-action="restock" data-id="${p.id}" data-qty="5">+5 (${formatRp(p.wholesaleCost * 5, true)})</button>
-                <button type="button" class="btn btn-primary btn-sm" data-action="restock" data-id="${p.id}" data-qty="15">+15 (${formatRp(p.wholesaleCost * 15, true)})</button>
+                <button type="button" class="btn btn-sm" data-action="restock" data-id="${p.id}" data-qty="5">+5 (${formatRp(effectiveWholesale * 5, true)})</button>
+                <button type="button" class="btn btn-primary btn-sm" data-action="restock" data-id="${p.id}" data-qty="15">+15 (${formatRp(effectiveWholesale * 15, true)})</button>
               </div>
             </article>
           `;
@@ -363,41 +408,22 @@ function renderStallsPanel(store: GameStore): string {
   const nextStage = s.propertyStage < 4 ? PROPERTY_STAGES[s.propertyStage + 1] : null;
 
   let evolutionHero = '';
-  if (s.propertyStage === 0 && !s.cartOwned) {
-    const canBuy = s.cash >= CART_BUYOUT_COST;
-    evolutionHero = `
-      <div class="callout-card is-amber">
-        <div class="callout-body">
-          <strong>🛒 Tebus Gerobak Pak Harjo</strong>
-          <ul class="point-list compact">
-            <li>Harga tebus: <b>${formatRp(CART_BUYOUT_COST)}</b></li>
-            <li>Membuka Bab 1 (Warung Tenda)</li>
-          </ul>
-        </div>
-        <button type="button" class="btn btn-amber" data-action="buyout-cart" ${canBuy ? '' : 'disabled'}>
-          ${canBuy ? `Tebus (${formatRp(CART_BUYOUT_COST, true)})` : `Kurang ${formatRp(CART_BUYOUT_COST - s.cash, true)}`}
-        </button>
-      </div>
-    `;
-  } else if (nextStage) {
-    const chapterOk = s.storyChapter >= nextStage.minChapter;
+  if (nextStage) {
     const cashOk = s.cash >= nextStage.cost;
     evolutionHero = `
       <div class="callout-card is-green">
         <div class="callout-body">
-          <strong>${nextStage.emoji} Naik Kelas: ${escapeHtml(nextStage.title)}</strong>
+          <strong>${nextStage.emoji} Kembangkan Tempat Usaha: ${escapeHtml(nextStage.title)}</strong>
           <ul class="point-list compact">
             <li>Biaya: <b>${formatRp(nextStage.cost, true)}</b> • Antrean maks ${nextStage.maxQueueSlots}</li>
             <li>Buka: ${escapeHtml(nextStage.visualSummary)}</li>
           </ul>
         </div>
-        <button type="button" class="btn btn-primary" data-action="upgrade-stage" ${chapterOk && cashOk ? '' : 'disabled'}>
+        <button type="button" class="btn btn-primary" data-action="upgrade-stage" ${cashOk ? '' : 'disabled'}>
           ${
-            !chapterOk
-              ? `🔒 Selesaikan Bab ${nextStage.minChapter - 1}`
-              : cashOk
-                ? `Bangun (${formatRp(nextStage.cost, true)}) 🚀`
-                : `Kurang ${formatRp(nextStage.cost - s.cash, true)}`
+            cashOk
+              ? `Bangun (${formatRp(nextStage.cost, true)}) 🚀`
+              : `Kurang ${formatRp(nextStage.cost - s.cash, true)}`
           }
         </button>
       </div>
@@ -409,7 +435,7 @@ function renderStallsPanel(store: GameStore): string {
           <strong>🏙️ ${escapeHtml(curStage.title)} (Maksimal)</strong>
           <ul class="point-list compact">
             <li>Gedung utama sudah puncak 3 lantai</li>
-            <li>Fokus bangun 7 kavling di sekitar kawasan</li>
+            <li>Kelola 7 kavling usaha aktif di seluruh Distrik Kalibaru</li>
           </ul>
         </div>
       </div>
@@ -499,33 +525,124 @@ function renderStallDetailPanel(store: GameStore, stallId: string): string {
 function renderPlotDetailPanel(store: GameStore, plotId: string): string {
   const plot = LAND_PLOTS.find((p) => p.id === plotId);
   if (!plot) return `<div class="empty-box">Kavling tidak ditemukan.</div>`;
-  const owned = store.state.unlockedPlots.includes(plot.id);
-  const locked = store.state.storyChapter < plot.minChapter;
+  const s = store.state;
+  const owned = s.unlockedPlots.includes(plot.id);
+  const pb = s.plotBusinesses[plot.id];
+
+  if (!owned || !pb) {
+    const canBuy = s.cash >= plot.cost;
+    return `
+      <div class="detail-hero">
+        <div class="detail-big-emoji">${plot.emoji}</div>
+        <h2>${escapeHtml(plot.buildingName)}</h2>
+        <p class="muted-note">${escapeHtml(plot.description)}</p>
+        <div class="stat-chips centered">
+          <span>Jenis: <b>${escapeHtml(plot.businessType)}</b></span>
+          <span>Modal: <b>${formatRp(plot.cost, true)}</b></span>
+          <span>Harga Jual: <b>${formatRp(plot.unitPrice, true)}/transaksi</b></span>
+          <span>Upkeep: <b>${formatRp(plot.upkeepPerDay, true)}/hari</b></span>
+          <span>Ramai: <b>+${Math.round(plot.trafficBonus * 100)}%</b></span>
+        </div>
+        <button type="button" class="btn btn-amber" data-action="buy-plot" data-id="${plot.id}" ${canBuy ? '' : 'disabled'}>
+          ${
+            canBuy
+              ? `Buka Usaha Kavling (${formatRp(plot.cost, true)}) 🏗️`
+              : `Kas kurang ${formatRp(plot.cost - s.cash, true)}`
+          }
+        </button>
+      </div>
+    `;
+  }
+
+  const issueLabels: Record<string, string> = {
+    stok_menipis: '⚠️ Stok bahan di kavling menipis — kulakan segera agar antrean tidak kecewa.',
+    antrean_padat: '🔥 Antrean pelanggan menumpuk — bantu layani atau tambah kru kavling!',
+    keluhan_warga: '💬 Warga sekitar memberi masukan soal kebersihan & pelayanan — tangani sekarang!',
+    komplain_kebersihan: '🧹 Pelanggan meminta meja dan area sekitar dibersihkan — rapikan segera!',
+  };
+  const issueBanner = pb.activeIssue
+    ? `
+      <div class="callout-card is-amber">
+        <div class="callout-body">
+          <strong>Kendala Operasional Aktif</strong>
+          <p class="muted-note">${escapeHtml(issueLabels[pb.activeIssue] ?? pb.activeIssue)}</p>
+        </div>
+        <button type="button" class="btn btn-amber btn-sm" data-action="resolve-plot-story" data-id="${plot.id}" data-choice="bereskan_kendala">
+          Bereskan
+        </button>
+      </div>
+    `
+    : '';
+
+  const restockCost10 = Math.round(plot.unitWholesale * 10 * s.sembakoIndex);
+  const priceMult = pb.priceMultiplier || 1;
+
   return `
+    ${issueBanner}
     <div class="detail-hero">
       <div class="detail-big-emoji">${plot.emoji}</div>
-      <h2>${escapeHtml(owned ? plot.buildingName : plot.name)}</h2>
+      <h2>${escapeHtml(plot.buildingName)}</h2>
+      <p class="muted-note">${escapeHtml(plot.description)}</p>
       <div class="stat-chips centered">
-        <span>Harga <b>${formatRp(plot.cost, true)}</b></span>
-        <span>Ramai <b>+${Math.round(plot.trafficBonus * 100)}%</b></span>
-        <span>Dividen <b>+${formatRp(plot.activeDividendPerDay, true)}/hari</b></span>
-        <span>Reputasi <b>+${plot.reputationBonus}</b></span>
+        <span>Unit: <b>${escapeHtml(pb.businessType)}</b></span>
+        <span>Level: <b>Lv ${pb.level}</b></span>
+        <span>Stok: <b>${pb.stock}/${pb.maxStock}</b></span>
+        <span>Antrean: <b>${pb.queueCount}</b></span>
+        <span>Kru: <b>${pb.staffCount}</b></span>
+        <span>Mood Warga: <b>${Math.round(pb.mood)}%</b></span>
+        <span>Omzet Hari Ini: <b class="text-green">${formatRp(pb.dailyRevenue, true)}</b></span>
+        <span>Biaya Hari Ini: <b class="text-red">${formatRp(pb.dailyCost, true)}</b></span>
       </div>
-      ${
-        owned
-          ? `<div class="event-resolution">✅ Kavling aktif menarik pengunjung kawasan</div>`
-          : `
-            <button type="button" class="btn btn-amber" data-action="buy-plot" data-id="${plot.id}" ${locked || store.state.cash < plot.cost ? 'disabled' : ''}>
-              ${
-                locked
-                  ? `🔒 Terbuka di Bab ${plot.minChapter}`
-                  : store.state.cash < plot.cost
-                    ? `Kas kurang ${formatRp(plot.cost - store.state.cash, true)}`
-                    : `Bangun Sekarang (${formatRp(plot.cost, true)}) 🏗️`
-              }
-            </button>
-          `
-      }
+    </div>
+
+    <div class="menu-section">
+      <h3>🛠️ Operasional Harian Kavling</h3>
+      <div class="card-actions" style="margin-top:8px;">
+        <button type="button" class="btn btn-primary btn-sm" data-action="serve-plot" data-id="${plot.id}" ${pb.stock <= 0 ? 'disabled' : ''}>
+          🤝 Layani Pelanggan (${pb.queueCount})
+        </button>
+        <button type="button" class="btn btn-sm" data-action="restock-plot" data-id="${plot.id}" data-qty="10">
+          📦 Kulakan +10 (${formatRp(restockCost10, true)})
+        </button>
+        <button type="button" class="btn btn-sm" data-action="assign-plot-staff" data-id="${plot.id}" ${s.cash < plot.staffHireCost || pb.staffCount >= 3 ? 'disabled' : ''}>
+          👨‍🍳 ${pb.staffCount >= 3 ? 'Kru Penuh (3)' : `Rekrut Kru (${formatRp(plot.staffHireCost, true)})`}
+        </button>
+        <button type="button" class="btn btn-sm" data-action="open-plot-dialogue" data-id="${plot.id}">
+          💬 Sapa Warga Kavling
+        </button>
+      </div>
+    </div>
+
+    <div class="menu-section">
+      <h3>🏷️ Strategi Harga Jual (${formatRp(Math.round(plot.unitPrice * priceMult), true)}/transaksi)</h3>
+      <input
+        type="range"
+        class="price-slider"
+        min="0.80"
+        max="1.30"
+        step="0.05"
+        value="${priceMult.toFixed(2)}"
+        data-action="plot-price"
+        data-id="${plot.id}"
+        aria-label="Pengali harga ${escapeHtml(plot.buildingName)}"
+      />
+      <div class="card-actions" style="margin-top:8px;">
+        <button type="button" class="btn btn-sm ${priceMult <= 0.9 ? 'btn-primary' : ''}" data-action="plot-price" data-id="${plot.id}" data-mult="0.85">Hemat (0.85x)</button>
+        <button type="button" class="btn btn-sm ${priceMult > 0.9 && priceMult < 1.1 ? 'btn-primary' : ''}" data-action="plot-price" data-id="${plot.id}" data-mult="1">Wajar (1.0x)</button>
+        <button type="button" class="btn btn-sm ${priceMult >= 1.1 ? 'btn-primary' : ''}" data-action="plot-price" data-id="${plot.id}" data-mult="1.2">Premium (1.2x)</button>
+      </div>
+    </div>
+
+    <div class="menu-section">
+      <h3>📖 Perkembangan Cerita &amp; Mutu (Tahap ${pb.storyStage}/3)</h3>
+      <div class="card-actions" style="margin-top:8px;">
+        <button type="button" class="btn btn-amber btn-sm" data-action="resolve-plot-story" data-id="${plot.id}" data-choice="promo_warga" ${s.cash < 100_000 ? 'disabled' : ''}>
+          📣 Promo Warga (Rp 100rb)
+        </button>
+        <button type="button" class="btn btn-primary btn-sm" data-action="resolve-plot-story" data-id="${plot.id}" data-choice="upgrade_layanan" ${s.cash < 250_000 || (pb.level >= 5 && pb.storyStage >= 3) ? 'disabled' : ''}>
+          ⭐ Tingkatkan Layanan (Rp 250rb)
+        </button>
+      </div>
     </div>
   `;
 }
@@ -533,6 +650,7 @@ function renderPlotDetailPanel(store: GameStore, plotId: string): string {
 function renderShopPanel(store: GameStore): string {
   const s = store.state;
   const available = PRODUCTS.filter((p) => p.minStage <= s.propertyStage && s.stalls[p.stallId]?.unlocked);
+  const tempo = s.supplierTempo;
   const consignBanner = store.canTakeConsignment()
     ? `
       <div class="callout-card is-amber">
@@ -550,9 +668,31 @@ function renderShopPanel(store: GameStore): string {
 
   return `
     ${consignBanner}
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <span class="kpi-label">Indeks Sembako</span>
+        <strong class="kpi-val ${s.sembakoIndex > 1.06 ? 'text-red' : 'text-green'}">x${s.sembakoIndex.toFixed(2)}</strong>
+        <span class="kpi-sub">Cabai &amp; Gas x${s.gasChiliModifier.toFixed(2)}</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Tempo Pemasok</span>
+        <strong class="kpi-val ${tempo.owedAmount > 0 ? 'text-red' : 'text-emerald'}">${formatRp(tempo.owedAmount, true)}</strong>
+        <span class="kpi-sub">Limit ${formatRp(tempo.creditLimit, true)}</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Pelunasan Tempo</span>
+        <div style="margin-top:4px;">
+          ${
+            tempo.owedAmount > 0
+              ? `<button type="button" class="btn btn-primary btn-xs" data-action="pay-supplier-tempo" ${s.cash <= 0 ? 'disabled' : ''}>Lunasi (${formatRp(tempo.owedAmount, true)})</button>`
+              : `<span class="mini-badge badge-green">Lunas ✓</span>`
+          }
+        </div>
+      </div>
+    </div>
     <div class="menu-section">
       <div class="card-head">
-        <h3>📦 Kulakan Stok</h3>
+        <h3>📦 Kulakan Stok (Tunai &amp; Tempo)</h3>
         <button type="button" class="btn btn-primary btn-sm" data-action="restock-all">Kulakan Semua Tipis</button>
       </div>
       <div class="card-grid" style="margin-top:10px;">
@@ -561,6 +701,8 @@ function renderShopPanel(store: GameStore): string {
             const ps = s.products[p.id];
             const total = ps.stock + ps.consignedStock;
             const max = store.getMaxStock(p);
+            const effCost = store.getEffectiveWholesaleCost(p.id);
+            const canTempo = tempo.owedAmount + effCost * 10 <= tempo.creditLimit;
             return `
               <div class="info-card">
                 <div class="card-head">
@@ -568,12 +710,13 @@ function renderShopPanel(store: GameStore): string {
                   <span class="mono">${total}/${max}</span>
                 </div>
                 <div class="stat-chips">
-                  <span>Grosir ${formatRp(p.wholesaleCost, true)}</span>
+                  <span>Grosir ${formatRp(effCost, true)}</span>
                   <span>Jual ${formatRp(ps.sellPrice, true)}</span>
                 </div>
                 <div class="card-actions">
-                  <button type="button" class="btn btn-sm" data-action="restock" data-id="${p.id}" data-qty="5">+5 (${formatRp(p.wholesaleCost * 5, true)})</button>
-                  <button type="button" class="btn btn-primary btn-sm" data-action="restock" data-id="${p.id}" data-qty="15">+15 (${formatRp(p.wholesaleCost * 15, true)})</button>
+                  <button type="button" class="btn btn-sm" data-action="restock" data-id="${p.id}" data-qty="5">+5 (${formatRp(effCost * 5, true)})</button>
+                  <button type="button" class="btn btn-primary btn-sm" data-action="restock" data-id="${p.id}" data-qty="15">+15 (${formatRp(effCost * 15, true)})</button>
+                  <button type="button" class="btn btn-amber btn-sm" data-action="restock-tempo" data-id="${p.id}" data-qty="10" ${canTempo ? '' : 'disabled'}>+10 Tempo</button>
                 </div>
               </div>
             `;
@@ -582,26 +725,40 @@ function renderShopPanel(store: GameStore): string {
       </div>
     </div>
     <div class="menu-section">
-      <h3>🗺️ 7 Kavling Kawasan (Bab 4+)</h3>
+      <h3>🗺️ 7 Kavling Usaha Kalibaru</h3>
       <div class="card-grid" style="margin-top:10px;">
-        ${LAND_PLOTS.map((plot) => {
+        ${[...LAND_PLOTS]
+          .sort((a, b) => {
+            const aOwned = s.unlockedPlots.includes(a.id) ? 1 : 0;
+            const bOwned = s.unlockedPlots.includes(b.id) ? 1 : 0;
+            const aIssue = aOwned && s.plotBusinesses[a.id]?.activeIssue ? 1 : 0;
+            const bIssue = bOwned && s.plotBusinesses[b.id]?.activeIssue ? 1 : 0;
+            return bIssue - aIssue || bOwned - aOwned;
+          })
+          .map((plot) => {
           const owned = s.unlockedPlots.includes(plot.id);
+          const pb = s.plotBusinesses[plot.id];
           return `
             <div class="info-card">
               <div class="card-head">
                 <strong>${plot.emoji} ${escapeHtml(owned ? plot.buildingName : plot.name)}</strong>
-                <span class="mini-badge badge-${owned ? 'green' : 'amber'}">${owned ? 'Dimiliki' : formatRp(plot.cost, true)}</span>
+                <span class="mini-badge badge-${owned ? 'green' : 'amber'}">${owned ? `Lv ${pb?.level ?? 1}` : formatRp(plot.cost, true)}</span>
               </div>
               <div class="stat-chips">
-                <span>Ramai +${Math.round(plot.trafficBonus * 100)}%</span>
-                <span>+${formatRp(plot.activeDividendPerDay, true)}/hari</span>
+                <span>${escapeHtml(plot.businessType)}</span>
+                ${
+                  owned && pb
+                    ? `<span>Stok ${pb.stock}/${pb.maxStock}</span><span>Antre ${pb.queueCount}</span>`
+                    : `<span>Ramai +${Math.round(plot.trafficBonus * 100)}%</span><span>Upkeep ${formatRp(plot.upkeepPerDay, true)}</span>`
+                }
               </div>
               <div class="card-actions">
-                <button type="button" class="btn btn-sm" data-action="focus-plot" data-id="${plot.id}">🎥 Peta</button>
+                <button type="button" class="btn btn-sm" data-action="focus-plot" data-id="${plot.id}">🎥 Lokasi</button>
+                <button type="button" class="btn ${owned ? 'btn-primary' : ''} btn-sm" data-action="open-plot-detail" data-id="${plot.id}">${owned ? '🛠️ Kelola Usaha' : '📋 Detail'}</button>
                 ${
                   owned
                     ? ''
-                    : `<button type="button" class="btn btn-amber btn-sm" data-action="buy-plot" data-id="${plot.id}" ${s.storyChapter < plot.minChapter ? 'disabled' : ''}>${s.storyChapter < plot.minChapter ? `Bab ${plot.minChapter}` : 'Bangun'}</button>`
+                    : `<button type="button" class="btn btn-amber btn-sm" data-action="buy-plot" data-id="${plot.id}" ${s.cash < plot.cost ? 'disabled' : ''}>Bangun</button>`
                 }
               </div>
             </div>
@@ -659,7 +816,7 @@ function renderPartnersPanel(store: GameStore): string {
                     </select>
                   </label>
                 `
-                : `<button type="button" class="btn btn-primary btn-sm" data-action="hire-partner" data-id="${p.id}" ${s.storyChapter < 2 && s.propertyStage < 2 ? 'disabled' : ''}>Rekrut (${formatRp(p.hireCost, true)})</button>`
+                : `<button type="button" class="btn btn-primary btn-sm" data-action="hire-partner" data-id="${p.id}" ${s.cash < p.hireCost ? 'disabled' : ''}>Rekrut (${formatRp(p.hireCost, true)})</button>`
             }
           </article>
         `;
@@ -773,13 +930,13 @@ function renderMissionsPanel(store: GameStore): string {
     <div class="missions-summary-bar ${readyCount > 0 ? 'is-has-ready' : ''}">
       <div class="missions-summary-info">
         <div class="missions-summary-head">
-          <strong>Progres Misi</strong>
+          <strong>Perjalanan Usaha Kalibaru</strong>
           <span class="mini-badge badge-${claimedTotal >= MISSIONS.length ? 'green' : 'emerald'}">${claimedTotal}/${MISSIONS.length} Tuntas</span>
         </div>
         ${
           readyCount > 0
             ? `<span class="missions-summary-reward">Siap klaim: +${formatRp(totalReadyCash, true)} • +${totalReadyXp} XP</span>`
-            : `<span class="missions-summary-sub">${claimedTotal >= MISSIONS.length ? '🏆 Semua misi tuntas!' : 'Selesaikan target Bab aktif'}</span>`
+            : `<span class="missions-summary-sub">${claimedTotal >= MISSIONS.length ? '🏆 Semua target kehidupan & usaha tuntas!' : 'Kembangkan usahamu tahap demi tahap secara alami'}</span>`
         }
       </div>
       <button
@@ -793,83 +950,98 @@ function renderMissionsPanel(store: GameStore): string {
     </div>
   `;
 
-  const chaptersHtml = STORY_CHAPTERS.map((ch) => {
-    const isDone = ch.chapter < s.storyChapter;
-    const isActive = ch.chapter === s.storyChapter;
-    const isLocked = ch.chapter > s.storyChapter;
-    const chMissions = MISSIONS.filter((m) => m.chapter === ch.chapter);
+  const tiers: LifeTier[] = [0, 1, 2, 3];
+  const tiersHtml = tiers
+    .map((tier) => {
+      const meta = LIFE_TIER_META[tier];
+      const isDone = tier < s.lifeTier;
+      const isActive = tier === s.lifeTier;
+      const tierMissions = MISSIONS.filter((m) => m.minLifeTier === tier);
 
-    return `
-      <section class="chapter-card ${isActive ? 'is-active' : isDone ? 'is-done' : 'is-locked'}">
-        <div class="chapter-head">
-          <div class="chapter-head-title">
-            <span class="mini-badge badge-${isActive ? 'green' : isDone ? 'emerald' : 'muted'}">${ch.badge}</span>
-            <strong>${escapeHtml(ch.title)}</strong>
+      return `
+        <section class="chapter-card ${isActive ? 'is-active' : isDone ? 'is-done' : ''}">
+          <div class="chapter-head">
+            <div class="chapter-head-title">
+              <span class="mini-badge badge-${isActive ? 'green' : isDone ? 'emerald' : 'muted'}">${meta.badge}</span>
+              <strong>${escapeHtml(meta.title)}</strong>
+            </div>
+            <button type="button" class="btn btn-xs" data-action="replay-beat" data-id="${meta.id}">🎬 Cerita</button>
           </div>
-          ${
-            !isLocked
-              ? `<button type="button" class="btn btn-xs" data-action="replay-chapter" data-id="${ch.chapter}">🎬 Dialog</button>`
-              : `<span class="muted-note">🔒 Terkunci</span>`
-          }
-        </div>
-        ${
-          !isLocked
-            ? `
-              <div class="mission-list">
-                ${chMissions
-                  .map((m) => {
-                    const claimed = s.claimedMissions.includes(m.id);
-                    const cur = store.getMissionProgress(m.metric);
-                    const ready = !claimed && cur >= m.target;
-                    const pct = Math.min(100, Math.round((cur / m.target) * 100));
-                    return `
-                      <div class="mission-row ${ready ? 'is-ready' : ''} ${claimed ? 'is-claimed' : ''}">
-                        <span class="card-emoji">${m.emoji}</span>
-                        <div class="mission-body">
-                          <div class="mission-top">
-                            <strong>${escapeHtml(m.title)}</strong>
-                            <span class="mission-reward">+${formatRp(m.rewardCash, true)} • +${m.rewardXp} XP</span>
-                          </div>
-                          <p>${escapeHtml(m.description)}</p>
-                          <div class="progress-bar"><span class="progress-fill bar-green" style="width:${pct}%"></span></div>
-                        </div>
-                        ${
-                          claimed
-                            ? `<span class="mini-badge badge-green">✓</span>`
-                            : ready
-                              ? `<button type="button" class="btn btn-primary btn-sm" data-action="claim-mission" data-id="${m.id}" aria-label="Klaim ${escapeHtml(m.title)}">Klaim</button>`
-                              : `<span class="mono mission-ratio">${Math.min(Math.round(cur), m.target)}/${m.target}</span>`
-                        }
+          <p class="muted-note" style="margin-bottom:8px;">${escapeHtml(meta.subtitle)}</p>
+          <div class="mission-list">
+            ${tierMissions
+              .map((m) => {
+                const claimed = s.claimedMissions.includes(m.id);
+                const cur = store.getMissionProgress(m.metric);
+                const ready = !claimed && cur >= m.target;
+                const pct = Math.min(100, Math.round((cur / m.target) * 100));
+                return `
+                  <div class="mission-row ${ready ? 'is-ready' : ''} ${claimed ? 'is-claimed' : ''}">
+                    <span class="card-emoji">${m.emoji}</span>
+                    <div class="mission-body">
+                      <div class="mission-top">
+                        <strong>${escapeHtml(m.title)}</strong>
+                        <span class="mission-reward">+${formatRp(m.rewardCash, true)} • +${m.rewardXp} XP</span>
                       </div>
-                    `;
-                  })
-                  .join('')}
-              </div>
-            `
-            : `<p class="muted-note">${escapeHtml(ch.subtitle)}</p>`
-        }
-      </section>
-    `;
-  }).join('');
+                      <p>${escapeHtml(m.description)}</p>
+                      <div class="progress-bar"><span class="progress-fill bar-green" style="width:${pct}%"></span></div>
+                    </div>
+                    ${
+                      claimed
+                        ? `<span class="mini-badge badge-green">✓</span>`
+                        : ready
+                          ? `<button type="button" class="btn btn-primary btn-sm" data-action="claim-mission" data-id="${m.id}" aria-label="Klaim ${escapeHtml(m.title)}">Klaim</button>`
+                          : `<span class="mono mission-ratio">${Math.min(Math.round(cur), m.target)}/${m.target}</span>`
+                    }
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+        </section>
+      `;
+    })
+    .join('');
 
-  return `${summaryBarHtml}<div class="chapter-list">${chaptersHtml}</div>`;
+  return `${summaryBarHtml}<div class="chapter-list">${tiersHtml}</div>`;
 }
 
-/**
- * Drama Warga Distrik Kalibaru — Auto-Clear Resolved Dramas!
- * Displays ONLY active unresolved dramas (newest first). The moment a player resolves one,
- * it disappears immediately so new dramas stand out cleanly at the top.
- */
 function renderEventsPanel(store: GameStore): string {
+  const s = store.state;
   const activeEvents = store.getActiveDramaEvents();
-  if (activeEvents.length === 0) {
+  const pg = s.activePengamen?.active ? s.activePengamen : null;
+
+  const pengamenHtml = pg
+    ? `
+      <article class="menu-section drama-card">
+        <div class="card-head">
+          <div class="card-title-row">
+            <span class="card-emoji">🎸</span>
+            <div>
+              <strong>${escapeHtml(pg.name)} (${escapeHtml(pg.instrument)})</strong>
+              <small>Sedang menyanyikan "${escapeHtml(pg.songTitle)}" di depan warung</small>
+            </div>
+          </div>
+          <span class="mini-badge badge-amber">Pengamen</span>
+        </div>
+        <div class="card-actions" style="margin-top:8px;">
+          <button type="button" class="btn btn-primary btn-sm" data-action="respond-pengamen" data-id="tip_small">🪙 Sawer Rp 2rb</button>
+          <button type="button" class="btn btn-amber btn-sm" data-action="respond-pengamen" data-id="tip_generous">🌟 Sawer Rp 10rb</button>
+          <button type="button" class="btn btn-sm" data-action="respond-pengamen" data-id="decline">🙏 Tolak Halus</button>
+          <button type="button" class="btn btn-sm" data-action="open-pengamen-dialogue">💬 Sapa Langsung</button>
+        </div>
+      </article>
+    `
+    : '';
+
+  if (activeEvents.length === 0 && !pg) {
     return `
       <div class="empty-box empty-drama">
         <div class="empty-emoji" aria-hidden="true">✨</div>
-        <strong>Semua Drama Warga Beres!</strong>
+        <strong>Lingkungan Kalibaru Kondusif!</strong>
         <ul class="point-list compact centered-points">
           <li>Drama yang sudah ditangani otomatis dibersihkan</li>
-          <li>Kabar baru dari warga Kalibaru langsung tampil di sini</li>
+          <li>Kabar baru warga &amp; kunjungan pengamen akan tampil di sini</li>
         </ul>
       </div>
     `;
@@ -877,6 +1049,7 @@ function renderEventsPanel(store: GameStore): string {
 
   return `
     <div class="event-list">
+      ${pengamenHtml}
       ${activeEvents
         .map(
           (ev) => `
@@ -914,41 +1087,57 @@ function renderEventsPanel(store: GameStore): string {
 
 function renderInvestPanel(store: GameStore): string {
   const s = store.state;
-  if (s.storyChapter < 4) {
-    return `<div class="empty-box"><strong>📈 Terbuka Mulai Bab 4</strong><p class="muted-note">Bangun Menara 3 Lantai untuk membuka Pasar Modal.</p></div>`;
-  }
+  const renderAssetCard = (a: (typeof MARKET_ASSETS)[number]) => {
+    const m = s.market[a.id];
+    const diff = m.price - m.prevPrice;
+    const pct = m.prevPrice > 0 ? (diff / m.prevPrice) * 100 : 0;
+    const canBuy = s.cash >= m.price;
+    return `
+      <article class="info-card">
+        <div class="card-head">
+          <strong>${a.emoji} ${a.ticker}</strong>
+          <div class="market-price">
+            <strong class="mono">${formatRp(m.price, true)}</strong>
+            <small class="${diff >= 0 ? 'text-green' : 'text-red'}">${diff >= 0 ? '▲' : '▼'} ${formatPct(Math.abs(pct))}</small>
+          </div>
+        </div>
+        <div class="stat-chips">
+          <span>${escapeHtml(a.name)}</span>
+          <span>Milik: <b>${m.ownedQty}</b> (${formatRp(m.ownedQty * m.price, true)})</span>
+          ${a.dividendRate > 0 ? `<span>Imbal ${(a.dividendRate * 100).toFixed(2)}%/hr</span>` : ''}
+        </div>
+        <div class="card-actions">
+          <button type="button" class="btn btn-primary btn-sm" data-action="trade-market" data-id="${a.id}" data-qty="1" ${canBuy ? '' : 'disabled'}>Beli 1</button>
+          <button type="button" class="btn btn-sm" data-action="trade-market" data-id="${a.id}" data-qty="-1" ${m.ownedQty < 1 ? 'disabled' : ''}>Jual 1</button>
+        </div>
+      </article>
+    `;
+  };
+
+  const awalAssets = MARKET_ASSETS.filter((a) => a.category === 'awal');
+  const bursaAssets = MARKET_ASSETS.filter((a) => a.category !== 'awal');
+
   return `
-    <div class="card-grid">
-      ${MARKET_ASSETS.map((a) => {
-        const m = s.market[a.id];
-        const diff = m.price - m.prevPrice;
-        const pct = m.prevPrice > 0 ? (diff / m.prevPrice) * 100 : 0;
-        return `
-          <article class="info-card">
-            <div class="card-head">
-              <strong>${a.emoji} ${a.ticker}</strong>
-              <div class="market-price">
-                <strong class="mono">${formatRp(m.price, true)}</strong>
-                <small class="${diff >= 0 ? 'text-green' : 'text-red'}">${diff >= 0 ? '▲' : '▼'} ${formatPct(Math.abs(pct))}</small>
-              </div>
-            </div>
-            <div class="stat-chips">
-              <span>${escapeHtml(a.name)}</span>
-              <span>Milik: <b>${m.ownedQty}</b> (${formatRp(m.ownedQty * m.price, true)})</span>
-            </div>
-            <div class="card-actions">
-              <button type="button" class="btn btn-primary btn-sm" data-action="trade-market" data-id="${a.id}" data-qty="1">Beli 1</button>
-              <button type="button" class="btn btn-sm" data-action="trade-market" data-id="${a.id}" data-qty="-1" ${m.ownedQty < 1 ? 'disabled' : ''}>Jual 1</button>
-            </div>
-          </article>
-        `;
-      }).join('')}
+    ${
+      awalAssets.length > 0
+        ? `
+      <div class="menu-section">
+        <h3>🪙 Tabungan &amp; Investasi Mikro</h3>
+        <div class="card-grid" style="margin-top:8px;">${awalAssets.map(renderAssetCard).join('')}</div>
+      </div>
+    `
+        : ''
+    }
+    <div class="menu-section">
+      <h3>📈 Bursa &amp; Aset Jangka Panjang</h3>
+      <div class="card-grid" style="margin-top:8px;">${bursaAssets.map(renderAssetCard).join('')}</div>
     </div>
   `;
 }
 
 function renderLoansPanel(store: GameStore): string {
   const s = store.state;
+  const netWorth = store.getTotalAssets();
   return `
     ${
       s.loans.length > 0
@@ -971,19 +1160,29 @@ function renderLoansPanel(store: GameStore): string {
     }
     <div class="card-grid">
       ${LOAN_OFFERS.map((o) => {
-        const locked = s.storyChapter < o.minChapter;
+        const repOk = s.reputation >= o.minReputation;
+        const salesOk = s.totalSalesCount >= o.minTotalSales;
+        const worthOk = netWorth >= o.minNetWorth;
+        const eligible = repOk && salesOk && worthOk;
+        const lockReason = !repOk
+          ? `Rep ≥ ${o.minReputation}`
+          : !salesOk
+            ? `${o.minTotalSales} transaksi`
+            : `Aset ≥ ${formatRp(o.minNetWorth, true)}`;
         return `
           <article class="info-card">
             <div class="card-head">
               <strong>${o.emoji} ${escapeHtml(o.name)}</strong>
               <span class="mini-badge badge-amber">${escapeHtml(o.riskTag)}</span>
             </div>
+            <p class="muted-note">${escapeHtml(o.description)}</p>
             <div class="stat-chips">
               <span>Plafon <b>${formatRp(o.principal, true)}</b></span>
+              <span>Bunga <b>${Math.round(o.interestRate * 100)}%</b></span>
               <span>Tenor <b>${o.termDays} hari</b></span>
             </div>
-            <button type="button" class="btn btn-primary btn-sm" data-action="take-loan" data-id="${o.id}" ${locked ? 'disabled' : ''}>
-              ${locked ? `🔒 Bab ${o.minChapter}` : `Ajukan (${formatRp(o.principal, true)})`}
+            <button type="button" class="btn btn-primary btn-sm" data-action="take-loan" data-id="${o.id}" ${eligible ? '' : 'disabled'}>
+              ${eligible ? `Ajukan (${formatRp(o.principal, true)})` : `🔒 Syarat: ${lockReason}`}
             </button>
           </article>
         `;
@@ -1017,16 +1216,66 @@ function renderLeaderboardPanel(store: GameStore): string {
 
 function renderFinancePanel(store: GameStore): string {
   const s = store.state;
+  const bills = store.getDailyBillsBreakdown();
+  const openKasbon = s.kasbonLedger.filter((k) => k.status === 'open');
+  const tempo = s.supplierTempo;
   return `
     <div class="finance-summary">
       <div><span>Kas Tunai</span><strong class="mono text-green">${formatRp(s.cash)}</strong></div>
       <div><span>Total Aset Bersih</span><strong class="mono">${formatRp(store.getTotalAssets())}</strong></div>
       <div><span>Omzet Hari Ini</span><strong class="mono">${formatRp(s.todaySalesRevenue)}</strong></div>
       <div><span>Kulakan Hari Ini</span><strong class="mono text-red">-${formatRp(s.todayWholesaleSpend)}</strong></div>
-      <div><span>Dividen Kavling / Hari</span><strong class="mono text-emerald">+${formatRp(store.getDailyDividendIncome())}</strong></div>
-      <div><span>Perawatan &amp; Gaji / Hari</span><strong class="mono text-red">-${formatRp(store.getDailyUpkeep())}</strong></div>
+      <div><span>Dividen &amp; Kavling / Hari</span><strong class="mono text-emerald">+${formatRp(store.getDailyDividendIncome())}</strong></div>
       <div><span>Total Transaksi</span><strong class="mono">${s.totalSalesCount}x</strong></div>
     </div>
+
+    <div class="menu-section" style="margin-top:10px;">
+      <h3>🧾 Rincian Biaya Operasional Harian</h3>
+      <div class="stat-chips" style="margin-top:6px;">
+        <span>Listrik: <b>${formatRp(bills.listrik, true)}</b></span>
+        <span>Gas Melon: <b>${formatRp(bills.gas, true)}</b></span>
+        <span>Kebersihan: <b>${formatRp(bills.kebersihan, true)}</b></span>
+        <span>Gaji Kru: <b>${formatRp(bills.gajiKru, true)}</b></span>
+        <span>Cicilan: <b>${formatRp(bills.cicilan, true)}</b></span>
+        <span>Sewa/Rawat: <b>${formatRp(bills.sewaLapak, true)}</b></span>
+      </div>
+    </div>
+
+    <div class="menu-section" style="margin-top:10px;">
+      <div class="card-head">
+        <h3>📒 Buku Kasbon Pelanggan (${openKasbon.length} Aktif)</h3>
+        <span class="mini-badge badge-${openKasbon.length > 0 ? 'amber' : 'green'}">${openKasbon.length > 0 ? 'Perlu Ditagih' : 'Nihil'}</span>
+      </div>
+      ${
+        openKasbon.length > 0
+          ? `<div class="log-list" style="margin-top:6px;">${openKasbon
+              .map(
+                (k) => `
+              <div class="log-row">
+                <span><b>${escapeHtml(k.customerName)}</b> • ${escapeHtml(k.productName)} (Jatuh tempo H${k.dueDay})</span>
+                <button type="button" class="btn btn-primary btn-xs" data-action="collect-kasbon" data-id="${k.id}">Tagih ${formatRp(k.amount, true)}</button>
+              </div>
+            `,
+              )
+              .join('')}</div>`
+          : `<p class="muted-note" style="margin-top:6px;">Belum ada catatan kasbon pelanggan yang belum lunas.</p>`
+      }
+    </div>
+
+    <div class="menu-section" style="margin-top:10px;">
+      <div class="card-head">
+        <h3>🤝 Tempo Pemasok Grosir</h3>
+        <button type="button" class="btn btn-primary btn-xs" data-action="pay-supplier-tempo" ${tempo.owedAmount <= 0 || s.cash <= 0 ? 'disabled' : ''}>
+          ${tempo.owedAmount > 0 ? `Lunasi ${formatRp(tempo.owedAmount, true)}` : 'Lunas ✓'}
+        </button>
+      </div>
+      <div class="stat-chips" style="margin-top:6px;">
+        <span>Hutang Tempo: <b class="${tempo.owedAmount > 0 ? 'text-red' : 'text-green'}">${formatRp(tempo.owedAmount, true)}</b></span>
+        <span>Limit Kredit: <b>${formatRp(tempo.creditLimit, true)}</b></span>
+        <span>Indeks Sembako: <b>x${s.sembakoIndex.toFixed(2)}</b></span>
+      </div>
+    </div>
+
     ${
       s.reports.length > 0
         ? `
@@ -1053,19 +1302,21 @@ function renderFinancePanel(store: GameStore): string {
 function renderInfoPanel(store: GameStore): string {
   const s = store.state;
   const stageDef = PROPERTY_STAGES[s.propertyStage] ?? PROPERTY_STAGES[0];
-  const chDef = STORY_CHAPTERS[s.storyChapter] ?? STORY_CHAPTERS[0];
+  const meta = getLifeTierMeta(s.lifeTier);
   return `
     <div class="menu-section">
-      <h3>📖 ${chDef.badge}: ${escapeHtml(chDef.title)}</h3>
+      <h3>📖 ${meta.badge}: ${escapeHtml(meta.title)}</h3>
+      <p class="muted-note" style="margin-top:4px;">${escapeHtml(meta.subtitle)}</p>
       <div class="finance-summary" style="margin-top:8px;">
-        <div><span>Tahap Properti</span><strong>${stageDef.emoji} ${escapeHtml(stageDef.shortName)}</strong></div>
+        <div><span>Tempat Usaha</span><strong>${stageDef.emoji} ${escapeHtml(stageDef.shortName)}</strong></div>
         <div><span>Reputasi</span><strong>⭐ ${Math.round(s.reputation)}</strong></div>
+        <div><span>Kavling Aktif</span><strong>🗺️ ${s.unlockedPlots.length}/${LAND_PLOTS.length}</strong></div>
         <div><span>Waktu Aktif</span><strong class="mono">${Math.floor(s.totalActiveSeconds / 60)}m ${Math.floor(s.totalActiveSeconds % 60)}d</strong></div>
         <div><span>Auto-Save</span><strong class="text-emerald">✓ Aktif (Lanjut kapan saja)</strong></div>
       </div>
       <div class="card-actions" style="margin-top:12px;">
-        <button type="button" class="btn btn-primary btn-sm" data-action="replay-chapter" data-id="${s.storyChapter}">🎬 Dialog Bab Ini</button>
-        <button type="button" class="btn btn-sm" data-action="open-panel" data-id="missions">📖 Misi 6 Bab</button>
+        <button type="button" class="btn btn-primary btn-sm" data-action="replay-beat" data-id="${meta.id}">🎬 Putar Cerita Tahap Ini</button>
+        <button type="button" class="btn btn-sm" data-action="open-panel" data-id="missions">📖 Perjalanan Usaha</button>
       </div>
     </div>
   `;
@@ -1076,13 +1327,16 @@ function renderMenuPanel(store: GameStore, fps: number): string {
   const musicVolPct = Math.round(bgm.volume * 100);
   return `
     <div class="menu-section">
-      <h3>🎵 Musik &amp; Suara</h3>
+      <h3>🎵 Musik, Efek &amp; Suara Indonesia</h3>
       <div class="card-actions" style="margin-top:8px;">
         <button type="button" class="btn btn-sm ${bgm.enabled ? 'btn-primary' : ''}" data-action="toggle-music">
           ${bgm.enabled ? '🎵 Musik: Aktif' : '🔇 Musik: Mati'}
         </button>
         <button type="button" class="btn btn-sm ${store.state.soundEnabled ? 'btn-primary' : ''}" data-action="toggle-sound">
           ${store.state.soundEnabled ? '🔊 Efek Suara: Aktif' : '🔇 Efek Suara: Mati'}
+        </button>
+        <button type="button" class="btn btn-sm ${voiceEngine.enabled ? 'btn-primary' : ''}" data-action="toggle-voice">
+          ${voiceEngine.enabled ? '🗣️ Suara Dialog ID: Aktif' : '🔇 Suara Dialog ID: Mati'}
         </button>
       </div>
       <div class="price-row" style="margin-top:10px;">

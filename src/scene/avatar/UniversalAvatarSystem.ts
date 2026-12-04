@@ -148,6 +148,10 @@ export class UniversalAvatarSystem {
     );
   }
 
+  public triggerAction(kind: 'serve' | 'chat' | 'startle', customSpeech?: string) {
+    this.locomotion.triggerAction(kind, this.rig, customSpeech);
+  }
+
   public triggerInteractOrEmote() {
     if (this.adapter.isInteractionBlocked()) return;
     if (this.nearestTarget) {

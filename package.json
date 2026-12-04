@@ -7,15 +7,19 @@
     "dev": "vite --port 5173 --host 127.0.0.1",
     "build:wasm": "cd rust/web-wasm && cargo build --target wasm32-unknown-unknown --release && cd ../.. && wasm-bindgen --target web --out-dir src/wasm_pkg rust/web-wasm/target/wasm32-unknown-unknown/release/juragan_web_wasm.wasm",
     "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
     "preview": "vite preview --port 4173 --host 127.0.0.1"
   },
   "dependencies": {
     "three": "^0.174.0"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
     "@types/three": "^0.174.0",
+    "tailwindcss": "^4.3.5",
     "typescript": "^5.7.3",
-    "vite": "^6.2.0"
+    "vite": "^6.2.0",
+    "vitest": "^5.1.2"
   },
   "packageManager": "pnpm@10.34.9+sha512.f49b5a8ea0fdedb44bb3c0c1d6575092a53c2950d95b7ad15df11f17974877a2de3a01c07e934e9b28ce716e51c09a94962c7306d09be2e1e4b18a8c8762fd32"
 }

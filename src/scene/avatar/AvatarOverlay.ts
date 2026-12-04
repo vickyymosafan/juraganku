@@ -48,47 +48,85 @@ export class AvatarOverlay {
     this.cb = cb;
 
     this.root = document.createElement('div');
-    this.root.className = 'avatar-hud-root';
+    this.root.className = 'avatar-hud-root pointer-events-none absolute inset-0 z-[15]';
     this.root.innerHTML = `
-      <div class="avatar-touch-layer" hidden>
-        <div class="avatar-joy-base" role="application" aria-label="Joystick gerak karakter">
-          <div class="avatar-joy-knob"></div>
+      <div class="avatar-touch-layer pointer-events-none absolute inset-0 hidden pointer-coarse:block" hidden>
+        <div
+          class="avatar-joy-base pointer-events-auto absolute bottom-[max(78px,calc(72px+env(safe-area-inset-bottom,0px)))] left-[max(12px,env(safe-area-inset-left,0px))] grid size-[94px] touch-none place-items-center rounded-full border-2 border-[var(--border-strong)] bg-[var(--paper)] shadow-[var(--shadow-soft)]"
+          role="application"
+          aria-label="Joystick gerak karakter"
+        >
+          <div class="avatar-joy-knob size-[42px] rounded-full border-2 border-[#f4c451] bg-[var(--emerald)] shadow-[0_4px_12px_rgba(15,32,26,0.3)] will-change-transform"></div>
         </div>
-        <div class="avatar-touch-actions" role="group" aria-label="Aksi karakter">
-          <button type="button" class="avatar-act-btn avatar-act-jump" data-av-act="jump" aria-label="Lompat">
+        <div
+          class="avatar-touch-actions pointer-events-auto absolute right-[max(12px,env(safe-area-inset-right,0px))] bottom-[max(78px,calc(72px+env(safe-area-inset-bottom,0px)))] grid grid-cols-[repeat(2,44px)] gap-2"
+          role="group"
+          aria-label="Aksi karakter"
+        >
+          <button
+            type="button"
+            class="avatar-act-btn avatar-act-jump grid size-11 cursor-pointer touch-manipulation place-items-center rounded-full border-[1.5px] border-[#f4c451] bg-[var(--emerald)] text-[1.05rem] text-white shadow-[var(--shadow-soft)]"
+            data-av-act="jump"
+            aria-label="Lompat"
+          >
             <span aria-hidden="true">⬆️</span>
           </button>
-          <button type="button" class="avatar-act-btn" data-av-act="roll" aria-label="Berguling cepat">
+          <button
+            type="button"
+            class="avatar-act-btn grid size-11 cursor-pointer touch-manipulation place-items-center rounded-full border-[1.5px] border-[var(--border-strong)] bg-[var(--paper-strong)] text-[1.05rem] text-[var(--ink)] shadow-[var(--shadow-soft)]"
+            data-av-act="roll"
+            aria-label="Berguling cepat"
+          >
             <span aria-hidden="true">💨</span>
           </button>
-          <button type="button" class="avatar-act-btn" data-av-act="crouch" aria-label="Jongkok" aria-pressed="false">
+          <button
+            type="button"
+            class="avatar-act-btn grid size-11 cursor-pointer touch-manipulation place-items-center rounded-full border-[1.5px] border-[var(--border-strong)] bg-[var(--paper-strong)] text-[1.05rem] text-[var(--ink)] shadow-[var(--shadow-soft)]"
+            data-av-act="crouch"
+            aria-label="Jongkok"
+            aria-pressed="false"
+          >
             <span aria-hidden="true">🧎</span>
           </button>
-          <button type="button" class="avatar-act-btn avatar-act-interact" data-av-act="interact" aria-label="Sapa atau interaksi">
+          <button
+            type="button"
+            class="avatar-act-btn avatar-act-interact grid size-11 cursor-pointer touch-manipulation place-items-center rounded-full border-[1.5px] border-yellow-300 bg-[#9a4706] text-[1.05rem] text-white shadow-[var(--shadow-soft)]"
+            data-av-act="interact"
+            aria-label="Sapa atau interaksi"
+          >
             <span aria-hidden="true">✋</span>
           </button>
         </div>
       </div>
 
-      <div class="avatar-bar-wrap">
-        <button type="button" id="avatar-interact-btn" class="avatar-interact-pill" hidden>
-          <span class="avatar-keycap" aria-hidden="true">E</span>
-          <span id="avatar-interact-label" class="avatar-interact-label">Interaksi</span>
+      <div class="avatar-bar-wrap pointer-events-none fixed inset-x-0 bottom-[max(82px,calc(76px+env(safe-area-inset-bottom,0px)))] z-[16] flex flex-col items-center gap-2 px-3 mobile:bottom-[max(74px,calc(68px+env(safe-area-inset-bottom,0px)))] desktop:bottom-[max(88px,calc(82px+env(safe-area-inset-bottom,0px)))]">
+        <button
+          type="button"
+          id="avatar-interact-btn"
+          class="avatar-interact-pill pointer-events-auto inline-flex min-h-9 max-w-[calc(100dvw-24px)] cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-yellow-300 bg-[#9a4706] px-[13px] py-1.5 font-sans text-[0.78rem] font-extrabold whitespace-nowrap text-white shadow-[0_8px_22px_rgba(15,23,20,0.32)] hover:bg-[#7c3504] pointer-coarse:mb-[58px] pointer-coarse:min-h-[42px]"
+          hidden
+        >
+          <span class="avatar-keycap grid min-w-5 min-h-5 place-items-center rounded-md bg-amber-100 px-[5px] font-mono text-[0.72rem] font-black text-amber-900" aria-hidden="true">E</span>
+          <span id="avatar-interact-label" class="avatar-interact-label whitespace-nowrap">Interaksi</span>
         </button>
 
-        <div class="avatar-status-row">
+        <div class="avatar-status-row pointer-events-none inline-flex max-w-[min(100%,760px)] items-center justify-center gap-1.5">
           <button
             type="button"
             id="avatar-mode-btn"
-            class="avatar-mode-pill"
+            class="avatar-mode-pill pointer-events-auto inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-[var(--border-strong)] bg-[var(--paper-strong)] px-2.5 py-1 font-sans text-xs font-extrabold leading-[1.15] whitespace-nowrap text-[var(--ink)] shadow-[var(--shadow-card)] transition duration-150 hover:-translate-y-px hover:border-[var(--emerald)] pointer-coarse:min-h-10 pointer-coarse:px-3 pointer-coarse:py-1.5 pointer-coarse:text-[0.78rem] desktop:text-[0.78rem]"
             title="Tekan tombol + untuk ganti Kamera Karakter (TPP) dan Kamera Bebas"
             aria-label="Ganti mode kamera dengan tombol plus"
           >
             <span class="avatar-mode-icon" aria-hidden="true">🎮</span>
             <span class="avatar-mode-text">TPP</span>
-            <kbd class="avatar-mode-kbd" aria-hidden="true">+</kbd>
+            <kbd class="avatar-mode-kbd grid min-w-[18px] min-h-[18px] place-items-center rounded-[5px] bg-[var(--paper-warm)] px-1 font-mono text-[0.72rem] font-extrabold text-[var(--emerald-ink)] pointer-coarse:hidden" aria-hidden="true">+</kbd>
           </button>
-          <div id="avatar-hint-pill" class="avatar-hint-pill" aria-live="off">
+          <div
+            id="avatar-hint-pill"
+            class="avatar-hint-pill pointer-events-none rounded-full border border-[var(--border-strong)] bg-[var(--paper)] px-[11px] py-[5px] font-sans text-[0.72rem] font-semibold leading-tight whitespace-nowrap text-[var(--ink)] shadow-[var(--shadow-card)] max-[960px]:hidden pointer-coarse:hidden desktop:text-[0.78rem]"
+            aria-live="off"
+          >
             WASD Jalan · Shift Lari · Space Lompat · C Jongkok · Q Dash · Klik kanvas putar kamera
           </div>
         </div>

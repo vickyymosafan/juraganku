@@ -1,18 +1,28 @@
 import * as THREE from 'three';
+import { sfx } from '../game/audio';
 import { FACILITIES, LAND_PLOTS, PARTNERS, PRODUCTS, PROPERTY_STAGES, STALLS } from '../game/catalog';
 import type { GameStore } from '../game/store';
 import type {
+  ActiveCustomerOrder,
   GraphicsQuality,
   Interactive3DPick,
+  LifeStage,
+  LifeTier,
   PropertyStage,
-  StoryChapter,
   WeatherType,
   WorldMutationInfo,
   WorldSaleBurst,
 } from '../game/types';
 import { formatRp } from '../ui/format';
 import { UniversalAvatarSystem } from './avatar/UniversalAvatarSystem';
-import type { AvatarInteractionTarget, AvatarObstacleBox, AvatarObstacleCircle, WorldAvatarAdapter } from './avatar/types';
+import type {
+  AvatarDynamicCollisionHit,
+  AvatarDynamicObstacleBox,
+  AvatarInteractionTarget,
+  AvatarObstacleBox,
+  AvatarObstacleCircle,
+  WorldAvatarAdapter,
+} from './avatar/types';
 import { CameraDirector, type ChapterCameraFocus } from './cameraDirector';
 import { DramaStagingSystem } from './character/DramaStagingSystem';
 import { DistrictCharacters } from './characters';
@@ -21,10 +31,11 @@ import { ConstructionVfx } from './cinematic/ConstructionVfx';
 import { GlowHaloSystem } from './engine/GlowHaloSystem';
 import { InstancedHumanPool } from './engine/InstancedHumanPool';
 import { ProceduralHDRI } from './engine/ProceduralHDRI';
+import { disposeStaticBatchCache } from './engine/StaticBatcher';
 import type { ArticulatedHumanRig } from './humanRig';
 import { buildDistrictEnvironment, type EnvironmentHandles } from './environment';
 import { disposeGroupChildren, MaterialLibrary } from './materials';
-import { buildDecorExtras, rebuildPlayerProperty } from './playerProperty';
+import { buildDecorExtras, getPlayerPropertyObstacleBox, rebuildPlayerProperty } from './playerProperty';
 import { rebuildPlots3D } from './plots3d';
 import { PostProcessingPipeline } from './postfx/PostProcessingPipeline';
 import {
@@ -37,11 +48,293 @@ import {
 } from './shaders';
 import { getSurfaceHeight, SPATIAL, STATIC_OBSTACLES } from './world/SpatialLayout';
 
+export interface SceneVehicleCollisionHit {
+  kind: 'vehicle' | 'rider' | 'parked_vehicle';
+  id: string;
+  speed: number;
+  worldPos: { x: number; y: number; z: number };
+}
+
+export interface SceneDialogueCue {
+  speakerId: string;
+  speakerName: string;
+  persona: 'player' | 'customer' | 'npc' | 'pengamen';
+  text: string;
+  worldPos: { x: number; y: number; z: number };
+}
+
 export interface SceneCallbacks {
   onPick?: (pick: Interactive3DPick) => void;
   onHover?: (pick: Interactive3DPick | null, clientX: number, clientY: number) => void;
   onFps?: (fps: number) => void;
   onCinematicUi?: (snap: CinematicUiSnapshot) => void;
+  onVehicleCollision?: (hit: SceneVehicleCollisionHit) => void;
+  onDialogueCue?: (cue: SceneDialogueCue) => void;
+}
+
+/**
+ * Kalibaru ground surface height including Stage 0 Rumah+Warung courtyard apron
+ * and owned `plot_jembatan` deck & approach ramps at `x = 11.5`.
+ */
+export function getKalibaruGroundHeight(
+  x: number,
+  z: number,
+  propertyStage: number,
+  bridgeUnlocked: boolean,
+): number {
+  if (bridgeUnlocked && x >= 7.8 && x <= 15.2 && z >= 14.3 && z <= 27.7) {
+    if (z < 15.6) {
+      return THREE.MathUtils.lerp(0.16, 0.83, (z - 14.3) / 1.3);
+    }
+    if (z > 26.4) {
+      return THREE.MathUtils.lerp(0.83, 0.08, (z - 26.4) / 1.3);
+    }
+    return 0.83;
+  }
+  if (propertyStage === 0 && Math.abs(x) <= 5.6 && z >= -4.6 && z <= 4.8) {
+    return 0.14;
+  }
+  return getSurfaceHeight(x, z, propertyStage);
+}
+
+export interface NearestInteractionQuery {
+  pos: THREE.Vector3;
+  maxRadius: number;
+  propertyStage: PropertyStage;
+  orders: readonly ActiveCustomerOrder[];
+  getOrderPos: (orderId: string, out: THREE.Vector3) => THREE.Vector3 | null;
+  rushOrder: { active: boolean; kind: 'ojol' | 'vip'; position: THREE.Vector3 } | null;
+  pengamen: { id: string; name: string; songTitle: string; position: THREE.Vector3 } | null;
+  drama: { uid: string; defId: string; label: string; position: THREE.Vector3 } | null;
+  storyNpc: { id: string; label: string; sublabel: string; position: THREE.Vector3 } | null;
+  unlockedPlots: readonly string[];
+  plotCounters: ReadonlyMap<string, THREE.Vector3>;
+  scratchPos: THREE.Vector3;
+  targetPosOut: THREE.Vector3;
+}
+
+export type NearestInteractionMatch =
+  | {
+      kind: 'order';
+      id: string;
+      label: string;
+      order: ActiveCustomerOrder;
+      avatarKind: AvatarInteractionTarget['kind'];
+    }
+  | {
+      kind: 'ojol' | 'vip';
+      id: string;
+      label: string;
+      avatarKind: AvatarInteractionTarget['kind'];
+    }
+  | {
+      kind: 'pengamen';
+      id: string;
+      label: string;
+      songTitle: string;
+      avatarKind: AvatarInteractionTarget['kind'];
+    }
+  | {
+      kind: 'drama';
+      id: string;
+      label: string;
+      dramaLabel: string;
+      avatarKind: AvatarInteractionTarget['kind'];
+    }
+  | {
+      kind: 'npc';
+      id: string;
+      label: string;
+      npcLabel: string;
+      sublabel: string;
+      avatarKind: AvatarInteractionTarget['kind'];
+    }
+  | {
+      kind: 'plot';
+      id: string;
+      label: string;
+      buildingName: string;
+      avatarKind: AvatarInteractionTarget['kind'];
+    }
+  | {
+      kind: 'stall';
+      id: 'warkop';
+      label: string;
+      avatarKind: AvatarInteractionTarget['kind'];
+    };
+
+/**
+ * Pure proximity target resolver for `[E]` interactions:
+ * Matches waiting/bargaining customer orders by live 3D actor position (skipping `serving`),
+ * then Rush Order (`ojol`/`vip`), Pengamen, Drama, Story NPC, Kavling Counters, and Main Warung.
+ */
+export function selectNearestInteraction(q: NearestInteractionQuery): NearestInteractionMatch | null {
+  const { pos, maxRadius, scratchPos, targetPosOut } = q;
+
+  // Pick the closest active street/plaza actor (customers get a small tie-break bias).
+  let bestActorScore = Infinity;
+  let bestActorMatch: NearestInteractionMatch | null = null;
+  let bestActorX = 0;
+  let bestActorY = 0;
+  let bestActorZ = 0;
+
+  // 1. Live waiting / bargaining customer order positions (skip `serving`!)
+  let bestOrderDist = Math.min(maxRadius, 4.3);
+  let bestOrder: ActiveCustomerOrder | null = null;
+  let bestOrderX = 0;
+  let bestOrderY = 0;
+  let bestOrderZ = 0;
+  for (let i = 0; i < q.orders.length; i++) {
+    const ord = q.orders[i];
+    if (ord.status !== 'waiting' && ord.status !== 'bargaining') continue;
+    const livePos = q.getOrderPos(ord.id, scratchPos);
+    if (!livePos) continue;
+    const d = Math.hypot(pos.x - livePos.x, pos.z - livePos.z);
+    if (d < bestOrderDist) {
+      bestOrderDist = d;
+      bestOrder = ord;
+      bestOrderX = livePos.x;
+      bestOrderY = livePos.y;
+      bestOrderZ = livePos.z;
+    }
+  }
+  if (bestOrder && bestOrderDist - 0.15 < bestActorScore) {
+    bestActorScore = bestOrderDist - 0.15;
+    bestActorX = bestOrderX;
+    bestActorY = bestOrderY;
+    bestActorZ = bestOrderZ;
+    bestActorMatch = {
+      kind: 'order',
+      id: bestOrder.id,
+      label:
+        bestOrder.status === 'bargaining'
+          ? `Tawar ${bestOrder.customerName}`
+          : `Layani ${bestOrder.customerName}`,
+      order: bestOrder,
+      avatarKind: 'customer',
+    };
+  }
+
+  // 2. Active Rush Order (Ojol / VIP)
+  if (q.rushOrder && q.rushOrder.active) {
+    const rp = q.rushOrder.position;
+    const d = Math.hypot(pos.x - rp.x, pos.z - rp.z);
+    if (d <= Math.min(maxRadius, 3.2) && d < bestActorScore) {
+      bestActorScore = d;
+      bestActorX = rp.x;
+      bestActorY = rp.y;
+      bestActorZ = rp.z;
+      bestActorMatch = {
+        kind: q.rushOrder.kind,
+        id: 'rush_order',
+        label: q.rushOrder.kind === 'vip' ? 'Layani VIP Vlogger' : 'Layani Order Kilat Ojol',
+        avatarKind: 'customer',
+      };
+    }
+  }
+
+  // 3. Active Pengamen
+  if (q.pengamen) {
+    const pp = q.pengamen.position;
+    const d = Math.hypot(pos.x - pp.x, pos.z - pp.z);
+    if (d <= Math.min(maxRadius, 4.0) && d < bestActorScore) {
+      bestActorScore = d;
+      bestActorX = pp.x;
+      bestActorY = pp.y;
+      bestActorZ = pp.z;
+      bestActorMatch = {
+        kind: 'pengamen',
+        id: q.pengamen.id,
+        label: `Sapa Pengamen ${q.pengamen.name}`,
+        songTitle: q.pengamen.songTitle,
+        avatarKind: 'generic',
+      };
+    }
+  }
+
+  // 4. Active Drama Scene
+  if (q.drama) {
+    const d = Math.hypot(pos.x - q.drama.position.x, pos.z - q.drama.position.z);
+    if (d <= Math.min(maxRadius, 3.2) && d < bestActorScore) {
+      bestActorScore = d;
+      bestActorX = q.drama.position.x;
+      bestActorY = q.drama.position.y;
+      bestActorZ = q.drama.position.z;
+      bestActorMatch = {
+        kind: 'drama',
+        id: q.drama.uid,
+        label: `Tangani ${q.drama.label}`,
+        dramaLabel: q.drama.label,
+        avatarKind: 'generic',
+      };
+    }
+  }
+
+  // 5. Visible Story NPC
+  if (q.storyNpc) {
+    const d = Math.hypot(pos.x - q.storyNpc.position.x, pos.z - q.storyNpc.position.z);
+    if (d <= Math.min(maxRadius, 2.8) && d < bestActorScore) {
+      bestActorScore = d;
+      bestActorX = q.storyNpc.position.x;
+      bestActorY = q.storyNpc.position.y;
+      bestActorZ = q.storyNpc.position.z;
+      bestActorMatch = {
+        kind: 'npc',
+        id: q.storyNpc.id,
+        label: `Bicara ke ${q.storyNpc.label}`,
+        npcLabel: q.storyNpc.label,
+        sublabel: q.storyNpc.sublabel,
+        avatarKind: 'generic',
+      };
+    }
+  }
+
+  if (bestActorMatch) {
+    targetPosOut.set(bestActorX, bestActorY, bestActorZ);
+    return bestActorMatch;
+  }
+
+  // 6. Kavling Plot Counters (unowned plots require walking close to the signboard)
+  let bestPlotDist = Math.min(maxRadius, 3.8);
+  let bestPlot: (typeof LAND_PLOTS)[number] | null = null;
+  for (let i = 0; i < LAND_PLOTS.length; i++) {
+    const plot = LAND_PLOTS[i];
+    const cPos = q.plotCounters.get(plot.id);
+    if (!cPos) continue;
+    const owned = q.unlockedPlots.includes(plot.id);
+    const plotMaxDist = Math.min(maxRadius, owned ? 3.8 : 1.9);
+    const d = Math.hypot(pos.x - cPos.x, pos.z - cPos.z);
+    if (d <= plotMaxDist && d < bestPlotDist) {
+      bestPlotDist = d;
+      bestPlot = plot;
+      targetPosOut.copy(cPos);
+    }
+  }
+  if (bestPlot) {
+    const owned = q.unlockedPlots.includes(bestPlot.id);
+    return {
+      kind: 'plot',
+      id: bestPlot.id,
+      label: owned ? `Kelola ${bestPlot.buildingName}` : `Lihat ${bestPlot.name}`,
+      buildingName: bestPlot.buildingName,
+      avatarKind: 'building',
+    };
+  }
+
+  // 7. Main Warung / Shop Counter
+  const shopX = q.propertyStage === 0 ? 2.0 : 0;
+  const shopZ = 2.3;
+  if (Math.hypot(pos.x - shopX, pos.z - shopZ) <= Math.min(maxRadius, 4.6)) {
+    targetPosOut.set(shopX, 1.2, 1.35);
+    return {
+      kind: 'stall',
+      id: 'warkop',
+      label: q.propertyStage === 0 ? 'Kelola Warung Samping Rumah' : 'Kelola Warung & Menu',
+      avatarKind: 'stall',
+    };
+  }
+
+  return null;
 }
 
 interface FloatingDomFx {
@@ -97,6 +390,21 @@ export class GameScene3D {
   private avatar: UniversalAvatarSystem;
   private avatarObstacleBoxes: AvatarObstacleBox[] = [];
   private avatarObstacleCircles: AvatarObstacleCircle[] = [];
+  private plotObstacleBoxes: AvatarObstacleBox[] = [];
+  private plotCounterPositions = new Map<string, THREE.Vector3>();
+  private readonly dynamicObstaclePool: AvatarDynamicObstacleBox[] = Array.from({ length: 48 }, () => ({
+    id: '',
+    kind: 'npc',
+    minX: 0,
+    maxX: 0,
+    minZ: 0,
+    maxZ: 0,
+    maxY: 1.8,
+    speed: 0,
+    velX: 0,
+    velZ: 0,
+  }));
+  private readonly activeDynamicObstacles: AvatarDynamicObstacleBox[] = [];
   private activeRigsScratch: ArticulatedHumanRig[] = [];
 
   private propertyGroup = new THREE.Group();
@@ -131,8 +439,20 @@ export class GameScene3D {
   private lastPointerDragged = false;
   private hoveredPick: Interactive3DPick | null = null;
 
-  // Scratch vectors (zero per-frame heap alloc)
+  // Scratch vectors & reusable collections (zero per-frame heap alloc)
   private scratchVec = new THREE.Vector3();
+  private scratchHeadPos = new THREE.Vector3();
+  private nearestPosScratch = new THREE.Vector3();
+  private nearestTargetPosScratch = new THREE.Vector3();
+  private readonly raycastTargetsScratch: THREE.Object3D[] = [];
+  private readonly activeOrderIdsScratch = new Set<string>();
+  private readonly placedBubblesScratch: { sx: number; sy: number }[] = [];
+  private readonly placedBubblesPool: { sx: number; sy: number }[] = Array.from({ length: 16 }, () => ({
+    sx: 0,
+    sy: 0,
+  }));
+  private ambientChatterCooldown = 6.0;
+  private ambientChatterIdx = 0;
 
   // Projected 3D DOM overlays (Rush Order Pill + Clickable Order Speech Bubbles + Sale Popups)
   private rushLabelEl: HTMLDivElement;
@@ -302,7 +622,7 @@ export class GameScene3D {
       this.sunLight.castShadow = false;
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     } else if (q === 'balanced') {
-      this.targetDpr = Math.min(dpr, 1.15);
+      this.targetDpr = Math.min(dpr, 1.0);
       this.adaptiveDpr = this.targetDpr;
       this.renderer.setPixelRatio(this.adaptiveDpr);
       this.renderer.shadowMap.enabled = true;
@@ -310,7 +630,7 @@ export class GameScene3D {
       this.sunLight.castShadow = true;
       this.sunLight.shadow.mapSize.set(1024, 1024);
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      this.shadowUpdateInterval = 0.5;
+      this.shadowUpdateInterval = 0.9;
       this.lastSunPos.set(0, -999, 0);
       this.shadowTimer = this.shadowUpdateInterval;
       this.renderer.shadowMap.needsUpdate = true;
@@ -365,7 +685,7 @@ export class GameScene3D {
     this.currentStageGroup = propRes.stageGroup;
     this.steam.setOrigins(propRes.steamOrigins);
 
-    this.plotAnchors = rebuildPlots3D(
+    const plotRes = rebuildPlots3D(
       this.plotsGroup,
       s,
       this.mats,
@@ -375,11 +695,15 @@ export class GameScene3D {
       this.popAnimations,
       opts?.skipPopPlotId,
     );
+    this.plotAnchors = plotRes.anchors;
+    this.plotCounterPositions = plotRes.counterPositions;
+    this.plotObstacleBoxes = plotRes.obstacleBoxes;
 
     const activeDramaIds = this.dramaStaging.getActiveDramaDefIds();
     this.prevActiveDramaKey = activeDramaIds.join(',');
     this.characters.syncCrewAndNpcs(s, this.crewSlots, this.juraganSlot, this.dinerSeats, activeDramaIds);
     this.characters.syncActiveOrders(s.activeOrders, this.queueAnchors);
+    this.characters.syncPengamen(s.activePengamen, s.propertyStage);
 
     this.fairyLightsGroup.visible = s.hasFairyLights;
     this.mascotCat.visible = s.hasMascotCat;
@@ -442,9 +766,9 @@ export class GameScene3D {
         title: '🛒 Gerobak Resmi Ditebus',
         caption: 'Gerobak kayu kini 100% milikmu lengkap dengan plat kuningan & bendera pemilik!',
         details: [
-          '🛒 Status: Titipan → Milik Sendiri',
-          '📜 Bab 1 Terbuka (Izin Bu RT)',
-          '✨ Tampilan Baru: Plat Kuningan & Bendera Pemilik',
+          '🏡 Usaha Samping Rumah Resmi Berkembang',
+          '📜 Izin Usaha Mikro Kalibaru Aktif',
+          '✨ Tampilan Baru: Perlengkapan Warung Lengkap',
         ],
         focusPos: new THREE.Vector3(0, 1.85, 0.5),
         camStartOffset: new THREE.Vector3(-4.8, 3.2, 6.2),
@@ -799,10 +1123,10 @@ export class GameScene3D {
     this.rebuildAvatarObstacles();
     const s = this.store.state;
     if (s.propertyStage === 0) {
-      this.camDir.setWaypoint(new THREE.Vector3(0, 4.15, 0.5));
+      this.camDir.setWaypoint(new THREE.Vector3(2.0, 4.15, 0.8));
     } else if (s.propertyStage === 1) {
       this.camDir.setWaypoint(new THREE.Vector3(0, 4.9, 0.2));
-    } else if (s.storyChapter >= 4 && s.unlockedPlots.length < 7) {
+    } else if ((s.lifeTier >= 2 || s.propertyStage >= 2) && s.unlockedPlots.length < 7) {
       const nextPlot = Array.from(this.plotAnchors.entries()).find(([id]) => !s.unlockedPlots.includes(id));
       if (nextPlot) {
         this.camDir.setWaypoint(new THREE.Vector3(nextPlot[1].x, 5.1, nextPlot[1].z));
@@ -816,23 +1140,21 @@ export class GameScene3D {
 
   private rebuildAvatarObstacles() {
     const stage = this.store.state.propertyStage;
-    const bridgeUnlocked = this.store.state.unlockedPlots.includes('bridge_access') || stage >= 4;
-    const boxes: AvatarObstacleBox[] = [];
-    // Main player shop building collider (scales with Gerobak -> Warung -> Ruko -> Menara)
-    if (stage === 0) {
-      boxes.push({ minX: -2.2, maxX: 2.2, minZ: -1.65, maxZ: 0.95, maxY: 3.1, label: 'gerobak' });
-    } else if (stage === 1) {
-      boxes.push({ minX: -4.1, maxX: 4.1, minZ: -3.2, maxZ: 1.55, maxY: 4.2, label: 'warung' });
-    } else {
-      boxes.push({ minX: -7.25, maxX: 7.25, minZ: -5.65, maxZ: 2.25, maxY: stage >= 4 ? 14 : 8.5, label: 'ruko' });
-    }
-    // Sungai Kalibaru water barriers (leave bridge corridor open when bridge is unlocked)
+    const bridgeUnlocked = this.store.state.unlockedPlots.includes('plot_jembatan');
+    const boxes: AvatarObstacleBox[] = [getPlayerPropertyObstacleBox(stage)];
+
+    // Sungai Kalibaru water barriers (open corridor strictly at plot_jembatan x in [8.65, 14.35] when owned!)
     if (bridgeUnlocked) {
-      boxes.push({ minX: -40, maxX: -3.4, minZ: 15.8, maxZ: 26.3, maxY: 1.0, label: 'river_west' });
-      boxes.push({ minX: 3.4, maxX: 40, minZ: 15.8, maxZ: 26.3, maxY: 1.0, label: 'river_east' });
+      boxes.push({ minX: -40, maxX: 8.65, minZ: 15.8, maxZ: 26.3, maxY: 1.0, label: 'river_west' });
+      boxes.push({ minX: 14.35, maxX: 40, minZ: 15.8, maxZ: 26.3, maxY: 1.0, label: 'river_east' });
     } else {
       boxes.push({ minX: -40, maxX: 40, minZ: 15.8, maxZ: 26.3, maxY: 1.0, label: 'river_full' });
     }
+
+    for (let i = 0; i < this.plotObstacleBoxes.length; i++) {
+      boxes.push(this.plotObstacleBoxes[i]);
+    }
+
     this.avatarObstacleBoxes = boxes;
     this.avatarObstacleCircles = STATIC_OBSTACLES.map((o) => ({
       x: o.x,
@@ -843,53 +1165,282 @@ export class GameScene3D {
     }));
   }
 
+  private syncDynamicObstacles() {
+    const out = this.activeDynamicObstacles;
+    const pool = this.dynamicObstaclePool;
+    out.length = 0;
+    let poolIdx = 0;
+
+    // 1. 6 Moving Traffic Vehicles & Riders from Rust WASM
+    const vehBoxes = this.characters.getVehicleBoxes();
+    for (let i = 0; i < vehBoxes.length && poolIdx < pool.length; i++) {
+      const vb = vehBoxes[i];
+      const isMotor = this.characters.isVehicleMotor(i);
+      const slot = pool[poolIdx++];
+      slot.id = isMotor ? `traffic_motor_${i}` : `traffic_veh_${i}`;
+      slot.kind = isMotor ? 'rider' : 'vehicle';
+      slot.minX = vb.x - vb.halfLength;
+      slot.maxX = vb.x + vb.halfLength;
+      slot.minZ = vb.z - vb.halfWidth;
+      slot.maxZ = vb.z + vb.halfWidth;
+      slot.maxY = isMotor ? 1.85 : 2.15;
+      slot.speed = vb.speed;
+      slot.velX = vb.dir * vb.speed;
+      slot.velZ = 0;
+      out.push(slot);
+    }
+
+    // 2. Parked Rush Order Ojol / VIP Scooter
+    const ro = this.characters.rushOrder;
+    if (ro.active && poolIdx < pool.length) {
+      const slot = pool[poolIdx++];
+      slot.id = `rush_${ro.kind}`;
+      slot.kind = 'parked_vehicle';
+      slot.minX = ro.position.x - 1.05;
+      slot.maxX = ro.position.x + 1.05;
+      slot.minZ = SPATIAL.ojolBayZ - 0.45;
+      slot.maxZ = SPATIAL.ojolBayZ + 0.45;
+      slot.maxY = 1.85;
+      slot.speed = 0;
+      slot.velX = 0;
+      slot.velZ = 0;
+      out.push(slot);
+    }
+
+    // 2b. Permanent Parked Courier Scooter beside North Curb Bay
+    if (poolIdx < pool.length) {
+      const slot = pool[poolIdx++];
+      slot.id = 'parked_warung_scooter';
+      slot.kind = 'parked_vehicle';
+      slot.minX = -6.5;
+      slot.maxX = -4.7;
+      slot.minZ = SPATIAL.ojolBayZ - 0.42;
+      slot.maxZ = SPATIAL.ojolBayZ + 0.42;
+      slot.maxY = 1.85;
+      slot.speed = 0;
+      slot.velX = 0;
+      slot.velZ = 0;
+      out.push(slot);
+    }
+
+    // 3. Parked Grosir Delivery Truck
+    if (this.dramaStaging.isGrosirTruckParked() && poolIdx < pool.length) {
+      const slot = pool[poolIdx++];
+      slot.id = 'grosir_truck';
+      slot.kind = 'parked_vehicle';
+      slot.minX = SPATIAL.grosirBayX - 1.92;
+      slot.maxX = SPATIAL.grosirBayX + 1.92;
+      slot.minZ = SPATIAL.grosirBayZ - 0.82;
+      slot.maxZ = SPATIAL.grosirBayZ + 0.82;
+      slot.maxY = 2.6;
+      slot.speed = 0;
+      slot.velX = 0;
+      slot.velZ = 0;
+      out.push(slot);
+    }
+
+    // 4. Active NPCs (queued customers, story NPCs, pengamen, ambient citizens, drama actors)
+    const afterChar = this.characters.collectNpcObstacleBoxes(pool, poolIdx);
+    for (let i = poolIdx; i < afterChar; i++) out.push(pool[i]);
+    poolIdx = afterChar;
+
+    const afterDrama = this.dramaStaging.collectActorObstacleBoxes(pool, poolIdx);
+    for (let i = poolIdx; i < afterDrama; i++) out.push(pool[i]);
+  }
+
+  private handleDynamicCollision = (hit: AvatarDynamicCollisionHit) => {
+    const isMotor = hit.kind === 'rider' || hit.id.startsWith('rush_');
+    sfx.playKlakson(isMotor ? 'motor' : 'car');
+    const warnBubble = isMotor ? '📣 TIN! Awas motor!' : '📣 TIN! Awas kendaraan!';
+    this.avatar?.triggerAction('startle', warnBubble);
+    const pos = this.avatar?.getSnapshot().position;
+    const wx = pos ? pos[0] : 0;
+    const wy = pos ? pos[1] : 0.16;
+    const wz = pos ? pos[2] : SPATIAL.roadCenterZ;
+    this.scratchVec.set(wx, wy + 1.1, wz);
+    this.spawnFloatingText(this.scratchVec, isMotor ? '📣 TIN! Awas motor!' : '📣 TIN! Awas mobil!', 'is-vip');
+    this.cb.onVehicleCollision?.({
+      kind: hit.kind,
+      id: hit.id,
+      speed: hit.speed,
+      worldPos: { x: wx, y: wy, z: wz },
+    });
+    this.cb.onDialogueCue?.({
+      speakerId: hit.id,
+      speakerName: isMotor ? 'Pengendara Motor' : 'Sopir Jalanan',
+      persona: 'npc',
+      text: isMotor ? 'Waduh hati-hati di jalan, Mas/Mba!' : 'Pelan-pelan nyebrangnya ya Juragan!',
+      worldPos: { x: wx, y: wy, z: wz },
+    });
+  };
+
   private createAvatarAdapter(): WorldAvatarAdapter {
     this.rebuildAvatarObstacles();
     return {
       mapId: 'kalibaru',
-      spawnPosition: new THREE.Vector3(-4.2, 0.16, 6.0),
-      spawnYaw: 0.42,
+      spawnPosition: new THREE.Vector3(-0.8, 0.16, 5.2),
+      // Face North (-Z) toward the home warung so camera-relative WASD aligns directly with N/W/S/E.
+      spawnYaw: Math.PI,
       bounds: { minX: -30, maxX: 30, minZ: -22, maxZ: 29.5 },
-      getGroundY: (x, z) => getSurfaceHeight(x, z, this.store.state.propertyStage),
+      getGroundY: (x, z) =>
+        getKalibaruGroundHeight(
+          x,
+          z,
+          this.store.state.propertyStage,
+          this.store.state.unlockedPlots.includes('plot_jembatan'),
+        ),
       getObstacleBoxes: () => this.avatarObstacleBoxes,
       getObstacleCircles: () => this.avatarObstacleCircles,
+      getDynamicObstacleBoxes: () => this.activeDynamicObstacles,
+      onDynamicCollision: this.handleDynamicCollision,
       findNearestInteraction: (pos, maxRadius): AvatarInteractionTarget | null => {
-        // 1. Prioritize serving nearby queued customer orders
-        const orders = this.store.state.activeOrders;
-        let bestOrderDist = maxRadius;
-        let bestOrderIdx = -1;
-        for (let i = 0; i < orders.length; i++) {
-          const anchor = this.queueAnchors[i];
-          if (!anchor) continue;
-          const d = Math.hypot(pos.x - anchor.x, pos.z - anchor.z);
-          if (d < bestOrderDist) {
-            bestOrderDist = d;
-            bestOrderIdx = i;
-          }
-        }
-        if (bestOrderIdx >= 0) {
-          const ord = orders[bestOrderIdx];
-          const anchor = this.queueAnchors[bestOrderIdx];
-          return {
-            id: ord.id,
-            label: `Layani ${ord.customerName}`,
-            position: anchor,
-            kind: 'customer',
-            onInteract: () => this.cb.onPick?.({ kind: 'order', id: ord.id, label: ord.customerName }),
-          };
-        }
-        // 2. Main property shop interaction when standing in front of Gerobak / Warung / Ruko
-        const shopDist = Math.hypot(pos.x, pos.z - 2.3);
-        if (shopDist <= Math.min(maxRadius, 4.6)) {
-          return {
-            id: 'kalibaru_shop',
-            label: 'Kelola Lapak Utama',
-            position: new THREE.Vector3(0, 1.2, 2.0),
-            kind: 'stall',
-            onInteract: () => this.cb.onPick?.({ kind: 'stage-upgrade', id: 'main', label: 'Kelola Lapak Utama' }),
-          };
-        }
-        return null;
+        const s = this.store.state;
+        const ro = this.characters.rushOrder;
+        const match = selectNearestInteraction({
+          pos,
+          maxRadius,
+          propertyStage: s.propertyStage,
+          orders: s.activeOrders,
+          getOrderPos: (id, out) => this.characters.getOrderPosition(id, out),
+          rushOrder: ro.active ? { active: true, kind: ro.kind, position: ro.position } : null,
+          pengamen: this.characters.getPengamenTarget(),
+          drama: this.dramaStaging.getNearestActiveDrama(pos, maxRadius),
+          storyNpc: this.characters.getNearestVisibleStoryNpc(pos, maxRadius),
+          unlockedPlots: s.unlockedPlots,
+          plotCounters: this.plotCounterPositions,
+          scratchPos: this.nearestPosScratch,
+          targetPosOut: this.nearestTargetPosScratch,
+        });
+        if (!match) return null;
+
+        return {
+          id: match.id,
+          label: match.label,
+          position: this.nearestTargetPosScratch,
+          kind: match.avatarKind,
+          onInteract: () => {
+            if (match.kind === 'order') {
+              const ord = match.order;
+              const ok = this.store.serveOrder(ord.id);
+              if (ok) {
+                this.spawnFloatingText(
+                  this.nearestTargetPosScratch,
+                  `🧾 ${ord.qty}x ${ord.productName} · ${formatRp(ord.unitPrice * ord.qty, true)}`,
+                  'is-sale',
+                );
+                this.avatar?.triggerAction('serve', `✨ Pesanan ${ord.customerName} siap!`);
+                this.characters.notifyOrderServed(ord.stallId, ord.id);
+                this.cb.onDialogueCue?.({
+                  speakerId: ord.id,
+                  speakerName: ord.customerName,
+                  persona: 'customer',
+                  text:
+                    ord.status === 'bargaining' && ord.bargainLine
+                      ? ord.bargainLine
+                      : `${ord.qty}x ${ord.productName}`,
+                  worldPos: {
+                    x: this.nearestTargetPosScratch.x,
+                    y: this.nearestTargetPosScratch.y,
+                    z: this.nearestTargetPosScratch.z,
+                  },
+                });
+              }
+              this.cb.onPick?.({
+                kind: 'order',
+                id: ord.id,
+                label: ord.customerName,
+                sublabel: ord.status,
+              });
+              return;
+            }
+            if (match.kind === 'ojol' || match.kind === 'vip') {
+              const claimed = this.characters.claimRushOrder();
+              if (claimed) {
+                const served = this.store.serveQuickOrder(claimed);
+                if (served.revenue > 0) {
+                  this.spawnFloatingText(
+                    this.characters.rushOrder.position,
+                    `${claimed === 'vip' ? '🌟 VIP' : '🛵 KILAT'} +${formatRp(served.revenue, true)} (x${served.combo})`,
+                    'is-vip',
+                  );
+                }
+                this.avatar?.triggerAction('serve', `🛵 Pesanan ${claimed === 'vip' ? 'VIP' : 'Ojol'} beres!`);
+                this.cb.onDialogueCue?.({
+                  speakerId: 'rush_order',
+                  speakerName: claimed === 'vip' ? 'Food Vlogger VIP' : 'Driver Ojol',
+                  persona: 'customer',
+                  text:
+                    claimed === 'vip'
+                      ? 'Mantap banget pelayanannya, siap saya ulas nih!'
+                      : 'Siap Juragan, order kilat langsung meluncur!',
+                  worldPos: {
+                    x: this.characters.rushOrder.position.x,
+                    y: this.characters.rushOrder.position.y,
+                    z: this.characters.rushOrder.position.z,
+                  },
+                });
+                this.cb.onPick?.({
+                  kind: claimed,
+                  id: 'rush_order',
+                  label: match.label,
+                });
+              }
+              return;
+            }
+            if (match.kind === 'pengamen') {
+              this.avatar?.triggerAction('chat', '🎶 Mantap lagunya!');
+              this.cb.onDialogueCue?.({
+                speakerId: match.id,
+                speakerName: match.label,
+                persona: 'pengamen',
+                text: `Permisi Juragan, numpang nyanyi "${match.songTitle}"...`,
+                worldPos: {
+                  x: this.nearestTargetPosScratch.x,
+                  y: this.nearestTargetPosScratch.y,
+                  z: this.nearestTargetPosScratch.z,
+                },
+              });
+              this.cb.onPick?.({
+                kind: 'pengamen',
+                id: match.id,
+                label: match.label,
+                sublabel: match.songTitle,
+              });
+              return;
+            }
+            if (match.kind === 'drama') {
+              this.avatar?.triggerAction('chat', 'Biar saya tangani!');
+              this.cb.onPick?.({ kind: 'drama', id: match.id, label: match.dramaLabel });
+              return;
+            }
+            if (match.kind === 'npc') {
+              this.avatar?.triggerAction('chat', `Halo ${match.npcLabel}!`);
+              this.cb.onDialogueCue?.({
+                speakerId: match.id,
+                speakerName: match.npcLabel,
+                persona: 'npc',
+                text: `Halo Juragan! Gimana kabar dagangan hari ini?`,
+                worldPos: {
+                  x: this.nearestTargetPosScratch.x,
+                  y: this.nearestTargetPosScratch.y,
+                  z: this.nearestTargetPosScratch.z,
+                },
+              });
+              this.cb.onPick?.({
+                kind: 'npc',
+                id: match.id,
+                label: match.npcLabel,
+                sublabel: match.sublabel,
+              });
+              return;
+            }
+            if (match.kind === 'plot') {
+              this.cb.onPick?.({ kind: 'plot', id: match.id, label: match.buildingName });
+              return;
+            }
+            this.cb.onPick?.({ kind: 'stall', id: 'warkop', label: match.label });
+          },
+        };
       },
       getDefaultFreeCamera: () => ({
         position: new THREE.Vector3(10.5, 9.8, 15.2),
@@ -899,11 +1450,14 @@ export class GameScene3D {
         if (this.cinematic.isActive()) return true;
         if (document.querySelector('dialog[open]')) return true;
         const cut = document.getElementById('cutscene-overlay');
-        return Boolean(cut && !cut.hidden);
+        if (cut && !cut.hidden) return true;
+        const dlg = document.getElementById('dialogue-overlay');
+        return Boolean(dlg && !dlg.hidden);
       },
     };
   }
 
+  /** @deprecated Transitional compatibility wrapper for `storyUI.ts`; use `resetCamera` / `focusOnStall`. */
   public focusChapter(focus: ChapterCameraFocus) {
     this.avatar?.setCameraMode('free-orbit', false);
     this.camDir.focusChapter(focus);
@@ -942,9 +1496,9 @@ export class GameScene3D {
   }
 
   public spawnSaleBurst(burst: WorldSaleBurst) {
-    this.characters.notifyOrderServed(burst.stallId);
+    this.characters.notifyOrderServed(burst.stallId, burst.orderId);
     const anchor =
-      (burst.orderId ? this.characters.getOrderHeadPosition(burst.orderId) : null) ??
+      (burst.orderId ? this.characters.getOrderHeadPosition(burst.orderId, this.scratchHeadPos) : null) ??
       this.stallPositions.get(burst.stallId) ??
       new THREE.Vector3(0, 2.0, 1.5);
     this.characters.spawnCoinBurst(anchor, burst.isVip ? 18 : 8);
@@ -1002,11 +1556,14 @@ export class GameScene3D {
     this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointerNdc, this.camDir.camera);
 
-    const targets = [
-      ...this.dramaStaging.getPickables(),
-      ...this.characters.getAllPickables(),
-      ...this.worldPickables,
-    ];
+    const targets = this.raycastTargetsScratch;
+    targets.length = 0;
+    const dramaPicks = this.dramaStaging.getPickables();
+    for (let i = 0; i < dramaPicks.length; i++) targets.push(dramaPicks[i]);
+    const charPicks = this.characters.getAllPickables();
+    for (let i = 0; i < charPicks.length; i++) targets.push(charPicks[i]);
+    for (let i = 0; i < this.worldPickables.length; i++) targets.push(this.worldPickables[i]);
+
     const hits = this.raycaster.intersectObjects(targets, false);
     for (const hit of hits) {
       let cur: THREE.Object3D | null = hit.object;
@@ -1090,7 +1647,17 @@ export class GameScene3D {
     if (!res) return;
 
     if (res.pick.kind === 'order') {
-      this.store.serveOrder(res.pick.id);
+      const ord = this.store.state.activeOrders.find((o) => o.id === res.pick.id);
+      if (this.store.serveOrder(res.pick.id) && ord) {
+        this.characters.notifyOrderServed(ord.stallId, ord.id);
+        this.cb.onDialogueCue?.({
+          speakerId: ord.id,
+          speakerName: ord.customerName,
+          persona: 'customer',
+          text: `Pesanan ${ord.qty}x ${ord.productName} diproses ya!`,
+          worldPos: { x: res.point.x, y: res.point.y, z: res.point.z },
+        });
+      }
       return;
     }
 
@@ -1105,8 +1672,29 @@ export class GameScene3D {
             'is-vip',
           );
         }
+        this.cb.onDialogueCue?.({
+          speakerId: 'rush_order',
+          speakerName: kind === 'vip' ? 'Food Vlogger VIP' : 'Driver Ojol',
+          persona: 'customer',
+          text: kind === 'vip' ? 'Mantap banget pelayanannya, siap saya ulas!' : 'Order kilat meluncur!',
+          worldPos: {
+            x: this.characters.rushOrder.position.x,
+            y: this.characters.rushOrder.position.y,
+            z: this.characters.rushOrder.position.z,
+          },
+        });
       }
       return;
+    }
+
+    if (res.pick.kind === 'pengamen') {
+      this.cb.onDialogueCue?.({
+        speakerId: res.pick.id,
+        speakerName: res.pick.label,
+        persona: 'pengamen',
+        text: res.pick.sublabel ?? 'Permisi Juragan, numpang ngamen sebentar!',
+        worldPos: { x: res.point.x, y: res.point.y, z: res.point.z },
+      });
     }
 
     e.stopPropagation();
@@ -1180,7 +1768,8 @@ export class GameScene3D {
       if (this.scratchVec.z < 1) {
         const sx = (this.scratchVec.x * 0.5 + 0.5) * w;
         const sy = (-this.scratchVec.y * 0.5 + 0.5) * h;
-        const inBounds = sx >= 74 && sx <= w - 74 && sy >= 110 && sy <= h - 98;
+        const rushBot = Math.abs(sx - w * 0.5) < 195 ? (h < 520 ? 184 : 168) : (h < 520 ? 120 : 98);
+        const inBounds = sx >= 74 && sx <= w - 74 && sy >= 110 && sy <= h - rushBot;
         if (!inBounds) {
           if (this.lastRushVisible) {
             this.rushLabelEl.style.display = 'none';
@@ -1207,9 +1796,10 @@ export class GameScene3D {
       this.lastRushVisible = false;
     }
 
-    // 2. Zero-Thrash Clickable 3D Customer Order Speech Bubbles (No per-frame innerHTML!)
+    // 2. Zero-Thrash Clickable Customer Order Speech Bubbles (No per-frame innerHTML or heap alloc!)
     const orders = this.store.state.activeOrders;
-    const activeIds = new Set<string>();
+    const activeIds = this.activeOrderIdsScratch;
+    activeIds.clear();
     for (let i = 0; i < orders.length; i++) activeIds.add(orders[i].id);
 
     for (const [id, node] of this.orderBubbleEls.entries()) {
@@ -1219,10 +1809,12 @@ export class GameScene3D {
       }
     }
 
-    const placedBubbles: { sx: number; sy: number }[] = [];
+    const placedBubbles = this.placedBubblesScratch;
+    placedBubbles.length = 0;
     const padX = w < 520 ? 58 : 78;
     const padTop = w < 520 ? 124 : 114;
-    const padBot = w < 520 ? 96 : 108;
+    const padBot = w < 520 ? 96 : h < 520 ? 120 : 108;
+    const avatarSafeBot = h < 520 ? 184 : 168;
     const minDx = w < 520 ? 116 : 122;
     const minDy = 48;
 
@@ -1282,7 +1874,7 @@ export class GameScene3D {
         continue;
       }
 
-      const headPos = this.characters.getOrderHeadPosition(ord.id);
+      const headPos = this.characters.getOrderHeadPosition(ord.id, this.scratchHeadPos);
       if (!headPos) {
         if (node.lastVisible) {
           node.btn.style.display = 'none';
@@ -1300,7 +1892,8 @@ export class GameScene3D {
       }
       const sx = (this.scratchVec.x * 0.5 + 0.5) * w;
       let sy = (-this.scratchVec.y * 0.5 + 0.5) * h;
-      if (sx < padX || sx > w - padX || sy < padTop || sy > h - padBot) {
+      const effPadBot = Math.abs(sx - w * 0.5) < 195 ? avatarSafeBot : padBot;
+      if (sx < padX || sx > w - padX || sy < padTop || sy > h - effPadBot) {
         if (node.lastVisible) {
           node.btn.style.display = 'none';
           node.lastVisible = false;
@@ -1310,7 +1903,8 @@ export class GameScene3D {
 
       for (let pass = 0; pass < 3; pass++) {
         let moved = false;
-        for (const prev of placedBubbles) {
+        for (let bi = 0; bi < placedBubbles.length; bi++) {
+          const prev = placedBubbles[bi];
           if (Math.abs(sx - prev.sx) < minDx && Math.abs(sy - prev.sy) < minDy) {
             sy = prev.sy - minDy;
             moved = true;
@@ -1325,7 +1919,12 @@ export class GameScene3D {
         }
         continue;
       }
-      placedBubbles.push({ sx, sy });
+      if (placedBubbles.length < this.placedBubblesPool.length) {
+        const slot = this.placedBubblesPool[placedBubbles.length];
+        slot.sx = sx;
+        slot.sy = sy;
+        placedBubbles.push(slot);
+      }
 
       const isServing = ord.status === 'serving';
       const patPct = Math.max(0, Math.min(100, Math.round((ord.patienceLeft / Math.max(1, ord.maxPatience)) * 100)));
@@ -1410,8 +2009,22 @@ export class GameScene3D {
     // 1. Advance Fair 1x Game Simulation (automatically frozen in Rust when sessionPaused === true!)
     this.store.update(dt);
 
-    // 2. Sync Live 3D Customer Queue & Live 3D Drama Warga Staging
+    // 2. Sync Live Customer Queue, Pengamen & Drama Warga Staging
     this.characters.syncActiveOrders(this.store.state.activeOrders, this.queueAnchors);
+    const pengamenEvent = this.characters.syncPengamen(
+      this.store.state.activePengamen,
+      this.store.state.propertyStage,
+    );
+    if (pengamenEvent === 'arrived' && this.store.state.activePengamen) {
+      const pg = this.store.state.activePengamen;
+      this.cb.onDialogueCue?.({
+        speakerId: pg.id,
+        speakerName: pg.name,
+        persona: 'pengamen',
+        text: `Permisi Juragan, numpang nyanyi "${pg.songTitle}"...`,
+        worldPos: { x: pg.x, y: 0.2, z: pg.z },
+      });
+    }
     this.dramaStaging.sync(this.store.state.events, dt, this.elapsed, this.store.state.propertyStage);
 
     const activeDramaIds = this.dramaStaging.getActiveDramaDefIds();
@@ -1427,7 +2040,63 @@ export class GameScene3D {
       );
     }
 
-    // 3. Cinematic Director, Camera Director & Universal Chibi Avatar
+    // 3. Atmosphere, Characters, Dynamic Vehicle/NPC Obstacles & Universal Chibi Avatar
+    this.updateAtmosphere(this.store.state.hour);
+    let hasStock = false;
+    const products = this.store.state.products;
+    for (const k in products) {
+      const p = products[k];
+      if (p && p.stock + p.consignedStock > 0) {
+        hasStock = true;
+        break;
+      }
+    }
+    if (!this.store.state.sessionPaused) {
+      this.characters.update(
+        dt,
+        this.elapsed,
+        this.store.getTrafficMultiplier(),
+        this.store.state.lifeTier,
+        hasStock,
+        this.env.trafficLight,
+        this.mascotCat,
+        this.dramaStaging.isGrosirTruckParked(),
+      );
+      this.ambientChatterCooldown -= dt;
+      if (this.ambientChatterCooldown <= 0) {
+        this.ambientChatterCooldown = 14.0;
+        const idx = this.ambientChatterIdx++ % 3;
+        if (idx === 0) {
+          this.cb.onDialogueCue?.({
+            speakerId: 'warga_kampus_1',
+            speakerName: 'Mahasiswa Kalibaru',
+            persona: 'npc',
+            text: 'Kopi sama gorengan warung sini paling cocok buat nugas!',
+            worldPos: { x: -32.0, y: 0.16, z: -2.0 },
+          });
+        } else if (idx === 1) {
+          this.cb.onDialogueCue?.({
+            speakerId: 'warga_taman_1',
+            speakerName: 'Warga Taman',
+            persona: 'npc',
+            text: 'Suasana Kalibaru makin ramai ya sejak banyak usaha baru.',
+            worldPos: { x: 34.5, y: 0.2, z: -6.2 },
+          });
+        } else if (this.store.state.activePengamen?.active) {
+          const pg = this.store.state.activePengamen;
+          this.cb.onDialogueCue?.({
+            speakerId: pg.id,
+            speakerName: pg.name,
+            persona: 'pengamen',
+            text: `🎶 ${pg.songTitle}...`,
+            worldPos: { x: pg.x, y: 0.2, z: pg.z },
+          });
+        }
+      }
+    }
+    this.syncDynamicObstacles();
+
+    // 4. Cinematic Director, Camera Director & Universal Chibi Avatar
     this.cinematic.setPaused(this.store.state.sessionPaused);
     this.cinematic.update(dt);
     const cinActive = this.cinematic.isActive();
@@ -1440,7 +2109,7 @@ export class GameScene3D {
     }
     this.avatar.update(dt, this.elapsed, this.viewportW, this.viewportH, cinActive);
 
-    // 4. Animate Fountain Jet, Barber Pole, Steam, Rain & Build Pop-Ins
+    // 5. Animate Fountain Jet, Barber Pole, Steam, Rain & Build Pop-Ins
     this.env.fountainJet.scale.y = 0.85 + Math.sin(this.elapsed * 7.5) * 0.18;
     if (this.barberPole) this.barberPole.rotation.y += dt * 3.2;
 
@@ -1459,22 +2128,6 @@ export class GameScene3D {
         this.popAnimations.splice(i, 1);
         if (this.renderer.shadowMap.enabled) this.renderer.shadowMap.needsUpdate = true;
       }
-    }
-
-    // 5. Atmosphere, Procedural HDRI & Characters (real APILL + Left-Hand Traffic + Crosswalk AI)
-    this.updateAtmosphere(this.store.state.hour);
-    const hasStock = Object.values(this.store.state.products).some((p) => p.stock + p.consignedStock > 0);
-    if (!this.store.state.sessionPaused) {
-      this.characters.update(
-        dt,
-        this.elapsed,
-        this.store.getTrafficMultiplier(),
-        this.store.state.storyChapter,
-        hasStock,
-        this.env.trafficLight,
-        this.mascotCat,
-        this.dramaStaging.isGrosirTruckParked(),
-      );
     }
 
     // 6. Throttled Shadow Update & Adaptive Post-Processing Render
@@ -1566,7 +2219,8 @@ export class GameScene3D {
         textures: info.memory.textures,
         hasEnvironmentHDRI: Boolean(this.scene.environment),
         activeDramas3D: this.dramaStaging.getActiveDramaDefIds(),
-        storyChapter: this.store.state.storyChapter,
+        lifeTier: this.store.state.lifeTier,
+        lifeStage: this.store.state.lifeStage,
         propertyStage: this.store.state.propertyStage,
         activeOrdersCount: this.store.state.activeOrders.length,
         sessionPaused: this.store.state.sessionPaused,
@@ -1598,7 +2252,7 @@ export class GameScene3D {
     win.__PREVIEW_STAGE__ = (
       stage: number,
       opts?: {
-        chapter?: number;
+        lifeTier?: number;
         unlockAllStalls?: boolean;
         unlockAllPlots?: boolean;
         hireCrew?: boolean;
@@ -1613,8 +2267,15 @@ export class GameScene3D {
     ) => {
       const s = this.store.state;
       s.propertyStage = Math.max(0, Math.min(4, stage)) as PropertyStage;
-      s.storyChapter = (opts?.chapter ?? Math.min(5, stage)) as StoryChapter;
-      if (stage >= 1) s.cartOwned = true;
+      const tier = Math.max(0, Math.min(3, opts?.lifeTier ?? stage)) as LifeTier;
+      const lifeStages: LifeStage[] = [
+        'rumah_warung_awal',
+        'warung_berkembang',
+        'usaha_kawasan',
+        'juragan_kalibaru',
+      ];
+      s.lifeTier = tier;
+      s.lifeStage = lifeStages[tier];
       if (opts?.unlockAllStalls) {
         const partnerIds = PARTNERS.map((p) => p.id);
         let pi = 0;
@@ -1742,11 +2403,10 @@ export class GameScene3D {
           cameraTarget = [0.0, 1.5, 0.8];
         }
 
-        const qaStoryRaw = params.get('qaStory');
-        const qaChapterNum = qaStoryRaw !== null ? Number(qaStoryRaw) : Math.min(5, stNum + (qaPlots ? 1 : 0));
+        const qaTierNum = Math.max(0, Math.min(3, stNum + (qaPlots ? 1 : 0)));
 
         (win.__PREVIEW_STAGE__ as (s: number, o?: Record<string, unknown>) => void)(stNum, {
-          chapter: qaChapterNum,
+          lifeTier: qaTierNum,
           unlockAllStalls: stNum >= 2,
           unlockAllPlots: qaPlots,
           hireCrew: stNum >= 2,
@@ -1795,7 +2455,7 @@ export class GameScene3D {
           } else if (qaCinematic) {
             const s = this.store.state;
             s.propertyStage = Math.max(0, Math.min(4, stNum)) as PropertyStage;
-            s.storyChapter = qaChapterNum as StoryChapter;
+            s.lifeTier = Math.max(0, Math.min(3, qaTierNum)) as LifeTier;
             if (qaTarget && s.stalls[qaTarget]) {
               s.stalls[qaTarget].unlocked = true;
               s.stalls[qaTarget].level = Math.max(s.stalls[qaTarget].level, 3);
@@ -1847,6 +2507,7 @@ export class GameScene3D {
     this.steam.dispose();
     this.rain.dispose();
     this.mats.dispose();
+    disposeStaticBatchCache();
     this.renderer.dispose();
   }
 }

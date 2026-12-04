@@ -777,14 +777,25 @@ export class SitubondoScene3D {
     const h = this.viewportH;
     const rawX = (pos.x * 0.5 + 0.5) * w;
     const rawY = (-pos.y * 0.5 + 0.5) * h;
-    this.busPillEl.style.display = 'inline-flex';
-    const halfW = 68;
-    const pillH = 32;
-    const padX = 10;
-    const minY = Math.min(h - 96, (w <= 680 ? 156 : 114) + pillH);
-    const maxY = Math.max(minY, h - 92);
+    const halfW = 74;
+    const pillH = 34;
+    const padX = 12;
+    const minY = Math.min(h - 136, (w <= 680 ? 158 : 138) + pillH);
+    const maxY = Math.max(minY, h - 136);
     const x = THREE.MathUtils.clamp(rawX, halfW + padX, Math.max(halfW + padX, w - halfW - padX));
     const y = THREE.MathUtils.clamp(rawY - 24, minY, maxY);
+
+    // Hide projected world bus pill whenever it would overlap desktop/tablet side HUD cards.
+    if (w > 680) {
+      const leftSafe = w >= 1440 ? 280 : 252;
+      const rightSafe = w - (w >= 1440 ? 316 : 278);
+      if (y - pillH < 380 && (x - halfW < leftSafe || x + halfW > rightSafe)) {
+        this.busPillEl.style.display = 'none';
+        return;
+      }
+    }
+
+    this.busPillEl.style.display = 'inline-flex';
     this.busPillEl.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0) translate(-50%, -100%)`;
   }
 

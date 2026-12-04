@@ -2,7 +2,36 @@ import * as THREE from 'three';
 
 export type AvatarCameraMode = 'tpp-follow' | 'free-orbit';
 
-export type AvatarAnimState = 'idle' | 'walk' | 'sprint' | 'jump_up' | 'fall' | 'crouch' | 'roll' | 'emote';
+export type AvatarAnimState =
+  | 'idle'
+  | 'walk'
+  | 'sprint'
+  | 'jump_up'
+  | 'fall'
+  | 'crouch'
+  | 'roll'
+  | 'emote'
+  | 'serve'
+  | 'chat'
+  | 'startle';
+
+export type AvatarDynamicObstacleKind = 'vehicle' | 'rider' | 'parked_vehicle' | 'npc';
+
+export interface AvatarDynamicObstacleBox extends AvatarObstacleBox {
+  id: string;
+  kind: AvatarDynamicObstacleKind;
+  speed?: number;
+  velX?: number;
+  velZ?: number;
+}
+
+export interface AvatarDynamicCollisionHit {
+  kind: 'vehicle' | 'rider' | 'parked_vehicle';
+  id: string;
+  normalX: number;
+  normalZ: number;
+  speed: number;
+}
 
 export interface AvatarObstacleBox {
   minX: number;
@@ -58,6 +87,8 @@ export interface WorldAvatarAdapter {
   getGroundY(x: number, z: number): number;
   getObstacleBoxes(): readonly AvatarObstacleBox[];
   getObstacleCircles(): readonly AvatarObstacleCircle[];
+  getDynamicObstacleBoxes?(): readonly AvatarDynamicObstacleBox[];
+  onDynamicCollision?(hit: AvatarDynamicCollisionHit): void;
   findNearestInteraction(pos: THREE.Vector3, maxRadius: number): AvatarInteractionTarget | null;
   getDefaultFreeCamera(): { position: THREE.Vector3; target: THREE.Vector3 };
   isInteractionBlocked(): boolean;

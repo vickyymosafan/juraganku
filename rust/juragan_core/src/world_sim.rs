@@ -12,6 +12,7 @@ pub const PED_HALF_COUNT: usize = PED_COUNT / 2;
 pub const PED_LIMB_COUNT: usize = PED_COUNT * 2;
 pub const VEHICLE_COUNT: usize = 6;
 pub const VEHICLE_STRIDE: usize = 9;
+pub const VEHICLE_BOX_STRIDE: usize = 6;
 pub const COIN_COUNT: usize = 80;
 pub const TRAFFIC_LEN: usize = 14;
 
@@ -334,6 +335,7 @@ pub struct WorldSim {
     pub ped_shoe: Vec<f32>,
     pub coins_mats: Vec<f32>,
     pub vehicles_buf: Vec<f32>,
+    pub vehicle_boxes_buf: Vec<f32>,
     pub traffic_buf: Vec<f32>,
 }
 
@@ -372,6 +374,7 @@ impl WorldSim {
             ped_shoe: vec![0.0; PED_LIMB_COUNT * 16],
             coins_mats: vec![0.0; COIN_COUNT * 16],
             vehicles_buf: vec![0.0; VEHICLE_COUNT * VEHICLE_STRIDE],
+            vehicle_boxes_buf: vec![0.0; VEHICLE_COUNT * VEHICLE_BOX_STRIDE],
             traffic_buf: vec![0.0; TRAFFIC_LEN],
         };
         sim.init_pedestrians();
@@ -468,14 +471,15 @@ impl WorldSim {
     }
 
     fn init_vehicles(&mut self) {
-        let cfgs: [(f32, f32, f32, f32, f32, f32, bool, f32); VEHICLE_COUNT] = [
+        type VehicleCfg = (f32, f32, f32, f32, f32, f32, bool, f32);
+        let cfgs: [VehicleCfg; VEHICLE_COUNT] = [
             // lane_z, dir, start_x, max_speed, half_length, half_width, is_motor, wheel_radius
-            (WESTBOUND_CAR_Z, -1.0, 22.0, 5.8, 1.98, 0.82, false, 0.30), // angkot
+            (WESTBOUND_CAR_Z, -1.0, 24.5, 5.8, 1.98, 0.82, false, 0.30), // angkot
             (EASTBOUND_CAR_Z, 1.0, -24.0, 6.4, 1.86, 0.82, false, 0.30), // mpv
             (WESTBOUND_MOTOR_Z, -1.0, 11.0, 7.4, 1.02, 0.38, true, 0.29), // ojol_motor
             (EASTBOUND_CAR_Z, 1.0, -9.0, 5.9, 1.92, 0.82, false, 0.30),  // pickup
-            (EASTBOUND_MOTOR_Z, 1.0, 16.0, 7.6, 0.96, 0.38, true, 0.29), // motor 1
-            (WESTBOUND_MOTOR_Z, -1.0, -16.0, 7.1, 0.96, 0.38, true, 0.29), // motor 2
+            (EASTBOUND_MOTOR_Z, 1.0, -27.5, 7.6, 0.96, 0.38, true, 0.29), // motor 1
+            (WESTBOUND_MOTOR_Z, -1.0, 26.0, 7.1, 0.96, 0.38, true, 0.29), // motor 2
         ];
         self.vehicles.clear();
         for (idx, cfg) in cfgs.iter().enumerate() {
@@ -706,7 +710,7 @@ impl WorldSim {
     }
 
     pub fn step(&mut self, dt: f32, elapsed: f32) {
-        let clamped_dt = dt.min(0.05).max(0.0);
+        let clamped_dt = dt.clamp(0.0, 0.05);
 
         // 1. Sense crosswalk occupancy & update APILL Traffic Light state machine
         let mut ped_waiting_count = 0u32;
@@ -950,10 +954,7 @@ impl WorldSim {
             }
         }
 
-        // 4. Write all 10 Pedestrian InstancedMesh Matrix4 buffers
-        self.sync_pedestrian_matrices(elapsed);
-
-        // 5. Collision-proof 2D AABB LHT Vehicles (APILL Stop-Line + Parked Obstacles + Smooth Lane-Yield + Pedestrian Shield)
+        // 4. Collision-proof 2D AABB LHT Vehicles (APILL Stop-Line + Parked Obstacles + Smooth Lane-Yield + Pedestrian Shield)
         let must_stop_for_light = self.phase != TrafficPhase::VehiclesGreen || crosswalk_has_ped;
         let mut stopped_count = 0u32;
         let mut min_veh_gap = 99.0f32;
@@ -1157,6 +1158,10 @@ impl WorldSim {
         self.sync_vehicles_buf();
         self.sync_traffic_buf(elapsed);
 
+        // 5. Solid Pedestrian-Vehicle & Parked-Obstacle AABB Separation + Matrix Sync
+        self.resolve_pedestrian_vehicle_aabb();
+        self.sync_pedestrian_matrices(elapsed);
+
         // 6. Pooled Golden Coin Particles
         let mut any_coins_updated = false;
         let hidden = mat4_rot_y_translation_scale(0.0, 0.0, -100.0, 0.0, 0.0);
@@ -1255,6 +1260,103 @@ impl WorldSim {
         }
     }
 
+    fn resolve_pedestrian_vehicle_aabb(&mut self) {
+        const PED_HALF: f32 = 0.28;
+        const EPS: f32 = 0.02;
+
+        for i in 0..self.pedestrians.len() {
+            let mut ped = self.pedestrians[i];
+            let mut hit_vehicle = false;
+
+            for iter in 0..2 {
+                let mut iter_hit = false;
+
+                for v in &self.vehicles {
+                    let hx = v.half_length + PED_HALF;
+                    let hz = v.half_width + PED_HALF;
+                    let dx = ped.x - v.x;
+                    let dz = ped.z - v.current_z;
+                    let overlap_x = hx - dx.abs();
+                    let overlap_z = hz - dz.abs();
+                    if overlap_x > 0.0 && overlap_z > 0.0 {
+                        hit_vehicle = true;
+                        iter_hit = true;
+                        if iter > 0 && ped.state == PedState::Crossing {
+                            // Second-pass fallback: if pinned laterally between opposing middle lanes, push out along X.
+                            let sign_x = if dx >= 0.0 { 1.0 } else { -1.0 };
+                            ped.x = v.x + sign_x * (hx + EPS);
+                        } else if overlap_z <= overlap_x {
+                            let sign_z = if dz >= 0.0 { 1.0 } else { -1.0 };
+                            ped.z += (overlap_z + EPS) * sign_z;
+                        } else {
+                            let sign_x = if dx >= 0.0 { 1.0 } else { -1.0 };
+                            ped.x += (overlap_x + EPS) * sign_x;
+                        }
+                        if ped.state != PedState::Crossing {
+                            ped.z = match ped.side {
+                                PedSide::North => ped.z.clamp(5.55, NORTH_CURB_WAIT_Z),
+                                PedSide::South => ped.z.clamp(SOUTH_CURB_WAIT_Z, 15.45),
+                            };
+                            let rem_x = hx - (ped.x - v.x).abs();
+                            let rem_z = hz - (ped.z - v.current_z).abs();
+                            if rem_x > 0.0 && rem_z > 0.0 {
+                                let sign_x = if ped.x >= v.x { 1.0 } else { -1.0 };
+                                ped.x = v.x + sign_x * (hx + EPS);
+                            }
+                        }
+                    }
+                }
+
+                for obs in &self.parked_obstacles {
+                    if !obs.active {
+                        continue;
+                    }
+                    let hx = obs.half_length + PED_HALF;
+                    let hz = obs.half_width + PED_HALF;
+                    let dx = ped.x - obs.x;
+                    let dz = ped.z - obs.z;
+                    let overlap_x = hx - dx.abs();
+                    let overlap_z = hz - dz.abs();
+                    if overlap_x > 0.0 && overlap_z > 0.0 {
+                        hit_vehicle = true;
+                        iter_hit = true;
+                        if iter > 0 && ped.state == PedState::Crossing {
+                            let sign_x = if dx >= 0.0 { 1.0 } else { -1.0 };
+                            ped.x = obs.x + sign_x * (hx + EPS);
+                        } else if overlap_z <= overlap_x {
+                            let sign_z = if dz >= 0.0 { 1.0 } else { -1.0 };
+                            ped.z += (overlap_z + EPS) * sign_z;
+                        } else {
+                            let sign_x = if dx >= 0.0 { 1.0 } else { -1.0 };
+                            ped.x += (overlap_x + EPS) * sign_x;
+                        }
+                        if ped.state != PedState::Crossing {
+                            ped.z = match ped.side {
+                                PedSide::North => ped.z.clamp(5.55, NORTH_CURB_WAIT_Z),
+                                PedSide::South => ped.z.clamp(SOUTH_CURB_WAIT_Z, 15.45),
+                            };
+                            let rem_x = hx - (ped.x - obs.x).abs();
+                            let rem_z = hz - (ped.z - obs.z).abs();
+                            if rem_x > 0.0 && rem_z > 0.0 {
+                                let sign_x = if ped.x >= obs.x { 1.0 } else { -1.0 };
+                                ped.x = obs.x + sign_x * (hx + EPS);
+                            }
+                        }
+                    }
+                }
+
+                if !iter_hit {
+                    break;
+                }
+            }
+
+            if hit_vehicle {
+                ped.pause_timer = ped.pause_timer.max(0.25);
+                self.pedestrians[i] = ped;
+            }
+        }
+    }
+
     fn sync_vehicles_buf(&mut self) {
         for (i, v) in self.vehicles.iter().enumerate() {
             let base = i * VEHICLE_STRIDE;
@@ -1267,6 +1369,14 @@ impl WorldSim {
             self.vehicles_buf[base + 6] = v.half_length;
             self.vehicles_buf[base + 7] = v.wheel_radius;
             self.vehicles_buf[base + 8] = v.current_z;
+
+            let b = i * VEHICLE_BOX_STRIDE;
+            self.vehicle_boxes_buf[b] = v.x;
+            self.vehicle_boxes_buf[b + 1] = v.current_z;
+            self.vehicle_boxes_buf[b + 2] = v.half_length;
+            self.vehicle_boxes_buf[b + 3] = v.half_width;
+            self.vehicle_boxes_buf[b + 4] = v.dir;
+            self.vehicle_boxes_buf[b + 5] = v.current_speed;
         }
     }
 
@@ -1444,6 +1554,86 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn pedestrians_never_overlap_moving_vehicles_aabb() {
+        let mut sim = WorldSim::new();
+        sim.setup_qa_scenario(1); // VehiclesGreen
+        let v0 = sim.vehicles[0];
+        sim.pedestrians[0].state = PedState::Crossing;
+        sim.pedestrians[0].x = v0.x;
+        sim.pedestrians[0].z = v0.current_z;
+
+        sim.step(1.0 / 60.0, 0.1);
+
+        let p0 = sim.pedestrians[0];
+        let v0_after = sim.vehicles[0];
+        let separated = (p0.x - v0_after.x).abs() >= v0_after.half_length + 0.25
+            || (p0.z - v0_after.current_z).abs() >= v0_after.half_width + 0.25;
+        assert!(
+            separated,
+            "Pedestrian still overlapped moving vehicle: ped=({}, {}), veh=({}, {}), hx={}, hz={}",
+            p0.x,
+            p0.z,
+            v0_after.x,
+            v0_after.current_z,
+            v0_after.half_length,
+            v0_after.half_width
+        );
+    }
+
+    #[test]
+    fn pedestrians_never_overlap_parked_obstacles_and_vehicle_boxes_export_half_width() {
+        let mut sim = WorldSim::new();
+        sim.set_parked_obstacle(0, true, -7.6, 7.42, 1.05, 0.42);
+        sim.pedestrians[1].state = PedState::Crossing;
+        sim.pedestrians[1].x = -7.6;
+        sim.pedestrians[1].z = 7.42;
+
+        sim.step(1.0 / 60.0, 0.2);
+
+        let p1 = sim.pedestrians[1];
+        let separated = (p1.x - (-7.6)).abs() >= 1.05 + 0.25
+            || (p1.z - 7.42).abs() >= 0.42 + 0.25;
+        assert!(separated, "Pedestrian overlapped parked obstacle: ({}, {})", p1.x, p1.z);
+
+        assert_eq!(sim.vehicles_buf.len(), VEHICLE_COUNT * VEHICLE_STRIDE);
+        assert_eq!(sim.vehicle_boxes_buf.len(), VEHICLE_COUNT * VEHICLE_BOX_STRIDE);
+        // Vehicle 0 is car (half_width 0.82), Vehicle 2 is ojol_motor (half_width 0.38)
+        assert!((sim.vehicle_boxes_buf[3] - 0.82).abs() < 0.001);
+        assert!((sim.vehicle_boxes_buf[2 * VEHICLE_BOX_STRIDE + 3] - 0.38).abs() < 0.001);
+    }
+
+    #[test]
+    fn crossing_pedestrian_pinned_between_opposing_middle_lanes_escapes_cleanly() {
+        let mut sim = WorldSim::new();
+        sim.setup_qa_scenario(1); // VehiclesGreen
+        // Place eastbound car (idx 0) and westbound car (idx 3) side-by-side at x=0.0
+        sim.vehicles[0].x = 0.0;
+        sim.vehicles[0].current_z = EASTBOUND_CAR_Z;
+        sim.vehicles[3].x = 0.0;
+        sim.vehicles[3].current_z = WESTBOUND_CAR_Z;
+
+        // Pin crossing pedestrian right in the narrow 0.24m gap between them
+        sim.pedestrians[0].state = PedState::Crossing;
+        sim.pedestrians[0].x = 0.1;
+        sim.pedestrians[0].z = (EASTBOUND_CAR_Z + WESTBOUND_CAR_Z) * 0.5;
+
+        sim.resolve_pedestrian_vehicle_aabb();
+        let p = sim.pedestrians[0];
+        for v in [&sim.vehicles[0], &sim.vehicles[3]] {
+            let overlap_x = (p.x - v.x).abs() < (v.half_length + 0.28 - 0.001);
+            let overlap_z = (p.z - v.current_z).abs() < (v.half_width + 0.28 - 0.001);
+            assert!(
+                !(overlap_x && overlap_z),
+                "Pedestrian remained pinned inside vehicle at ({}, {}) vs v=({}, {})",
+                p.x,
+                p.z,
+                v.x,
+                v.current_z
+            );
         }
     }
 }

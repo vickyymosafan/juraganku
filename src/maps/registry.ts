@@ -33,10 +33,10 @@ export const MAP_CATALOG: MapCatalogEntry[] = [
     name: 'Distrik Kalibaru',
     region: 'Peta Asli · Kawasan Kampus & Sungai',
     badge: 'Map 1 · Original',
-    emoji: '🛒',
-    genreLabel: 'Simulator Juragan UMKM & 7 Kavling',
-    storyHook: 'Merintis adil dari kas Rp 0 di Gerobak Pak Harjo menuju Menara 3 Lantai & 7 Kavling Kalibaru (6 Bab).',
-    highlights: ['Antrean Kasir Aktif & Kru', 'Evolusi Gerobak → Menara 3 Lt', '7 Kavling & Jembatan Emas'],
+    emoji: '🏡',
+    genreLabel: 'Simulasi Kehidupan & Usaha 7 Kavling',
+    storyHook: 'Merintis hidup dan usaha nyata dari kas Rp 0: mulai dari rumah dan warung kecil di samping rumah hingga mengelola 7 Kavling aktif Distrik Kalibaru.',
+    highlights: ['Rumah & Warung Samping Rumah', 'Kasbon, Tempo, Pengamen & Dialog ID', '7 Kavling Bisnis Aktif & Jembatan Emas'],
     saveKey: 'juragan_kawasan_3d_save_v2',
     accentColor: '#175c48',
   },
@@ -92,6 +92,7 @@ export function recreateGameCanvas(ariaLabel: string): HTMLCanvasElement {
 
   const fresh = document.createElement('canvas');
   fresh.id = 'game-canvas';
+  fresh.className = 'block size-full cursor-grab touch-none outline-none active:cursor-grabbing';
   fresh.tabIndex = 0;
   fresh.setAttribute('aria-label', ariaLabel);
 
@@ -163,29 +164,29 @@ export class MapSwitcherController {
   private render() {
     const activeId = this.getActiveMapId();
     this.listEl.innerHTML = `
-      <div class="map-card-grid">
+      <div class="map-card-grid grid grid-cols-1 gap-3 @min-[520px]:grid-cols-2">
         ${MAP_CATALOG.map((m) => {
           const isCurrent = m.id === activeId;
           const hasSave = Boolean(localStorage.getItem(m.saveKey));
           return `
-            <article class="map-card ${isCurrent ? 'is-current' : ''}">
-              <div class="map-card-top">
-                <span class="map-card-emoji" aria-hidden="true">${m.emoji}</span>
-                <div class="map-card-titles">
-                  <div class="map-card-row">
-                    <strong>${escapeHtml(m.name)}</strong>
+            <article class="map-card flex flex-col gap-2 rounded-2xl border-[1.5px] ${isCurrent ? 'is-current border-[var(--emerald)] bg-[var(--emerald-soft)]/35' : 'border-[var(--border)] bg-[var(--surface)]'} p-3.5 shadow-[var(--shadow-card)]">
+              <div class="map-card-top flex items-start gap-2.5">
+                <span class="map-card-emoji shrink-0 text-[2rem] leading-none" aria-hidden="true">${m.emoji}</span>
+                <div class="map-card-titles min-w-0 flex-1">
+                  <div class="map-card-row flex flex-wrap items-center justify-between gap-1.5">
+                    <strong class="font-[var(--font-display)] text-[0.95rem] text-[var(--ink)]">${escapeHtml(m.name)}</strong>
                     <span class="mini-badge ${isCurrent ? 'badge-emerald' : ''}">${escapeHtml(m.badge)}</span>
                   </div>
-                  <small>${escapeHtml(m.region)}</small>
+                  <small class="text-[0.72rem] text-[var(--ink-muted)]">${escapeHtml(m.region)}</small>
                 </div>
               </div>
-              <div class="map-card-genre">${escapeHtml(m.genreLabel)}</div>
-              <p class="map-card-hook">${escapeHtml(m.storyHook)}</p>
-              <ul class="map-card-highlights">
+              <div class="map-card-genre self-start rounded-full bg-[var(--surface-subtle)] px-2.5 py-0.5 text-[0.72rem] font-bold text-[var(--emerald-ink)]">${escapeHtml(m.genreLabel)}</div>
+              <p class="map-card-hook m-0 text-[0.78rem] leading-relaxed text-[var(--ink)]">${escapeHtml(m.storyHook)}</p>
+              <ul class="map-card-highlights m-0 list-disc space-y-0.5 pl-4 text-[0.74rem] leading-snug text-[var(--ink-muted)]">
                 ${m.highlights.map((h) => `<li>${escapeHtml(h)}</li>`).join('')}
               </ul>
-              <div class="map-card-foot">
-                <span class="map-save-status">${hasSave ? '💾 Progres tersimpan' : '✨ Baru · Siap dimainkan'}</span>
+              <div class="map-card-foot mt-auto flex items-center justify-between gap-2 border-t border-[var(--border)] pt-2">
+                <span class="map-save-status text-[0.72rem] font-semibold text-[var(--ink-muted)]">${hasSave ? '💾 Progres tersimpan' : '✨ Baru · Siap dimainkan'}</span>
                 <button
                   type="button"
                   class="btn ${isCurrent ? '' : 'btn-primary'} btn-xs"
@@ -198,15 +199,15 @@ export class MapSwitcherController {
             </article>
           `;
         }).join('')}
-        <article class="map-card is-upcoming" aria-label="Slot peta kota mendatang">
-          <div class="map-card-top">
-            <span class="map-card-emoji" aria-hidden="true">🧭</span>
-            <div class="map-card-titles">
-              <div class="map-card-row">
-                <strong>Ekspansi Kota Berikutnya</strong>
+        <article class="map-card is-upcoming flex flex-col justify-center rounded-2xl border-[1.5px] border-dashed border-[var(--border)] bg-[var(--surface-subtle)] p-3.5 opacity-85" aria-label="Slot peta kota mendatang">
+          <div class="map-card-top flex items-start gap-2.5">
+            <span class="map-card-emoji shrink-0 text-[2rem] leading-none" aria-hidden="true">🧭</span>
+            <div class="map-card-titles min-w-0 flex-1">
+              <div class="map-card-row flex flex-wrap items-center justify-between gap-1.5">
+                <strong class="font-[var(--font-display)] text-[0.95rem] text-[var(--ink)]">Ekspansi Kota Berikutnya</strong>
                 <span class="mini-badge">Multi-Map Ready</span>
               </div>
-              <small>Arsitektur MapRegistry siap menambah kota baru tanpa mengubah peta lama</small>
+              <small class="text-[0.72rem] text-[var(--ink-muted)]">Arsitektur MapRegistry siap menambah kota baru tanpa mengubah peta lama</small>
             </div>
           </div>
         </article>

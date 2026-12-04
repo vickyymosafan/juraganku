@@ -30,8 +30,9 @@ export class ProceduralHDRI {
   private envBounceMat: THREE.MeshBasicMaterial;
   private envRenderTarget: THREE.WebGLRenderTarget | null = null;
 
-  private lastBakeKey = '';
+  private lastBakeBucket = -1;
   private lastBakeSunElevation = -999;
+  private readonly whiteColor = new THREE.Color('#FFFFFF');
 
   // Tropical Golden Realism Palette (GTA VI Vice / Nusantara Tropics)
   private readonly zenithDay = new THREE.Color('#2B7EC9');
@@ -154,7 +155,7 @@ export class ProceduralHDRI {
       weather === 'rain' ? 1.25 : 2.35 - sunsetFactor * 0.35 - nightFactor * 1.65;
     sunLight.intensity = Math.max(0.45, baseSunIntensity);
 
-    hemiLight.color.copy(st.horizonColor).lerp(new THREE.Color('#FFFFFF'), 0.35);
+    hemiLight.color.copy(st.horizonColor).lerp(this.whiteColor, 0.35);
     hemiLight.groundColor
       .copy(this.groundDay)
       .lerp(this.groundGolden, sunsetFactor * 0.7)
@@ -165,10 +166,11 @@ export class ProceduralHDRI {
     st.emissiveBoost = 0.14 + sunsetFactor * 0.65 + nightFactor * 1.45;
 
     // 4. Re-bake Procedural HDRI Environment Map only when sky changes noticeably (reusing RenderTarget!)
-    const roundedBucket = `${weather}_${Math.round(sunsetFactor * 4)}_${Math.round(nightFactor * 4)}`;
+    const weatherCode = weather === 'rain' ? 2 : weather === 'cloudy' ? 1 : weather === 'hot' ? 3 : 0;
+    const bucketId = weatherCode * 100 + Math.round(sunsetFactor * 4) * 10 + Math.round(nightFactor * 4);
     const elevDelta = Math.abs(elevationDeg - this.lastBakeSunElevation);
-    if (!this.envRenderTarget || roundedBucket !== this.lastBakeKey || elevDelta >= 5.5) {
-      this.lastBakeKey = roundedBucket;
+    if (!this.envRenderTarget || bucketId !== this.lastBakeBucket || elevDelta >= 7.5) {
+      this.lastBakeBucket = bucketId;
       this.lastBakeSunElevation = elevationDeg;
       this.bakeEnvironment(scene, st, weather);
     }

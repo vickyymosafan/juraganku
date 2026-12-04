@@ -12,9 +12,16 @@ export type HumanAnimState =
   | 'sit_chill'
   | 'drama_argue'
   | 'drama_film'
-  | 'drama_celebrate';
+  | 'drama_celebrate'
+  | 'pengamen_strum'
+  | 'eat_drink'
+  | 'bargain_talk'
+  | 'happy_react'
+  | 'annoyed_impatient'
+  | 'chat_talk'
+  | 'chat_listen';
 
-export type CarriedPropKind = 'bag' | 'cup' | 'bowl' | 'camera' | 'clipboard' | 'box' | 'ladle' | null;
+export type CarriedPropKind = 'bag' | 'cup' | 'bowl' | 'camera' | 'clipboard' | 'box' | 'ladle' | 'guitar' | null;
 
 export interface HumanAppearance {
   shirtColor: string;
@@ -197,6 +204,24 @@ export function attachCarriedProp(
     scoop.scale.set(1, 0.55, 1);
     scoop.position.set(0, -0.08, 0.3);
     rig.rightHandAnchor.add(handle, scoop);
+  } else if (kind === 'guitar') {
+    const guitarGroup = new THREE.Group();
+    guitarGroup.position.set(-0.18, 0.06, 0.16);
+    guitarGroup.rotation.set(0.18, 0.15, 0.42);
+    const body = new THREE.Mesh(mats.box(0.28, 0.38, 0.09), mats.solid('#9A4A1A', 0.58));
+    body.castShadow = true;
+    const lowerBout = new THREE.Mesh(mats.cyl(0.16, 0.16, 0.09, 12), mats.solid('#B45309', 0.55));
+    lowerBout.rotation.x = Math.PI / 2;
+    lowerBout.position.set(0, -0.1, 0);
+    const soundHole = new THREE.Mesh(mats.cyl(0.055, 0.055, 0.02, 10), mats.matRubber);
+    soundHole.rotation.x = Math.PI / 2;
+    soundHole.position.set(0, 0.02, 0.045);
+    const neck = new THREE.Mesh(mats.box(0.055, 0.44, 0.035), mats.matWoodDark);
+    neck.position.set(0, 0.38, 0.01);
+    const headstock = new THREE.Mesh(mats.box(0.08, 0.11, 0.038), mats.matDarkMetal);
+    headstock.position.set(0, 0.62, 0.01);
+    guitarGroup.add(body, lowerBout, soundHole, neck, headstock);
+    rig.rightHandAnchor.add(guitarGroup);
   }
 }
 
@@ -599,6 +624,259 @@ function createSharedHumanClips(): Record<HumanAnimState, THREE.AnimationClip> {
     ]),
   ]);
 
+  const T_STRUM = [0, 0.3, 0.6, 0.9, 1.2];
+  const pengamen_strum = new THREE.AnimationClip('pengamen_strum', 1.2, [
+    new THREE.VectorKeyframeTrack('bodyRoot.position', T_STRUM, [0, 0, 0, 0, 0.012, 0, 0, 0, 0, 0, 0.012, 0, 0, 0, 0]),
+    makeQuatTrack('torsoGroup', T_STRUM, [
+      [0.04, -0.08, -0.04],
+      [0.02, 0.08, 0.04],
+      [0.05, -0.06, -0.03],
+      [0.02, 0.06, 0.03],
+      [0.04, -0.08, -0.04],
+    ]),
+    makeQuatTrack('headGroup', T_STRUM, [
+      [0.05, 0.08, -0.04],
+      [-0.04, -0.08, 0.04],
+      [0.06, 0.06, -0.03],
+      [-0.03, -0.06, 0.03],
+      [0.05, 0.08, -0.04],
+    ]),
+    makeQuatTrack('leftShoulder', T_STRUM, [
+      [-0.65, 0.35, 0.18],
+      [-0.68, 0.38, 0.2],
+      [-0.62, 0.32, 0.16],
+      [-0.68, 0.36, 0.19],
+      [-0.65, 0.35, 0.18],
+    ]),
+    makeQuatTrack('leftElbow', [0, 1.2], [[-1.08, 0, 0], [-1.08, 0, 0]]),
+    makeQuatTrack('rightShoulder', T_STRUM, [
+      [-0.52, -0.18, -0.14],
+      [-0.78, -0.24, -0.2],
+      [-0.48, -0.16, -0.12],
+      [-0.76, -0.22, -0.18],
+      [-0.52, -0.18, -0.14],
+    ]),
+    makeQuatTrack('rightElbow', T_STRUM, [
+      [-0.68, 0, 0],
+      [-1.12, 0, 0],
+      [-0.62, 0, 0],
+      [-1.08, 0, 0],
+      [-0.68, 0, 0],
+    ]),
+  ]);
+
+  const T_EAT = [0, 0.8, 1.6, 2.4, 3.2];
+  const eat_drink = new THREE.AnimationClip('eat_drink', 3.2, [
+    new THREE.VectorKeyframeTrack('bodyRoot.position', [0, 3.2], [0, -0.34, 0, 0, -0.34, 0]),
+    makeQuatTrack('torsoGroup', T_EAT, [
+      [0.08, 0, 0],
+      [0.14, 0.04, 0.02],
+      [0.07, -0.04, 0],
+      [0.12, 0.02, -0.02],
+      [0.08, 0, 0],
+    ]),
+    makeQuatTrack('headGroup', T_EAT, [
+      [0.04, 0, 0],
+      [-0.08, 0.04, 0],
+      [0.06, -0.05, 0],
+      [0.02, 0.04, 0],
+      [0.04, 0, 0],
+    ]),
+    makeQuatTrack('leftHip', [0, 3.2], [[-1.42, 0, 0.08], [-1.42, 0, 0.08]]),
+    makeQuatTrack('leftKnee', [0, 3.2], [[1.42, 0, 0], [1.42, 0, 0]]),
+    makeQuatTrack('rightHip', [0, 3.2], [[-1.42, 0, -0.08], [-1.42, 0, -0.08]]),
+    makeQuatTrack('rightKnee', [0, 3.2], [[1.42, 0, 0], [1.42, 0, 0]]),
+    makeQuatTrack('leftShoulder', [0, 3.2], [[-0.55, 0.16, 0.12], [-0.55, 0.16, 0.12]]),
+    makeQuatTrack('leftElbow', [0, 3.2], [[-0.85, 0, 0], [-0.85, 0, 0]]),
+    makeQuatTrack('rightShoulder', T_EAT, [
+      [-0.65, -0.15, -0.08],
+      [-1.12, -0.24, -0.1],
+      [-0.68, -0.16, -0.08],
+      [-1.08, -0.22, -0.1],
+      [-0.65, -0.15, -0.08],
+    ]),
+    makeQuatTrack('rightElbow', T_EAT, [
+      [-0.85, 0, 0],
+      [-1.65, 0, 0],
+      [-0.9, 0, 0],
+      [-1.58, 0, 0],
+      [-0.85, 0, 0],
+    ]),
+  ]);
+
+  const T_BARGAIN = [0, 0.5, 1.0, 1.5, 2.0];
+  const bargain_talk = new THREE.AnimationClip('bargain_talk', 2.0, [
+    new THREE.VectorKeyframeTrack('bodyRoot.position', [0, 2.0], [0, 0, 0, 0, 0, 0]),
+    makeQuatTrack('torsoGroup', T_BARGAIN, [
+      [0.08, -0.08, 0],
+      [0.14, 0.09, 0.02],
+      [0.06, -0.06, -0.02],
+      [0.12, 0.08, 0.02],
+      [0.08, -0.08, 0],
+    ]),
+    makeQuatTrack('headGroup', T_BARGAIN, [
+      [0.02, 0.06, 0.06],
+      [-0.04, -0.08, -0.08],
+      [0.04, 0.05, 0.05],
+      [-0.02, -0.06, -0.06],
+      [0.02, 0.06, 0.06],
+    ]),
+    makeQuatTrack('leftShoulder', T_BARGAIN, [
+      [-0.48, 0.16, 0.18],
+      [-0.78, 0.24, 0.28],
+      [-0.44, 0.14, 0.16],
+      [-0.72, 0.2, 0.24],
+      [-0.48, 0.16, 0.18],
+    ]),
+    makeQuatTrack('leftElbow', T_BARGAIN, [
+      [-0.92, 0, 0],
+      [-0.58, 0, 0],
+      [-0.98, 0, 0],
+      [-0.64, 0, 0],
+      [-0.92, 0, 0],
+    ]),
+    makeQuatTrack('rightShoulder', T_BARGAIN, [
+      [-0.74, -0.18, -0.22],
+      [-0.48, -0.12, -0.16],
+      [-0.86, -0.24, -0.26],
+      [-0.52, -0.14, -0.18],
+      [-0.74, -0.18, -0.22],
+    ]),
+    makeQuatTrack('rightElbow', T_BARGAIN, [
+      [-0.55, 0, 0],
+      [-0.95, 0, 0],
+      [-0.48, 0, 0],
+      [-0.9, 0, 0],
+      [-0.55, 0, 0],
+    ]),
+  ]);
+
+  const T_HAPPY = [0, 0.35, 0.7, 1.05];
+  const happy_react = new THREE.AnimationClip('happy_react', 1.05, [
+    new THREE.VectorKeyframeTrack('bodyRoot.position', T_HAPPY, [0, 0, 0, 0, 0.045, 0, 0, 0, 0, 0, 0, 0]),
+    makeQuatTrack('torsoGroup', T_HAPPY, [
+      [-0.02, 0, 0],
+      [-0.08, 0.06, 0.03],
+      [-0.02, -0.05, -0.02],
+      [-0.02, 0, 0],
+    ]),
+    makeQuatTrack('headGroup', T_HAPPY, [
+      [0, 0, 0],
+      [-0.1, 0, 0.06],
+      [0.08, 0, -0.04],
+      [0, 0, 0],
+    ]),
+    makeQuatTrack('leftShoulder', T_HAPPY, [
+      [-0.35, 0.1, 0.14],
+      [-1.55, 0.15, 0.32],
+      [-1.32, 0.12, 0.25],
+      [-0.35, 0.1, 0.14],
+    ]),
+    makeQuatTrack('rightShoulder', T_HAPPY, [
+      [-0.35, -0.1, -0.14],
+      [-1.65, -0.15, -0.32],
+      [-1.38, -0.12, -0.25],
+      [-0.35, -0.1, -0.14],
+    ]),
+  ]);
+
+  const T_ANNOYED = [0, 0.55, 1.1, 1.65, 2.2];
+  const annoyed_impatient = new THREE.AnimationClip('annoyed_impatient', 2.2, [
+    new THREE.VectorKeyframeTrack('bodyRoot.position', [0, 2.2], [0, 0, 0, 0, 0, 0]),
+    makeQuatTrack('torsoGroup', T_ANNOYED, [
+      [0.04, 0.08, 0.03],
+      [0.02, -0.08, -0.03],
+      [0.05, 0.08, 0.03],
+      [0.02, -0.06, -0.02],
+      [0.04, 0.08, 0.03],
+    ]),
+    makeQuatTrack('headGroup', T_ANNOYED, [
+      [0.02, -0.12, 0.04],
+      [0.02, 0.14, -0.04],
+      [0.04, -0.12, 0.04],
+      [0.02, 0.1, -0.03],
+      [0.02, -0.12, 0.04],
+    ]),
+    makeQuatTrack('leftShoulder', [0, 2.2], [[-0.42, 0.32, 0.16], [-0.42, 0.32, 0.16]]),
+    makeQuatTrack('leftElbow', [0, 2.2], [[-1.35, 0, 0], [-1.35, 0, 0]]),
+    makeQuatTrack('rightShoulder', T_ANNOYED, [
+      [-0.46, -0.28, -0.16],
+      [-0.68, -0.22, -0.2],
+      [-0.46, -0.28, -0.16],
+      [-0.64, -0.22, -0.18],
+      [-0.46, -0.28, -0.16],
+    ]),
+    makeQuatTrack('rightElbow', [0, 2.2], [[-1.32, 0, 0], [-1.32, 0, 0]]),
+  ]);
+
+  const T_CHAT = [0, 0.7, 1.4, 2.1, 2.8];
+  const chat_talk = new THREE.AnimationClip('chat_talk', 2.8, [
+    new THREE.VectorKeyframeTrack('bodyRoot.position', [0, 2.8], [0, 0, 0, 0, 0, 0]),
+    makeQuatTrack('torsoGroup', T_CHAT, [
+      [0.03, -0.08, 0],
+      [0.06, 0.1, 0.02],
+      [0.02, -0.05, -0.02],
+      [0.05, 0.08, 0.02],
+      [0.03, -0.08, 0],
+    ]),
+    makeQuatTrack('headGroup', T_CHAT, [
+      [0, 0.08, 0.05],
+      [-0.04, -0.08, -0.04],
+      [0.05, 0.04, 0.03],
+      [-0.02, -0.06, -0.03],
+      [0, 0.08, 0.05],
+    ]),
+    makeQuatTrack('leftShoulder', T_CHAT, [
+      [-0.36, 0.12, 0.12],
+      [-0.58, 0.18, 0.18],
+      [-0.32, 0.1, 0.1],
+      [-0.52, 0.16, 0.16],
+      [-0.36, 0.12, 0.12],
+    ]),
+    makeQuatTrack('leftElbow', T_CHAT, [
+      [-0.78, 0, 0],
+      [-0.52, 0, 0],
+      [-0.84, 0, 0],
+      [-0.58, 0, 0],
+      [-0.78, 0, 0],
+    ]),
+    makeQuatTrack('rightShoulder', T_CHAT, [
+      [-0.64, -0.16, -0.16],
+      [-0.42, -0.12, -0.12],
+      [-0.72, -0.2, -0.2],
+      [-0.44, -0.12, -0.12],
+      [-0.64, -0.16, -0.16],
+    ]),
+    makeQuatTrack('rightElbow', T_CHAT, [
+      [-0.56, 0, 0],
+      [-0.88, 0, 0],
+      [-0.48, 0, 0],
+      [-0.84, 0, 0],
+      [-0.56, 0, 0],
+    ]),
+  ]);
+
+  const T_LISTEN = [0, 1.0, 2.0, 3.0];
+  const chat_listen = new THREE.AnimationClip('chat_listen', 3.0, [
+    new THREE.VectorKeyframeTrack('bodyRoot.position', [0, 3.0], [0, 0, 0, 0, 0, 0]),
+    makeQuatTrack('torsoGroup', T_LISTEN, [
+      [0.02, 0.04, 0],
+      [0.04, -0.03, 0.02],
+      [0.02, 0.03, -0.02],
+      [0.02, 0.04, 0],
+    ]),
+    makeQuatTrack('headGroup', T_LISTEN, [
+      [0.02, -0.04, 0.05],
+      [0.12, 0.04, 0.02],
+      [-0.02, -0.02, -0.04],
+      [0.02, -0.04, 0.05],
+    ]),
+    makeQuatTrack('leftShoulder', [0, 3.0], [[0.02, 0, 0.08], [0.02, 0, 0.08]]),
+    makeQuatTrack('leftElbow', [0, 3.0], [[-0.28, 0, 0], [-0.28, 0, 0]]),
+    makeQuatTrack('rightShoulder', [0, 3.0], [[-0.14, -0.06, -0.08], [-0.14, -0.06, -0.08]]),
+    makeQuatTrack('rightElbow', [0, 3.0], [[-0.48, 0, 0], [-0.48, 0, 0]]),
+  ]);
+
   return {
     idle,
     walk,
@@ -608,6 +886,13 @@ function createSharedHumanClips(): Record<HumanAnimState, THREE.AnimationClip> {
     drama_argue,
     drama_film,
     drama_celebrate,
+    pengamen_strum,
+    eat_drink,
+    bargain_talk,
+    happy_react,
+    annoyed_impatient,
+    chat_talk,
+    chat_listen,
   };
 }
 

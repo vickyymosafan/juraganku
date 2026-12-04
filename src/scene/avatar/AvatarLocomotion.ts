@@ -1,7 +1,12 @@
 import * as THREE from 'three';
 import { sfx } from '../../game/audio';
 import type { CuteAvatarRig } from './CuteAvatarRig';
-import type { AvatarAnimState, AvatarInputState, WorldAvatarAdapter } from './types';
+import type {
+  AvatarAnimState,
+  AvatarDynamicCollisionHit,
+  AvatarInputState,
+  WorldAvatarAdapter,
+} from './types';
 
 const WALK_SPEED = 4.1;
 const SPRINT_SPEED = 7.6;
@@ -39,11 +44,24 @@ export class AvatarLocomotion {
   private rollDirX = 0;
   private rollDirZ = 1;
   private emoteTimer = 0;
+  private knockbackVelX = 0;
+  private knockbackVelZ = 0;
+  private startleTimer = 0;
+  private serveTimer = 0;
+  private chatTimer = 0;
+  private collisionCooldown = 0;
 
-  // Pre-allocated scratch vectors (zero per-frame GC allocations)
+  // Pre-allocated scratch vectors & hit payload (zero per-frame GC allocations)
   private readonly moveDir = new THREE.Vector3();
   private readonly camForward = new THREE.Vector3();
   private readonly camRight = new THREE.Vector3();
+  private readonly dynCollisionHitScratch: AvatarDynamicCollisionHit = {
+    kind: 'vehicle',
+    id: '',
+    normalX: 0,
+    normalZ: 0,
+    speed: 0,
+  };
 
   constructor(adapter: WorldAvatarAdapter) {
     this.position.copy(adapter.spawnPosition);
@@ -94,6 +112,25 @@ export class AvatarLocomotion {
     sfx.click();
   }
 
+  public triggerAction(kind: 'serve' | 'chat' | 'startle', rig: CuteAvatarRig, customSpeech?: string) {
+    this.crouching = false;
+    this.emoteTimer = 0;
+    if (kind === 'serve') {
+      this.serveTimer = 0.72;
+      rig.triggerSquash(0.92, 1.12);
+    } else if (kind === 'chat') {
+      this.chatTimer = 0.95;
+      rig.triggerSquash(0.95, 1.06);
+    } else {
+      this.startleTimer = Math.max(this.startleTimer, 0.55);
+      this.rollTimer = 0;
+      rig.triggerSquash(1.22, 0.78);
+    }
+    if (customSpeech) {
+      rig.triggerEmoteSpeech(customSpeech);
+    }
+  }
+
   public teleport(x: number, z: number, yaw: number, adapter: WorldAvatarAdapter) {
     this.position.x = THREE.MathUtils.clamp(x, adapter.bounds.minX, adapter.bounds.maxX);
     this.position.z = THREE.MathUtils.clamp(z, adapter.bounds.minZ, adapter.bounds.maxZ);
@@ -104,6 +141,11 @@ export class AvatarLocomotion {
     this.yaw = yaw;
     this.rollTimer = 0;
     this.emoteTimer = 0;
+    this.knockbackVelX = 0;
+    this.knockbackVelZ = 0;
+    this.startleTimer = 0;
+    this.serveTimer = 0;
+    this.chatTimer = 0;
   }
 
   public update(
@@ -114,9 +156,14 @@ export class AvatarLocomotion {
     adapter: WorldAvatarAdapter,
     rig: CuteAvatarRig,
   ) {
-    if (this.rollCooldownTimer > 0) this.rollCooldownTimer = Math.max(0, this.rollCooldownTimer - dt);
-    if (this.jumpBufferTimer > 0) this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
-    if (this.emoteTimer > 0) this.emoteTimer = Math.max(0, this.emoteTimer - dt);
+    const safeDt = Number.isFinite(dt) ? Math.max(0, dt) : 0;
+    if (this.rollCooldownTimer > 0) this.rollCooldownTimer = Math.max(0, this.rollCooldownTimer - safeDt);
+    if (this.jumpBufferTimer > 0) this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - safeDt);
+    if (this.emoteTimer > 0) this.emoteTimer = Math.max(0, this.emoteTimer - safeDt);
+    if (this.startleTimer > 0) this.startleTimer = Math.max(0, this.startleTimer - safeDt);
+    if (this.serveTimer > 0) this.serveTimer = Math.max(0, this.serveTimer - safeDt);
+    if (this.chatTimer > 0) this.chatTimer = Math.max(0, this.chatTimer - safeDt);
+    if (this.collisionCooldown > 0) this.collisionCooldown = Math.max(0, this.collisionCooldown - safeDt);
 
     // 1. Compute horizontal input relative to camera yaw (GTA-style decoupled movement)
     this.moveDir.set(0, 0, 0);
@@ -148,14 +195,14 @@ export class AvatarLocomotion {
 
     // 2. Horizontal velocity (Roll overrides standard steering briefly)
     if (this.rollTimer > 0) {
-      this.rollTimer = Math.max(0, this.rollTimer - dt);
+      this.rollTimer = Math.max(0, this.rollTimer - safeDt);
       const rollFalloff = 0.55 + 0.45 * (this.rollTimer / ROLL_DURATION);
-      this.position.x += this.rollDirX * ROLL_SPEED * rollFalloff * dt;
-      this.position.z += this.rollDirZ * ROLL_SPEED * rollFalloff * dt;
+      this.position.x += this.rollDirX * ROLL_SPEED * rollFalloff * safeDt;
+      this.position.z += this.rollDirZ * ROLL_SPEED * rollFalloff * safeDt;
       this.speedRatio = 1;
     } else if (inputLen > 0.02) {
       const targetSpeed = wantSprint ? SPRINT_SPEED : this.crouching ? CROUCH_SPEED : WALK_SPEED;
-      const moveStep = targetSpeed * inputLen * dt;
+      const moveStep = targetSpeed * inputLen * safeDt;
       const invLen = 1 / this.moveDir.length();
       const dirX = this.moveDir.x * invLen;
       const dirZ = this.moveDir.z * invLen;
@@ -166,14 +213,25 @@ export class AvatarLocomotion {
       // Smoothly rotate character toward movement direction
       const targetYaw = Math.atan2(dirX, dirZ);
       const diff = Math.atan2(Math.sin(targetYaw - this.yaw), Math.cos(targetYaw - this.yaw));
-      this.yaw += diff * (1 - Math.exp(-15 * dt));
+      this.yaw += diff * (1 - Math.exp(-15 * safeDt));
       this.speedRatio = inputLen;
     } else {
       this.speedRatio = 0;
     }
 
-    // 3. Resolve world bounds + solid AABB/Circle collisions (smooth wall sliding!)
-    this.resolveCollisions(adapter);
+    // Integrate decaying vehicle collision pushback impulse
+    if (this.knockbackVelX !== 0 || this.knockbackVelZ !== 0) {
+      this.position.x += this.knockbackVelX * safeDt;
+      this.position.z += this.knockbackVelZ * safeDt;
+      const kbDecay = Math.exp(-9.5 * safeDt);
+      this.knockbackVelX *= kbDecay;
+      this.knockbackVelZ *= kbDecay;
+      if (Math.abs(this.knockbackVelX) < 0.02) this.knockbackVelX = 0;
+      if (Math.abs(this.knockbackVelZ) < 0.02) this.knockbackVelZ = 0;
+    }
+
+    // 3. Resolve world bounds + solid AABB/Circle/Dynamic collisions (smooth wall sliding!)
+    this.resolveCollisions(adapter, rig);
 
     // 4. Vertical physics (ground lookup + coyote time + jump buffer + gravity)
     const nextGroundY = adapter.getGroundY(this.position.x, this.position.z);
@@ -182,7 +240,7 @@ export class AvatarLocomotion {
     if (this.grounded) {
       this.coyoteTimer = COYOTE_MAX;
     } else {
-      this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
+      this.coyoteTimer = Math.max(0, this.coyoteTimer - safeDt);
     }
 
     if (canControl && this.jumpBufferTimer > 0 && this.coyoteTimer > 0 && this.rollTimer <= 0) {
@@ -196,8 +254,8 @@ export class AvatarLocomotion {
     }
 
     if (!this.grounded) {
-      this.verticalVelocity -= GRAVITY * dt;
-      this.position.y += this.verticalVelocity * dt;
+      this.verticalVelocity -= GRAVITY * safeDt;
+      this.position.y += this.verticalVelocity * safeDt;
       if (this.position.y <= nextGroundY) {
         this.position.y = nextGroundY;
         const impact = Math.min(1, Math.abs(this.verticalVelocity) / 10);
@@ -213,7 +271,7 @@ export class AvatarLocomotion {
         // Stepped off a high ledge -> fall naturally
         this.grounded = false;
       } else {
-        this.position.y += diffY * (1 - Math.exp(-22 * dt));
+        this.position.y += diffY * (1 - Math.exp(-22 * safeDt));
       }
     }
 
@@ -222,6 +280,12 @@ export class AvatarLocomotion {
       this.animState = 'roll';
     } else if (!this.grounded) {
       this.animState = this.verticalVelocity > 0.25 ? 'jump_up' : 'fall';
+    } else if (this.startleTimer > 0) {
+      this.animState = 'startle';
+    } else if (this.serveTimer > 0) {
+      this.animState = 'serve';
+    } else if (this.chatTimer > 0 && this.speedRatio < 0.15) {
+      this.animState = 'chat';
     } else if (this.crouching) {
       this.animState = 'crouch';
     } else if (this.emoteTimer > 0 && this.speedRatio < 0.05) {
@@ -237,13 +301,14 @@ export class AvatarLocomotion {
     rig.root.rotation.y = this.yaw;
   }
 
-  private resolveCollisions(adapter: WorldAvatarAdapter) {
+  private resolveCollisions(adapter: WorldAvatarAdapter, rig: CuteAvatarRig) {
     const b = adapter.bounds;
     this.position.x = THREE.MathUtils.clamp(this.position.x, b.minX + AVATAR_RADIUS, b.maxX - AVATAR_RADIUS);
     this.position.z = THREE.MathUtils.clamp(this.position.z, b.minZ + AVATAR_RADIUS, b.maxZ - AVATAR_RADIUS);
 
     // 2 solver passes eliminate corner jitter when wedged between 2 obstacles
     const boxes = adapter.getObstacleBoxes();
+    const dynBoxes = adapter.getDynamicObstacleBoxes?.();
     const circles = adapter.getObstacleCircles();
     for (let pass = 0; pass < 2; pass++) {
       for (let i = 0; i < boxes.length; i++) {
@@ -274,6 +339,71 @@ export class AvatarLocomotion {
         }
       }
 
+      if (dynBoxes && dynBoxes.length > 0) {
+        for (let i = 0; i < dynBoxes.length; i++) {
+          const box = dynBoxes[i];
+          if (this.position.y >= (box.maxY ?? 2.0)) continue;
+          const closestX = THREE.MathUtils.clamp(this.position.x, box.minX, box.maxX);
+          const closestZ = THREE.MathUtils.clamp(this.position.z, box.minZ, box.maxZ);
+          const dx = this.position.x - closestX;
+          const dz = this.position.z - closestZ;
+          const distSq = dx * dx + dz * dz;
+          if (distSq < AVATAR_RADIUS * AVATAR_RADIUS) {
+            let nx = 0;
+            let nz = 0;
+            if (distSq > 1e-6) {
+              const dist = Math.sqrt(distSq);
+              const push = AVATAR_RADIUS - dist;
+              nx = dx / dist;
+              nz = dz / dist;
+              this.position.x += nx * push;
+              this.position.z += nz * push;
+            } else {
+              const left = Math.abs(this.position.x - box.minX);
+              const right = Math.abs(box.maxX - this.position.x);
+              const top = Math.abs(this.position.z - box.minZ);
+              const bot = Math.abs(box.maxZ - this.position.z);
+              const m = Math.min(left, right, top, bot);
+              if (m === left) {
+                this.position.x = box.minX - AVATAR_RADIUS;
+                nx = -1;
+              } else if (m === right) {
+                this.position.x = box.maxX + AVATAR_RADIUS;
+                nx = 1;
+              } else if (m === top) {
+                this.position.z = box.minZ - AVATAR_RADIUS;
+                nz = -1;
+              } else {
+                this.position.z = box.maxZ + AVATAR_RADIUS;
+                nz = 1;
+              }
+            }
+
+            if (box.kind !== 'npc') {
+              this.rollTimer = 0;
+              const speed = box.speed ?? 0;
+              const pushMag =
+                box.kind === 'parked_vehicle'
+                  ? 3.4
+                  : THREE.MathUtils.clamp(4.0 + speed * 0.38, 4.0, 6.6);
+              this.knockbackVelX = nx * pushMag;
+              this.knockbackVelZ = nz * pushMag;
+              this.startleTimer = Math.max(this.startleTimer, 0.5);
+              rig.triggerSquash(1.22, 0.78);
+              if (this.collisionCooldown <= 0) {
+                this.collisionCooldown = 0.85;
+                this.dynCollisionHitScratch.kind = box.kind;
+                this.dynCollisionHitScratch.id = box.id;
+                this.dynCollisionHitScratch.normalX = nx;
+                this.dynCollisionHitScratch.normalZ = nz;
+                this.dynCollisionHitScratch.speed = speed;
+                adapter.onDynamicCollision?.(this.dynCollisionHitScratch);
+              }
+            }
+          }
+        }
+      }
+
       for (let i = 0; i < circles.length; i++) {
         const c = circles[i];
         const dx = this.position.x - c.x;
@@ -288,5 +418,8 @@ export class AvatarLocomotion {
         }
       }
     }
+
+    this.position.x = THREE.MathUtils.clamp(this.position.x, b.minX + AVATAR_RADIUS, b.maxX - AVATAR_RADIUS);
+    this.position.z = THREE.MathUtils.clamp(this.position.z, b.minZ + AVATAR_RADIUS, b.maxZ - AVATAR_RADIUS);
   }
 }

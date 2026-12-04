@@ -5,7 +5,7 @@ const ONBOARDING_KEY = 'juragan_kawasan_onboarding_v1';
 
 interface OnboardingPrefs {
   introSeen: boolean;
-  step: number; // 0 = serve first buyer, 1 = restock/grosir, 2 = check mission, 3 = done
+  step: number; // 0 = layani antrean warung, 1 = kulakan/tempo/kasbon, 2 = pengamen/misi & 7 kavling, 3 = selesai
   dismissed: boolean;
 }
 
@@ -14,9 +14,13 @@ function loadPrefs(): OnboardingPrefs {
     const raw = localStorage.getItem(ONBOARDING_KEY);
     if (raw) {
       const p = JSON.parse(raw) as Partial<OnboardingPrefs>;
+      const validStep =
+        typeof p.step === 'number' && Number.isFinite(p.step)
+          ? Math.max(0, Math.min(3, Math.floor(p.step)))
+          : 0;
       return {
         introSeen: Boolean(p.introSeen),
-        step: typeof p.step === 'number' ? Math.max(0, Math.min(3, p.step)) : 0,
+        step: validStep,
         dismissed: Boolean(p.dismissed),
       };
     }
@@ -34,62 +38,75 @@ function savePrefs(p: OnboardingPrefs) {
   }
 }
 
-const STEP_COPY: { badge: string; text: string; actionLabel: string }[] = [
+export const ONBOARDING_STEPS: readonly { badge: string; text: string; actionLabel: string }[] = [
   {
-    badge: 'Panduan 1/3',
-    text: 'Klik balon pembeli di depan gerobak untuk jualan pertama!',
-    actionLabel: 'Lihat Pembeli',
+    badge: 'Langkah 1/3',
+    text: 'Dekati antrean di warung samping rumah lalu tekan [E] atau klik pembeli untuk jualan pertama!',
+    actionLabel: 'Lihat Antrean',
   },
   {
-    badge: 'Panduan 2/3',
-    text: 'Isi stok di Grosir atau ambil Titipan supaya jualan terus jalan.',
+    badge: 'Langkah 2/3',
+    text: 'Putar modal! Kulakan stok di Grosir, atur tempo pemasok atau buku kasbon, atau ambil Titipan agen.',
     actionLabel: 'Buka Grosir',
   },
   {
-    badge: 'Panduan 3/3',
-    text: 'Buka Misi untuk klaim hadiah uang & target naik kelas!',
+    badge: 'Langkah 3/3',
+    text: 'Sambut pengamen & drama warga, lalu buka Misi untuk target perluasan warung dan 7 kavling Kalibaru!',
     actionLabel: 'Buka Misi',
   },
 ];
 
 /**
  * Friendly 3-Step Auto-Dismiss Beginner Guide Pill.
- * Shows only for brand-new players after the 3D intro trailer, advancing automatically
- * as they complete their first sale, first restock, and first mission check.
+ * Shows only for brand-new players after the opening intro, advancing automatically
+ * from Rumah & Warung Samping Rumah first service to kulakan/kasbon and kavling missions.
  */
 export class OnboardingGuideController {
   private prefs: OnboardingPrefs = loadPrefs();
-  private rootEl: HTMLDivElement | null;
-  private badgeEl: HTMLElement | null;
-  private textEl: HTMLElement | null;
-  private actionBtn: HTMLButtonElement | null;
-  private closeBtn: HTMLButtonElement | null;
+  private rootEl: HTMLDivElement | null = null;
+  private badgeEl: HTMLElement | null = null;
+  private textEl: HTMLElement | null = null;
+  private actionBtn: HTMLButtonElement | null = null;
+  private closeBtn: HTMLButtonElement | null = null;
   private onStepAction: (step: number) => void;
   private lastRenderedKey = '';
 
   constructor(onStepAction: (step: number) => void) {
     this.onStepAction = onStepAction;
-    this.rootEl = document.getElementById('onboarding-pill') as HTMLDivElement | null;
-    this.badgeEl = document.getElementById('onboarding-badge');
-    this.textEl = document.getElementById('onboarding-text');
-    this.actionBtn = document.getElementById('btn-onboarding-go') as HTMLButtonElement | null;
-    this.closeBtn = document.getElementById('btn-onboarding-close') as HTMLButtonElement | null;
 
-    this.actionBtn?.addEventListener('click', () => {
-      sfx.click();
-      this.onStepAction(this.prefs.step);
-    });
-    this.closeBtn?.addEventListener('click', () => {
-      sfx.click();
-      this.prefs.dismissed = true;
-      this.prefs.step = 3;
-      savePrefs(this.prefs);
-      this.hide();
-    });
+    if (typeof document !== 'undefined') {
+      this.rootEl = document.getElementById('onboarding-pill') as HTMLDivElement | null;
+      this.badgeEl = document.getElementById('onboarding-badge');
+      this.textEl = document.getElementById('onboarding-text');
+      this.actionBtn = document.getElementById('btn-onboarding-go') as HTMLButtonElement | null;
+      this.closeBtn = document.getElementById('btn-onboarding-close') as HTMLButtonElement | null;
+
+      this.actionBtn?.addEventListener('click', () => {
+        sfx.click();
+        this.onStepAction(this.prefs.step);
+      });
+      this.closeBtn?.addEventListener('click', () => {
+        sfx.click();
+        this.prefs.dismissed = true;
+        this.prefs.step = 3;
+        savePrefs(this.prefs);
+        this.hide();
+      });
+    }
+  }
+
+  public getCurrentStep(): number {
+    return this.prefs.step;
   }
 
   public shouldPlayIntro(state: GameState, restoredFromSave: boolean): boolean {
-    const hasProgress = state.totalSalesCount > 0 || state.cash > 0 || state.day > 1 || state.storyChapter > 0;
+    const hasProgress =
+      state.totalSalesCount > 0 ||
+      state.cash > 0 ||
+      state.day > 1 ||
+      state.lifeTier > 0 ||
+      state.propertyStage > 0 ||
+      state.unlockedPlots.length > 0;
     if (restoredFromSave && hasProgress) {
       if (!this.prefs.introSeen) {
         this.prefs.introSeen = true;
@@ -121,28 +138,40 @@ export class OnboardingGuideController {
   }
 
   public sync(state: GameState, cinematicActive: boolean) {
-    if (!this.rootEl) return;
-    if (cinematicActive || !this.prefs.introSeen || this.prefs.dismissed || this.prefs.step >= 3) {
-      this.hide();
-      return;
-    }
-
     let nextStep = this.prefs.step;
     if (nextStep === 0 && state.totalSalesCount >= 1) nextStep = 1;
-    if (nextStep === 1 && (state.restockCount >= 1 || state.storyChapter >= 1)) nextStep = 2;
-    if (nextStep === 2 && (state.claimedMissions.length >= 1 || state.storyChapter >= 1)) nextStep = 3;
+    if (
+      nextStep === 1 &&
+      (state.restockCount >= 1 ||
+        state.kasbonLedger.length >= 1 ||
+        state.supplierTempo.owedAmount > 0 ||
+        state.lifeTier >= 1)
+    ) {
+      nextStep = 2;
+    }
+    if (
+      nextStep === 2 &&
+      (state.claimedMissions.length >= 1 ||
+        state.resolvedEventsCount >= 1 ||
+        state.unlockedPlots.length >= 1 ||
+        state.lifeTier >= 1)
+    ) {
+      nextStep = 3;
+    }
 
     if (nextStep !== this.prefs.step) {
       this.prefs.step = nextStep;
       savePrefs(this.prefs);
     }
 
-    if (this.prefs.step >= 3) {
+    if (!this.rootEl) return;
+    if (cinematicActive || !this.prefs.introSeen || this.prefs.dismissed || this.prefs.step >= 3) {
       this.hide();
       return;
     }
 
-    const copy = STEP_COPY[this.prefs.step];
+    const copy = ONBOARDING_STEPS[this.prefs.step];
+    if (!copy) return;
     const key = `${this.prefs.step}:show`;
     if (key === this.lastRenderedKey) return;
     this.lastRenderedKey = key;

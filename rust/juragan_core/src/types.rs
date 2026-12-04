@@ -1,9 +1,10 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum WeatherType {
+    #[default]
     Sunny,
     Cloudy,
     Rain,
@@ -23,17 +24,18 @@ impl WeatherType {
     pub fn weather_trend_label(self) -> &'static str {
         match self {
             Self::Sunny => "Cerah (Es Teh & Kopi +15%)",
-            Self::Cloudy => "Berawan (Gorengan & Bakso +20%)",
+            Self::Cloudy => "Berawan (Gorengan & Mie +20%)",
             Self::Hot => "Panas Terik (Es Teh +65%, Galon +45%)",
-            Self::Rain => "Hujan Deras (Indomie +75%, Bakso +65%, Laundry +85%)",
+            Self::Rain => "Hujan Deras (Mie Rebus +75%, Bakso +65%, Laundry +85%)",
         }
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum GraphicsQuality {
     Low,
+    #[default]
     Balanced,
     Ultra,
 }
@@ -78,11 +80,83 @@ impl CustomerType {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum LifeStage {
+    #[default]
+    RumahWarungAwal,
+    WarungBerkembang,
+    UsahaKawasan,
+    JuraganKalibaru,
+}
+
+impl LifeStage {
+    pub fn tier(self) -> u8 {
+        match self {
+            Self::RumahWarungAwal => 0,
+            Self::WarungBerkembang => 1,
+            Self::UsahaKawasan => 2,
+            Self::JuraganKalibaru => 3,
+        }
+    }
+
+    pub fn from_tier(tier: u8) -> Self {
+        match tier {
+            0 => Self::RumahWarungAwal,
+            1 => Self::WarungBerkembang,
+            2 => Self::UsahaKawasan,
+            _ => Self::JuraganKalibaru,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::RumahWarungAwal => "Rumah & Warung Awal",
+            Self::WarungBerkembang => "Warung Berkembang",
+            Self::UsahaKawasan => "Usaha Kawasan",
+            Self::JuraganKalibaru => "Juragan Kalibaru",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum OrderStatus {
     Waiting,
+    Bargaining,
     Serving,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BargainAction {
+    Accept,
+    Counter,
+    Decline,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum KasbonStatus {
+    #[default]
+    Open,
+    Paid,
+    Defaulted,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PengamenResponse {
+    TipSmall,
+    TipGenerous,
+    Decline,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MarketAssetCategory {
+    Awal,
+    Bursa,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -209,7 +283,6 @@ pub struct PropertyStageDef {
     pub stage: u8,
     pub title: &'static str,
     pub cost: f64,
-    pub min_chapter: u8,
     pub asset_value: f64,
     pub floors: u8,
     pub max_queue_slots: usize,
@@ -280,12 +353,17 @@ pub struct LandPlotDef {
     pub id: &'static str,
     pub name: &'static str,
     pub building_name: &'static str,
+    pub business_type: &'static str,
     pub emoji: &'static str,
     pub cost: f64,
-    pub min_chapter: u8,
+    pub min_life_tier: u8,
     pub min_level: u32,
     pub active_dividend_per_day: f64,
     pub upkeep_per_day: f64,
+    pub unit_price: f64,
+    pub unit_wholesale: f64,
+    pub staff_hire_cost: f64,
+    pub staff_salary_per_day: f64,
     pub traffic_bonus: f64,
     pub reputation_bonus: f64,
     pub asset_value: f64,
@@ -293,6 +371,39 @@ pub struct LandPlotDef {
     pub position: [f32; 3],
     pub size: [f32; 2],
     pub visual_type: PlotVisualType,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlotBusinessState {
+    #[serde(default)]
+    pub plot_id: String,
+    #[serde(default)]
+    pub business_type: String,
+    #[serde(default)]
+    pub owned: bool,
+    #[serde(default)]
+    pub level: u8,
+    #[serde(default)]
+    pub stock: u32,
+    #[serde(default)]
+    pub max_stock: u32,
+    #[serde(default)]
+    pub price_multiplier: f64,
+    #[serde(default)]
+    pub staff_count: u8,
+    #[serde(default)]
+    pub queue_count: u8,
+    #[serde(default)]
+    pub daily_revenue: f64,
+    #[serde(default)]
+    pub daily_cost: f64,
+    #[serde(default)]
+    pub mood: f64,
+    #[serde(default)]
+    pub story_stage: u8,
+    #[serde(default)]
+    pub active_issue: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -332,6 +443,9 @@ pub struct MarketAssetDef {
     pub ticker: &'static str,
     pub name: &'static str,
     pub emoji: &'static str,
+    pub category: MarketAssetCategory,
+    pub min_tier: u8,
+    pub dividend_rate: f64,
     pub base_price: f64,
     pub volatility: f64,
     pub drift: f64,
@@ -357,7 +471,9 @@ pub struct LoanOfferDef {
     pub principal: f64,
     pub interest_rate: f64,
     pub term_days: u32,
-    pub min_chapter: u8,
+    pub min_reputation: f64,
+    pub min_total_sales: u64,
+    pub min_net_worth: f64,
     pub risk_tag: &'static str,
     pub description: &'static str,
 }
@@ -376,7 +492,7 @@ pub struct ActiveLoan {
 #[derive(Debug, Clone)]
 pub struct MissionDef {
     pub id: &'static str,
-    pub chapter: u8,
+    pub min_life_tier: u8,
     pub title: &'static str,
     pub description: &'static str,
     pub emoji: &'static str,
@@ -437,7 +553,7 @@ impl DramaChoiceDef {
 #[derive(Debug, Clone)]
 pub struct DramaEventDef {
     pub id: &'static str,
-    pub min_chapter: u8,
+    pub min_life_tier: u8,
     pub title: &'static str,
     pub sender: &'static str,
     pub emoji: &'static str,
@@ -458,6 +574,22 @@ pub struct ActiveDramaEvent {
     pub day_created: u32,
     pub resolved: bool,
     pub resolution_text: Option<String>,
+}
+
+fn default_bargain_mood() -> f64 {
+    0.75
+}
+
+fn default_trust_score() -> f64 {
+    0.8
+}
+
+fn default_tempo_credit_limit() -> f64 {
+    250_000.0
+}
+
+fn default_pengamen_patience() -> f64 {
+    24.0
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -483,6 +615,95 @@ pub struct ActiveCustomerOrder {
     pub reserved_owned_qty: u32,
     #[serde(default)]
     pub reserved_consigned_qty: u32,
+    #[serde(default)]
+    pub offered_price: f64,
+    #[serde(default)]
+    pub bargain_rounds: u8,
+    #[serde(default = "default_bargain_mood")]
+    pub bargain_mood: f64,
+    #[serde(default)]
+    pub bargain_line: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KasbonEntry {
+    pub id: String,
+    pub customer_name: String,
+    pub product_name: String,
+    pub amount: f64,
+    pub day_created: u32,
+    pub due_day: u32,
+    #[serde(default)]
+    pub due_abs_day: u32,
+    #[serde(default)]
+    pub status: KasbonStatus,
+    #[serde(default = "default_trust_score")]
+    pub trust_score: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SupplierTempoState {
+    #[serde(default)]
+    pub owed_amount: f64,
+    #[serde(default)]
+    pub due_day: u32,
+    #[serde(default)]
+    pub due_abs_day: u32,
+    #[serde(default = "default_tempo_credit_limit")]
+    pub credit_limit: f64,
+    #[serde(default)]
+    pub overdue_days: u32,
+}
+
+impl Default for SupplierTempoState {
+    fn default() -> Self {
+        Self {
+            owed_amount: 0.0,
+            due_day: 0,
+            due_abs_day: 0,
+            credit_limit: default_tempo_credit_limit(),
+            overdue_days: 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OperationalCosts {
+    #[serde(default)]
+    pub listrik: f64,
+    #[serde(default)]
+    pub gas: f64,
+    #[serde(default)]
+    pub kebersihan: f64,
+    #[serde(default)]
+    pub kulakan: f64,
+    #[serde(default)]
+    pub cicilan: f64,
+    #[serde(default)]
+    pub gaji_kru: f64,
+    #[serde(default)]
+    pub sewa_lapak: f64,
+}
+
+pub type DailyBillsBreakdown = OperationalCosts;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivePengamenState {
+    pub id: String,
+    pub name: String,
+    pub instrument: String,
+    pub song_title: String,
+    pub patience: f64,
+    #[serde(default = "default_pengamen_patience")]
+    pub max_patience: f64,
+    pub target_plot_id: Option<String>,
+    pub x: f32,
+    pub z: f32,
+    pub active: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -515,6 +736,8 @@ pub struct DailyReport {
     pub loan_cost: f64,
     pub net_profit: f64,
     pub items_sold: u32,
+    #[serde(default)]
+    pub bills: DailyBillsBreakdown,
 }
 
 #[derive(Debug, Clone)]
@@ -582,12 +805,14 @@ pub enum OutboxEvent {
     SaleBurst(WorldSaleBurst),
     WorldMutated(WorldMutationReason),
     DramaSpawned(ActiveDramaEvent),
+    LifeStageAdvanced { stage: LifeStage, tier: u8 },
+    BeatTriggered(String),
     ChapterUnlocked(u8),
     RequestSave,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase")]
 pub struct GameState {
     pub business_name: String,
     pub owner_title: String,
@@ -599,11 +824,21 @@ pub struct GameState {
     pub hour: f64, // Single fair 1x real-time clock (7.0..22.0), NO speed multiplier!
     pub weather: WeatherType,
 
+    // Organic Indonesian Life-Stage Progression (replaces Bab 0..5)
+    pub life_stage: LifeStage,
+    pub life_tier: u8,
+    pub progress_score: f64,
+    pub net_worth: f64,
+    pub unlocked_milestones: Vec<String>,
+    pub seen_beats: Vec<String>,
+
+    // Transitional save-compat fields synced with life_tier / seen_beats
     pub story_chapter: u8,
     pub property_stage: u8,
     pub cart_owned: bool,
     pub seen_chapters: Vec<u8>,
 
+    // Indonesian Micro-Business Economy & Active Serving
     pub cash: f64,
     pub reputation: f64,
     pub combo_count: u32,
@@ -614,11 +849,19 @@ pub struct GameState {
     pub session_paused: bool,
     pub total_active_seconds: f64,
 
+    pub sembako_index: f64,
+    pub gas_chili_modifier: f64,
+    pub operational_costs: OperationalCosts,
+    pub kasbon_ledger: Vec<KasbonEntry>,
+    pub supplier_tempo: SupplierTempoState,
+    pub active_pengamen: Option<ActivePengamenState>,
+
     pub floors_built: u8,
     pub stalls: BTreeMap<String, StallState>,
     pub products: BTreeMap<String, ProductState>,
     pub active_orders: Vec<ActiveCustomerOrder>,
     pub unlocked_plots: Vec<String>,
+    pub plot_businesses: BTreeMap<String, PlotBusinessState>,
     pub hired_partners: Vec<String>,
     pub owned_facilities: Vec<String>,
 
@@ -650,4 +893,87 @@ pub struct GameState {
 
     pub sound_enabled: bool,
     pub graphics_quality: GraphicsQuality,
+}
+
+impl Default for GameState {
+    fn default() -> Self {
+        Self {
+            business_name: "Warung Rumah Kalibaru".to_string(),
+            owner_title: "Pemilik Warung Rumahan".to_string(),
+            level: 1,
+            xp: 0,
+            xp_to_next: 80,
+            day: 1,
+            month: 1,
+            hour: 7.0,
+            weather: WeatherType::Sunny,
+
+            life_stage: LifeStage::RumahWarungAwal,
+            life_tier: 0,
+            progress_score: 0.0,
+            net_worth: 0.0,
+            unlocked_milestones: Vec::new(),
+            seen_beats: Vec::new(),
+
+            story_chapter: 0,
+            property_stage: 0,
+            cart_owned: true,
+            seen_chapters: Vec::new(),
+
+            cash: 0.0,
+            reputation: 50.0,
+            combo_count: 0,
+            combo_timer: 0.0,
+            flash_sale_timer: 0.0,
+            flash_sale_cooldown: 0.0,
+            viral_boost_timer: 0.0,
+            session_paused: false,
+            total_active_seconds: 0.0,
+
+            sembako_index: 1.0,
+            gas_chili_modifier: 1.0,
+            operational_costs: OperationalCosts::default(),
+            kasbon_ledger: Vec::new(),
+            supplier_tempo: SupplierTempoState::default(),
+            active_pengamen: None,
+
+            floors_built: 1,
+            stalls: BTreeMap::new(),
+            products: BTreeMap::new(),
+            active_orders: Vec::new(),
+            unlocked_plots: Vec::new(),
+            plot_businesses: BTreeMap::new(),
+            hired_partners: Vec::new(),
+            owned_facilities: Vec::new(),
+
+            market: BTreeMap::new(),
+            loans: Vec::new(),
+            claimed_missions: Vec::new(),
+            events: Vec::new(),
+            sales_log: Vec::new(),
+
+            today_sales_revenue: 0.0,
+            today_dividend_revenue: 0.0,
+            today_wholesale_spend: 0.0,
+            today_items_sold: 0,
+            daily_revenue_peak: 0.0,
+            total_sales_count: 0,
+            total_revenue_all_time: 0.0,
+            ojol_served_count: 0,
+            restock_count: 0,
+            resolved_events_count: 0,
+            missed_customers_count: 0,
+            reports: Vec::new(),
+
+            decor_theme_id: "cream_emerald".to_string(),
+            owned_themes: vec!["cream_emerald".to_string()],
+            has_mascot_cat: false,
+            has_fairy_lights: false,
+            has_roof_neon: false,
+            decor_customized_count: 0,
+
+            sound_enabled: true,
+            graphics_quality: GraphicsQuality::Balanced,
+        }
+    }
 }

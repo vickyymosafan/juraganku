@@ -5,8 +5,8 @@
 use juragan_core::catalog::PRODUCTS;
 use juragan_core::world_sim::WorldSim;
 use juragan_core::{
-    ActiveCustomerOrder, DecorFeature, GameState, GameStore, GraphicsQuality, MissionMetric,
-    OutboxEvent, RushOrderKind, WeatherType,
+    ActiveCustomerOrder, BargainAction, DecorFeature, GameState, GameStore, GraphicsQuality,
+    MissionMetric, OutboxEvent, PengamenResponse, RushOrderKind, WeatherType,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -102,7 +102,7 @@ impl WasmGameStore {
         self.telemetry[13] = if s.session_paused { 1.0 } else { 0.0 };
         self.telemetry[14] = if s.sound_enabled { 1.0 } else { 0.0 };
         self.telemetry[15] = s.active_orders.len() as f64;
-        self.telemetry[16] = f64::from(s.story_chapter);
+        self.telemetry[16] = f64::from(s.life_tier);
         self.telemetry[17] = f64::from(s.property_stage);
         self.telemetry[18] = match s.weather {
             WeatherType::Sunny => 0.0,
@@ -223,6 +223,10 @@ impl WasmGameStore {
 
     pub fn mark_chapter_seen(&mut self, chapter: u8) {
         self.inner.mark_chapter_seen(chapter);
+    }
+
+    pub fn mark_beat_seen(&mut self, beat_id: &str) {
+        self.inner.mark_beat_seen(beat_id);
     }
 
     pub fn dev_set_cash(&mut self, amount: f64) {
@@ -431,8 +435,77 @@ impl WasmGameStore {
         self.inner.claim_mission(mission_id)
     }
 
-    pub fn resolve_drama_event(&mut self, uid: &str, choice_index: usize) {
-        self.inner.resolve_drama_event(uid, choice_index);
+    pub fn resolve_drama_event(&mut self, uid: &str, choice_index: usize) -> bool {
+        self.inner.resolve_drama_event(uid, choice_index)
+    }
+
+    pub fn respond_to_bargain(&mut self, order_id: &str, action: &str) -> bool {
+        parse_enum::<BargainAction>(action)
+            .map(|a| self.inner.respond_to_bargain(order_id, a))
+            .unwrap_or(false)
+    }
+
+    pub fn approve_kasbon(&mut self, order_id: &str) -> bool {
+        self.inner.approve_kasbon(order_id)
+    }
+
+    pub fn collect_kasbon(&mut self, entry_id: &str) -> bool {
+        self.inner.collect_kasbon(entry_id)
+    }
+
+    pub fn restock_on_tempo(&mut self, product_id: &str, qty: u32) -> bool {
+        self.inner.restock_on_tempo(product_id, qty)
+    }
+
+    pub fn pay_supplier_tempo(&mut self, amount: Option<f64>) -> bool {
+        self.inner.pay_supplier_tempo(amount)
+    }
+
+    pub fn spawn_pengamen(&mut self) {
+        self.inner.spawn_pengamen();
+    }
+
+    pub fn respond_to_pengamen(&mut self, action: &str) -> bool {
+        parse_enum::<PengamenResponse>(action)
+            .map(|a| self.inner.respond_to_pengamen(a))
+            .unwrap_or(false)
+    }
+
+    pub fn restock_plot(&mut self, plot_id: &str, qty: u32) -> bool {
+        self.inner.restock_plot(plot_id, qty)
+    }
+
+    pub fn set_plot_price(&mut self, plot_id: &str, mult: f64) -> bool {
+        self.inner.set_plot_price(plot_id, mult)
+    }
+
+    pub fn assign_plot_staff(&mut self, plot_id: &str) -> bool {
+        self.inner.assign_plot_staff(plot_id)
+    }
+
+    pub fn serve_plot_customer(&mut self, plot_id: &str) -> bool {
+        self.inner.serve_plot_customer(plot_id)
+    }
+
+    pub fn resolve_plot_story(&mut self, plot_id: &str, choice_id: &str) -> bool {
+        self.inner.resolve_plot_story(plot_id, choice_id)
+    }
+
+    pub fn get_effective_wholesale_cost(&self, product_id: &str) -> f64 {
+        PRODUCTS
+            .iter()
+            .find(|p| p.id == product_id)
+            .map(|p| self.inner.effective_wholesale_cost(p))
+            .unwrap_or(0.0)
+    }
+
+    pub fn get_daily_bills_breakdown_json(&self) -> String {
+        to_json(&self.inner.compute_operational_costs())
+    }
+
+    pub fn finish_day(&mut self) {
+        self.inner.finish_day();
+        self.refresh_telemetry();
     }
 }
 
@@ -574,6 +647,13 @@ impl WasmWorldSim {
     }
     pub fn vehicles_len(&self) -> usize {
         self.inner.vehicles_buf.len()
+    }
+
+    pub fn vehicle_boxes_ptr(&self) -> usize {
+        self.inner.vehicle_boxes_buf.as_ptr() as usize
+    }
+    pub fn vehicle_boxes_len(&self) -> usize {
+        self.inner.vehicle_boxes_buf.len()
     }
 
     pub fn traffic_ptr(&self) -> usize {

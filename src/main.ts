@@ -1,10 +1,9 @@
-import './styles.css';
-import './maps/situbondo/situbondo.css';
-import './scene/avatar/avatar.css';
+import './tailwind.css';
 import initWasm from './wasm_pkg/juragan_web_wasm';
 import { bgm } from './game/audio';
 import { PresenceGuard } from './game/presence';
 import { GameStore } from './game/store';
+import { voiceEngine } from './game/voice';
 import { WasmMemoryViews } from './game/wasmMemory';
 import {
   MapSwitcherController,
@@ -18,6 +17,7 @@ import { SitubondoHudController } from './maps/situbondo/SitubondoHud';
 import { SitubondoScene3D } from './maps/situbondo/SitubondoScene3D';
 import { SitubondoStore } from './maps/situbondo/store';
 import { GameScene3D } from './scene/GameScene3D';
+import { dialogueController } from './ui/dialogueController';
 import { formatRp } from './ui/format';
 import { HudController } from './ui/hud';
 import { StoryUIController } from './ui/storyUI';
@@ -82,6 +82,9 @@ async function bootstrap() {
       onHover: (pick, x, y) => hud?.handle3DHover(pick, x, y),
       onFps: (fps) => hud?.updateFps(fps),
       onCinematicUi: (snap) => hud?.updateCinematicUi(snap),
+      onDialogueCue: (cue) => {
+        hud?.showWorldDialogueCue(cue);
+      },
     });
 
     const storyUI = new StoryUIController(store, scene3d);
@@ -135,13 +138,22 @@ async function bootstrap() {
       onToast: (msg, tone) => hud?.showToast(msg, tone),
       onSaleBurst: (burst) => scene3d.spawnSaleBurst(burst),
       onAutoSaved: (ts) => hud?.markAutoSaved(ts),
-      onChapterUnlocked: (chapter) => {
+      onLifeStageAdvanced: (stage) => {
         if (!scene3d.isCinematicActive()) {
           scene3d.syncWorld(true);
         }
         hud?.syncHud();
         if (!hud?.isAwayModalOpen() && !scene3d.isCinematicActive()) {
-          storyUI.playChapter(chapter, false);
+          storyUI.playBeat(stage, false);
+        }
+      },
+      onDramaSpawned: (ev) => {
+        hud?.syncHud();
+        if (!scene3d.isCinematicActive() && !hud?.isAwayModalOpen()) {
+          hud?.showDramaPopup(ev);
+        }
+        if (store.state.soundEnabled) {
+          voiceEngine.speakIndonesian(`${ev.title}. ${ev.body}`, 'npc', { cooldownMs: 2500 });
         }
       },
       onWorldMutated: (reason) => {
@@ -155,13 +167,14 @@ async function bootstrap() {
     });
 
     presence.start();
+    dialogueController.startAmbientLoop(() => store.state, 11_000);
 
     const isQaPreviewUrl = new URLSearchParams(window.location.search).has('qaStage');
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         splash?.classList.add('is-hidden');
         const s = store.state;
-        const hasProgress = s.totalSalesCount > 0 || s.cash > 0 || s.day > 1 || s.storyChapter > 0;
+        const hasProgress = s.totalSalesCount > 0 || s.cash > 0 || s.day > 1 || s.lifeTier > 0;
         if (store.restoredFromSave && hasProgress && !hud?.isAwayModalOpen()) {
           hud?.onboarding.markIntroSeen();
           hud?.showToast(
@@ -176,12 +189,12 @@ async function bootstrap() {
           scene3d.playIntroTrailer(() => {
             hud?.onboarding.markIntroSeen();
             hud?.onboarding.sync(store.state, false);
-            if (!store.state.seenChapters.includes(0)) {
-              storyUI.playChapter(0, false);
+            if (!storyUI.hasSeenBeat('rumah_warung_awal')) {
+              storyUI.playBeat('rumah_warung_awal', false);
             }
           });
-        } else if (!isQaPreviewUrl && !hud?.isAwayModalOpen() && !s.seenChapters.includes(s.storyChapter)) {
-          storyUI.playChapter(s.storyChapter, false);
+        } else if (!isQaPreviewUrl && !hud?.isAwayModalOpen() && !storyUI.hasSeenBeat(s.lifeStage)) {
+          storyUI.playBeat(s.lifeStage, false);
         }
       });
     });
@@ -189,6 +202,8 @@ async function bootstrap() {
     return {
       mapId: 'kalibaru',
       dispose: () => {
+        dialogueController.dispose();
+        voiceEngine.stop();
         store.dispose();
         presence?.dispose();
         scene3d.dispose();

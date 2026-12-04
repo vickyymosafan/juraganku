@@ -18,6 +18,13 @@ function hasProtectedAncestor(obj: THREE.Object3D, stopAt: THREE.Object3D): bool
 
 const bakedSolidMatCache = new Map<string, THREE.MeshStandardMaterial>();
 
+export function disposeStaticBatchCache(): void {
+  for (const mat of bakedSolidMatCache.values()) {
+    mat.dispose();
+  }
+  bakedSolidMatCache.clear();
+}
+
 function getBakedSolidMaterial(roughness: number, metalness: number, envMapIntensity: number): THREE.MeshStandardMaterial {
   const key = `${roughness.toFixed(1)}_${metalness.toFixed(1)}_${envMapIntensity.toFixed(1)}`;
   let mat = bakedSolidMatCache.get(key);

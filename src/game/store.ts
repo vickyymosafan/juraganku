@@ -7,6 +7,9 @@ import type {
   ActiveCustomerOrder,
   ActiveDramaEvent,
   GameState,
+  LifeStage,
+  LifeTier,
+  OperationalCosts,
   ProductDef,
   StoryChapter,
   WorldMutationInfo,
@@ -15,6 +18,13 @@ import type {
 
 export const SAVE_KEY = 'juragan_kawasan_3d_save_v2';
 export const SAVE_BACKUP_KEY = 'juragan_kawasan_3d_save_v2_backup';
+
+const LIFE_STAGES_BY_TIER: readonly LifeStage[] = [
+  'rumah_warung_awal',
+  'warung_berkembang',
+  'usaha_kawasan',
+  'juragan_kalibaru',
+];
 
 export interface StoreCallbacks {
   onStateChange?: () => void;
@@ -25,6 +35,8 @@ export interface StoreCallbacks {
   onWorldMutated?: (reason: 'stage' | 'floor' | 'plot' | 'decor' | 'stall' | 'crew' | 'reset') => void;
   onCinematicAction?: (info: WorldMutationInfo) => void;
   onDramaSpawned?: (ev: ActiveDramaEvent) => void;
+  onLifeStageAdvanced?: (stage: LifeStage, tier: LifeTier) => void;
+  /** @deprecated Transitional callback; prefer `onLifeStageAdvanced`. */
   onChapterUnlocked?: (chapter: StoryChapter) => void;
   onTicker?: (msg: string) => void;
   onAutoSaved?: (savedAt: number) => void;
@@ -37,6 +49,8 @@ type OutboxEvent =
   | { type: 'saleBurst'; data: WorldSaleBurst }
   | { type: 'worldMutated'; data: 'stage' | 'floor' | 'plot' | 'decor' | 'stall' | 'crew' | 'reset' }
   | { type: 'dramaSpawned'; data: ActiveDramaEvent }
+  | { type: 'lifeStageAdvanced'; data: { stage: LifeStage; tier: LifeTier } }
+  | { type: 'beatTriggered'; data: string }
   | { type: 'chapterUnlocked'; data: StoryChapter }
   | { type: 'requestSave' };
 
@@ -96,11 +110,13 @@ export class GameStore {
     this.state = initial.state;
     sfx.enabled = this.state.soundEnabled;
 
-    // Guard: if player already has saved progress, never replay Bab 0 intro on next-day resume
     if (
       this.restoredFromSave &&
-      !this.state.seenChapters.includes(0) &&
-      (this.state.totalSalesCount > 0 || this.state.cash > 0 || this.state.day > 1 || this.state.storyChapter > 0)
+      !this.state.seenBeats.includes('stage_0') &&
+      (this.state.totalSalesCount > 0 ||
+        this.state.cash > 0 ||
+        this.state.day > 1 ||
+        this.state.lifeTier > 0)
     ) {
       this.wasm.mark_chapter_seen(0);
       const patched = JSON.parse(this.wasm.take_sync_json(true)) as SyncFrame;
@@ -162,6 +178,12 @@ export class GameStore {
           break;
         case 'dramaSpawned':
           this.cb.onDramaSpawned?.(ev.data);
+          break;
+        case 'lifeStageAdvanced':
+          this.cb.onLifeStageAdvanced?.(ev.data.stage, ev.data.tier);
+          this.cb.onCinematicAction?.({ kind: 'life_stage', label: ev.data.stage });
+          break;
+        case 'beatTriggered':
           break;
         case 'chapterUnlocked':
           this.cb.onChapterUnlocked?.(ev.data);
@@ -247,6 +269,13 @@ export class GameStore {
     this.flushSync(true);
   }
 
+  public markBeatSeen(beatId: string) {
+    this.wasm.mark_beat_seen(beatId);
+    this.flushSync(true);
+    this.save();
+  }
+
+  /** @deprecated Use `markBeatSeen` instead. */
   public markChapterSeen(chapter: StoryChapter) {
     this.wasm.mark_chapter_seen(chapter);
     this.flushSync(true);
@@ -281,6 +310,51 @@ export class GameStore {
     return ok;
   }
 
+  public respondToBargain(orderId: string, action: 'accept' | 'counter' | 'decline'): boolean {
+    const ok = this.wasm.respond_to_bargain(orderId, action);
+    this.flushSync(true);
+    return ok;
+  }
+
+  public approveKasbon(orderId: string): boolean {
+    const ok = this.wasm.approve_kasbon(orderId);
+    this.flushSync(true);
+    return ok;
+  }
+
+  public collectKasbon(entryId: string): boolean {
+    const ok = this.wasm.collect_kasbon(entryId);
+    this.flushSync(true);
+    return ok;
+  }
+
+  public restockOnTempo(productId: string, qty: number): boolean {
+    if (!Number.isFinite(qty) || qty <= 0 || qty > 0xffff_ffff) return false;
+    const cleanQty = Math.floor(qty);
+    if (cleanQty <= 0) return false;
+    const ok = this.wasm.restock_on_tempo(productId, cleanQty);
+    this.flushSync(ok);
+    return ok;
+  }
+
+  public paySupplierTempo(amount?: number): boolean {
+    const ok = this.wasm.pay_supplier_tempo(amount);
+    this.flushSync(ok);
+    return ok;
+  }
+
+  public spawnPengamen() {
+    this.wasm.spawn_pengamen();
+    this.flushSync(true);
+  }
+
+  public respondToPengamen(decision: 'tip_small' | 'tip_generous' | 'decline'): boolean {
+    const ok = this.wasm.respond_to_pengamen(decision);
+    this.flushSync(true);
+    return ok;
+  }
+
+  /** @deprecated Player now owns Rumah & Warung Samping Rumah from the start. */
   public buyoutCart(): boolean {
     this.suppressWorldMutated = true;
     const ok = this.wasm.buyout_cart();
@@ -307,6 +381,19 @@ export class GameStore {
 
   public getMaxStock(pDef: ProductDef): number {
     return this.wasm.get_max_stock(pDef.id);
+  }
+
+  public getEffectiveWholesaleCost(productId: string): number {
+    return this.wasm.get_effective_wholesale_cost(productId);
+  }
+
+  public getDailyBillsBreakdown(): OperationalCosts {
+    return JSON.parse(this.wasm.get_daily_bills_breakdown_json()) as OperationalCosts;
+  }
+
+  public finishDay() {
+    this.wasm.finish_day();
+    this.flushSync(true);
   }
 
   public getPriceDemandFactor(
@@ -374,7 +461,6 @@ export class GameStore {
     const s = this.state;
     return MISSIONS.filter(
       (m) =>
-        m.chapter <= s.storyChapter &&
         !s.claimedMissions.includes(m.id) &&
         this.getMissionProgress(m.metric) >= m.target,
     );
@@ -425,7 +511,10 @@ export class GameStore {
       this.state.viralBoostTimer = tel[12];
       this.state.sessionPaused = tel[13] >= 0.5;
       this.state.soundEnabled = tel[14] >= 0.5;
-      this.state.storyChapter = tel[16] as GameState['storyChapter'];
+      const tier = Math.max(0, Math.min(3, Math.round(tel[16]))) as LifeTier;
+      this.state.lifeTier = tier;
+      this.state.lifeStage = LIFE_STAGES_BY_TIER[tier];
+      this.state.storyChapter = tier as StoryChapter;
       this.state.propertyStage = tel[17] as GameState['propertyStage'];
       const wCode = Math.round(tel[18]);
       this.state.weather = wCode === 0 ? 'sunny' : wCode === 1 ? 'cloudy' : wCode === 2 ? 'rain' : 'hot';
@@ -499,7 +588,10 @@ export class GameStore {
   }
 
   public restockProduct(productId: string, amount: number, silent = false): boolean {
-    const ok = this.wasm.restock_product(productId, amount, silent);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 0xffff_ffff) return false;
+    const cleanQty = Math.floor(amount);
+    if (cleanQty <= 0) return false;
+    const ok = this.wasm.restock_product(productId, cleanQty, silent);
     this.flushSync(ok);
     return ok;
   }
@@ -546,6 +638,47 @@ export class GameStore {
     if (ok) {
       this.cb.onCinematicAction?.({ kind: 'plot_bought', targetId: plotId });
       this.save();
+    }
+    return ok;
+  }
+
+  // ==================== ACTIVE 7 KAVLING ACTIONS ====================
+
+  public restockPlot(plotId: string, qty: number): boolean {
+    if (!Number.isFinite(qty) || qty <= 0 || qty > 0xffff_ffff) return false;
+    const cleanQty = Math.floor(qty);
+    if (cleanQty <= 0) return false;
+    const ok = this.wasm.restock_plot(plotId, cleanQty);
+    this.flushSync(ok);
+    return ok;
+  }
+
+  public setPlotPrice(plotId: string, mult: number): boolean {
+    const ok = this.wasm.set_plot_price(plotId, mult);
+    this.flushSync(ok);
+    return ok;
+  }
+
+  public assignPlotStaff(plotId: string): boolean {
+    const ok = this.wasm.assign_plot_staff(plotId);
+    this.flushSync(ok);
+    if (ok) {
+      this.cb.onCinematicAction?.({ kind: 'plot_action', targetId: plotId });
+    }
+    return ok;
+  }
+
+  public servePlotCustomer(plotId: string): boolean {
+    const ok = this.wasm.serve_plot_customer(plotId);
+    this.flushSync(ok);
+    return ok;
+  }
+
+  public resolvePlotStory(plotId: string, choiceId: string): boolean {
+    const ok = this.wasm.resolve_plot_story(plotId, choiceId);
+    this.flushSync(ok);
+    if (ok) {
+      this.cb.onCinematicAction?.({ kind: 'plot_action', targetId: plotId });
     }
     return ok;
   }
@@ -623,9 +756,26 @@ export class GameStore {
   }
 
   public tradeMarket(assetId: string, qty: number): boolean {
-    const ok = this.wasm.trade_market(assetId, qty);
+    if (!Number.isFinite(qty) || Math.abs(qty) > 0x7fff_ffff) return false;
+    const cleanDelta = Math.trunc(qty);
+    if (cleanDelta === 0) return false;
+    const ok = this.wasm.trade_market(assetId, cleanDelta);
     this.flushSync(ok);
     return ok;
+  }
+
+  public buyMarketAsset(assetId: string, qty: number): boolean {
+    if (!Number.isFinite(qty) || qty <= 0 || qty > 0x7fff_ffff) return false;
+    const cleanQty = Math.floor(qty);
+    if (cleanQty <= 0) return false;
+    return this.tradeMarket(assetId, cleanQty);
+  }
+
+  public sellMarketAsset(assetId: string, qty: number): boolean {
+    if (!Number.isFinite(qty) || qty <= 0 || qty > 0x7fff_ffff) return false;
+    const cleanQty = Math.floor(qty);
+    if (cleanQty <= 0) return false;
+    return this.tradeMarket(assetId, -cleanQty);
   }
 
   public takeLoan(offerId: string): boolean {
@@ -703,6 +853,9 @@ export class GameStore {
         case 'dramaSpawned':
           this.cb.onDramaSpawned?.(ev.data);
           break;
+        case 'lifeStageAdvanced':
+          this.cb.onLifeStageAdvanced?.(ev.data.stage, ev.data.tier);
+          break;
         case 'chapterUnlocked':
           this.cb.onChapterUnlocked?.(ev.data);
           break;
@@ -716,8 +869,11 @@ export class GameStore {
   /** Resolves a Drama Warga event and immediately removes it from active view + persists via auto-save. */
   public resolveDramaEvent(uid: string, choiceIndex: number): string | null {
     const before = this.state.events.find((e) => e.uid === uid);
-    this.wasm.resolve_drama_event(uid, choiceIndex);
+    const ok = this.wasm.resolve_drama_event(uid, choiceIndex);
     this.flushSync(true);
+    if (!ok) {
+      return null;
+    }
     const resolvedObj = this.state.events.find((e) => e.uid === uid);
     const summary = resolvedObj?.resolutionText ?? before?.choices[choiceIndex]?.hint ?? 'Drama selesai ditangani.';
     this.save();

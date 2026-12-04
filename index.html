@@ -3,10 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
     <title>Juragan Kawasan — Merintis dari Rp 0 di Distrik Kalibaru</title>
     <meta
       name="description"
-      content="Simulator bisnis Nusantara mulai dari Rp 0: layani pelanggan di Gerobak Pak Harjo, bangun Warung Tenda, Ruko 3 Lantai, hingga 7 Kavling Distrik Kalibaru."
+      content="Simulator kehidupan dan usaha Nusantara mulai dari Rp 0: mulai dari rumah dan warung kecil di samping rumah, kelola kasbon, tempo, pengamen, hingga 7 kavling aktif di Distrik Kalibaru."
     />
     <meta name="theme-color" content="#1B5E4B" />
     <link
@@ -22,177 +23,280 @@
     />
   </head>
   <body>
-    <div id="app" class="app">
+    <div id="app" class="app relative size-full overflow-hidden">
       <!-- Viewport Kawasan -->
-      <main class="scene-shell" aria-label="Area permainan Distrik Kalibaru">
-        <div id="canvas-wrap" class="canvas-wrap">
+      <main class="scene-shell relative size-full overflow-clip" aria-label="Area permainan Distrik Kalibaru">
+        <div id="canvas-wrap" class="canvas-wrap absolute inset-0">
           <canvas
             id="game-canvas"
             tabindex="0"
+            class="block size-full cursor-grab touch-none outline-none active:cursor-grabbing"
             aria-label="Peta Distrik Kalibaru. Seret putar kamera, gulir zoom, klik pembeli untuk melayani."
           ></canvas>
-          <div id="world-labels" class="world-labels"></div>
-          <div id="floating-fx" class="floating-fx" aria-hidden="true"></div>
-          <div id="hover-tooltip" class="hover-tooltip" hidden></div>
+          <div id="world-labels" class="world-labels pointer-events-none absolute inset-0 overflow-hidden"></div>
+          <div id="floating-fx" class="floating-fx pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true"></div>
+          <div
+            id="hover-tooltip"
+            class="hover-tooltip pointer-events-none fixed top-0 left-0 z-40 flex max-w-[230px] flex-col gap-0.5 rounded-[11px] border border-white/15 bg-[#121c18]/93 px-2.5 py-1.5 text-white shadow-[0_10px_24px_rgba(0,0,0,0.25)]"
+            hidden
+          ></div>
         </div>
 
         <!-- Boot Splash -->
-        <div id="boot-splash" class="boot-splash" role="status" aria-live="polite">
-          <div class="boot-card">
-            <div class="boot-badge" aria-hidden="true">🛒</div>
-            <p class="boot-title">JURAGAN KAWASAN</p>
-            <p class="boot-sub">Menyiapkan Distrik Kalibaru…</p>
-            <div class="boot-bar">
-              <div id="boot-bar-fill" class="boot-bar-fill"></div>
+        <div
+          id="boot-splash"
+          class="boot-splash fixed inset-0 z-50 grid place-items-center bg-[#143d30]/92 backdrop-blur-md transition-[opacity,visibility] duration-300"
+          role="status"
+          aria-live="polite"
+        >
+          <div class="boot-card w-[90%] max-w-[320px] rounded-3xl bg-[var(--paper-solid)] px-8 py-6 text-center shadow-[0_22px_50px_rgba(0,0,0,0.32)]">
+            <div class="boot-badge mb-2.5 text-5xl leading-none" aria-hidden="true">🛒</div>
+            <p class="boot-title m-0 font-[var(--font-display)] text-[1.45rem] tracking-[0.02em] text-[var(--emerald-ink)]">JURAGAN KAWASAN</p>
+            <p class="boot-sub mt-1.5 mb-4 text-[0.8125rem] text-[var(--ink-muted)]">Menyiapkan Distrik Kalibaru…</p>
+            <div class="boot-bar h-2 overflow-hidden rounded-full bg-[var(--paper-warm)]">
+              <div id="boot-bar-fill" class="boot-bar-fill h-full w-full rounded-full bg-gradient-to-r from-green-600 to-amber-500"></div>
             </div>
           </div>
         </div>
 
         <!-- Offline Banner -->
-        <div id="offline-banner" class="offline-banner" role="alert" hidden>
+        <div
+          id="offline-banner"
+          class="offline-banner fixed top-16 left-1/2 z-40 -translate-x-1/2 rounded-full border border-red-300/60 bg-red-900/95 px-4 py-1.5 text-xs font-bold text-white shadow-lg"
+          role="alert"
+          hidden
+        >
           <span>📡 Koneksi terputus • Progres aman tersimpan, simulasi dijeda sementara</span>
         </div>
 
         <!-- Cinematic Video Overlay (Letterbox + Caption + Skip) -->
-        <div id="cinematic-stage" class="cinematic-stage" aria-live="polite" hidden>
-          <div class="cinematic-bar cinematic-bar-top" aria-hidden="true"></div>
-          <button type="button" id="btn-cinematic-skip" class="cinematic-skip-btn" aria-label="Lewati animasi video">
+        <div
+          id="cinematic-stage"
+          class="cinematic-stage pointer-events-none fixed inset-0 z-[45] flex flex-col justify-between"
+          aria-live="polite"
+          hidden
+        >
+          <div class="cinematic-bar cinematic-bar-top h-[clamp(28px,6.5vh,58px)] w-full shrink-0 bg-[#080d12]" aria-hidden="true"></div>
+          <button
+            type="button"
+            id="btn-cinematic-skip"
+            class="cinematic-skip-btn pointer-events-auto absolute top-[max(10px,env(safe-area-inset-top,0px))] right-[max(14px,env(safe-area-inset-right,0px))] z-[2] min-h-10 cursor-pointer rounded-full border-[1.5px] border-emerald-400 bg-[#0f2920] px-3.5 py-1.5 font-sans text-[0.8125rem] font-extrabold text-white shadow-[0_8px_24px_rgba(0,0,0,0.38)] hover:bg-[#174133]"
+            aria-label="Lewati animasi video"
+          >
             Lewati ⏭
           </button>
-          <div class="cinematic-caption-wrap">
-            <div class="cinematic-caption-card">
-              <span id="cinematic-kicker" class="cinematic-kicker">SELAMAT DATANG</span>
-              <strong id="cinematic-title" class="cinematic-title">Juragan Kawasan</strong>
-              <p id="cinematic-caption" class="cinematic-caption"></p>
-              <ul id="cinematic-details" class="cinematic-details" hidden></ul>
-              <div class="cinematic-progress-track" aria-hidden="true">
-                <span id="cinematic-progress-fill" class="cinematic-progress-fill" style="width: 0%"></span>
+          <div class="cinematic-caption-wrap mt-auto flex justify-center px-3.5 pb-3">
+            <div class="cinematic-caption-card flex w-[min(460px,100%)] flex-col gap-1 rounded-2xl border-[1.5px] border-[#f4c451]/72 bg-[#0b1612] px-3.5 py-2.5 text-slate-50 shadow-[0_16px_40px_rgba(0,0,0,0.42)]">
+              <span id="cinematic-kicker" class="cinematic-kicker font-mono text-[0.72rem] font-extrabold tracking-[0.06em] text-yellow-300 uppercase">SELAMAT DATANG</span>
+              <strong id="cinematic-title" class="cinematic-title font-[var(--font-display)] text-base text-white">Juragan Kawasan</strong>
+              <p id="cinematic-caption" class="cinematic-caption m-0 text-[0.8125rem] leading-snug text-slate-200"></p>
+              <ul id="cinematic-details" class="cinematic-details m-0 mt-1 flex list-none flex-wrap gap-1.5 p-0" hidden></ul>
+              <div class="cinematic-progress-track mt-1 h-1 w-full overflow-hidden rounded-full bg-white/15" aria-hidden="true">
+                <span id="cinematic-progress-fill" class="cinematic-progress-fill block h-full rounded-full bg-gradient-to-r from-emerald-400 to-amber-400 transition-[width] duration-75 linear" style="width: 0%"></span>
               </div>
             </div>
           </div>
-          <div class="cinematic-bar cinematic-bar-bottom" aria-hidden="true"></div>
+          <div class="cinematic-bar cinematic-bar-bottom h-[clamp(28px,6.5vh,58px)] w-full shrink-0 bg-[#080d12]" aria-hidden="true"></div>
         </div>
 
         <!-- Serene, Decluttered Adaptive HUD -->
-        <div id="hud-layer" class="hud-layer">
+        <div
+          id="hud-layer"
+          class="hud-layer pointer-events-none absolute inset-0 z-20 grid min-w-0 min-h-0 grid-rows-[auto_minmax(0,1fr)_auto] gap-2.5 pt-[max(10px,env(safe-area-inset-top,0px))] pr-[max(14px,env(safe-area-inset-right,0px))] pb-[max(12px,env(safe-area-inset-bottom,0px))] pl-[max(14px,env(safe-area-inset-left,0px))] laptop:gap-2 laptop:pt-[max(8px,env(safe-area-inset-top,0px))] laptop:pr-[max(10px,env(safe-area-inset-right,0px))] laptop:pb-[max(10px,env(safe-area-inset-bottom,0px))] laptop:pl-[max(10px,env(safe-area-inset-left,0px))] mobile:gap-1.5 mobile:pt-[max(6px,env(safe-area-inset-top,0px))] mobile:pr-[max(8px,env(safe-area-inset-right,0px))] mobile:pb-[max(6px,env(safe-area-inset-bottom,0px))] mobile:pl-[max(8px,env(safe-area-inset-left,0px))] desktop:gap-3 desktop:pt-[max(14px,env(safe-area-inset-top,0px))] desktop:pr-[max(20px,env(safe-area-inset-right,0px))] desktop:pb-[max(14px,env(safe-area-inset-bottom,0px))] desktop:pl-[max(20px,env(safe-area-inset-left,0px))]"
+        >
           <!-- Row 1: Single-Row Frosted Topbar -->
-          <header id="hud-top" class="hud-top">
-            <div class="topbar">
+          <header id="hud-top" class="hud-top pointer-events-none flex min-w-0 flex-col items-center gap-2">
+            <div class="topbar pointer-events-auto flex w-[min(1040px,100%)] flex-nowrap items-center justify-between gap-x-2.5 gap-y-2 rounded-[18px] border-[1.5px] border-[var(--border-strong)] bg-[var(--paper)] px-3 py-1.5 shadow-[var(--shadow-soft)] contain-layout desktop:w-[min(1140px,100%)] desktop:px-3 desktop:py-[7px] laptop:gap-x-2 laptop:gap-y-1.5 laptop:px-2 laptop:py-[5px] mobile:flex-wrap mobile:gap-1.5 mobile:rounded-[15px] mobile:px-2 mobile:py-1.5 compact:gap-[5px] compact:px-[7px] compact:py-[5px]">
               <!-- Brand Emblem -->
-              <button type="button" id="btn-signboard" class="signboard" aria-label="Info usaha dan level">
-                <span class="signboard-row">
-                  <span id="hud-biz-name" class="signboard-name">Gerobak Kalibaru</span>
-                  <span id="hud-level" class="signboard-lv">Lv 1</span>
+              <button
+                type="button"
+                id="btn-signboard"
+                class="signboard flex shrink-0 cursor-pointer flex-col justify-center gap-0.5 rounded-[13px] border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-left text-[var(--ink)] shadow-[var(--shadow-card)] transition duration-150 hover:-translate-y-px hover:border-[var(--emerald)] mobile:order-1 mobile:min-h-10 mobile:px-[9px] mobile:py-1 compact:min-h-9 compact:px-[7px] compact:py-1"
+                aria-label="Info usaha dan level"
+              >
+                <span class="signboard-row flex items-center gap-1.5">
+                  <span id="hud-biz-name" class="signboard-name font-[var(--font-display)] text-[0.84rem] font-bold leading-tight whitespace-nowrap text-[var(--ink)] max-[860px]:text-[0.78rem] mobile:text-[0.75rem] compact:text-[0.7rem]">Warung Kalibaru</span>
+                  <span id="hud-level" class="signboard-lv shrink-0 rounded-md bg-[var(--emerald)] px-1.5 py-0.5 font-mono text-[0.72rem] font-bold text-white compact:px-[5px] compact:py-[1px] compact:text-[0.7rem]">Lv 1</span>
                 </span>
-                <span class="xp-bar" aria-hidden="true">
-                  <span id="hud-xp-fill" class="xp-bar-fill" style="width: 0%"></span>
+                <span class="xp-bar block h-1 min-w-[78px] overflow-hidden rounded-full bg-[var(--paper-warm)] mobile:min-w-[64px]" aria-hidden="true">
+                  <span id="hud-xp-fill" class="xp-bar-fill block h-full rounded-full bg-gradient-to-r from-[var(--emerald)] to-[var(--amber)] transition-[width] duration-300" style="width: 0%"></span>
                 </span>
               </button>
 
               <!-- Core Vitals (Clean, Scannable) -->
-              <div class="topbar-metrics">
-                <button type="button" id="btn-finance-chip" class="hud-money-btn" aria-label="Kas tunai dan keuangan">
+              <div class="topbar-metrics flex min-w-0 flex-nowrap items-center gap-1.5 mobile:order-3 mobile:w-full mobile:justify-between mobile:border-t mobile:border-[var(--border)] mobile:pt-[5px]">
+                <button
+                  type="button"
+                  id="btn-finance-chip"
+                  class="hud-money-btn inline-flex min-h-[34px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--amber)] bg-[var(--amber-soft)] px-2.5 py-1 text-[var(--ink)] shadow-[var(--shadow-card)] transition duration-150 hover:-translate-y-px max-[860px]:px-2 max-[860px]:py-[5px] mobile:min-h-9 mobile:px-[9px] mobile:py-[5px]"
+                  aria-label="Kas tunai dan keuangan"
+                >
                   <span class="vital-icon" aria-hidden="true">💰</span>
-                  <span id="hud-cash" class="money-main">Rp 0</span>
+                  <span id="hud-cash" class="money-main font-mono text-[0.82rem] font-extrabold whitespace-nowrap text-[var(--ink)] max-[860px]:text-[0.78rem]">Rp 0</span>
                 </button>
 
-                <button type="button" id="btn-rep" class="chip-pill" title="Reputasi &amp; Peringkat" aria-label="Reputasi dan peringkat">
+                <button
+                  type="button"
+                  id="btn-rep"
+                  class="chip-pill inline-flex min-h-[34px] shrink-0 cursor-pointer items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 font-mono text-[0.78rem] font-bold whitespace-nowrap text-[var(--ink)] shadow-[var(--shadow-card)] transition duration-150 hover:-translate-y-px hover:border-[var(--emerald)] mobile:min-h-9 mobile:px-2 mobile:py-[5px] mobile:text-[0.74rem]"
+                  title="Reputasi &amp; Peringkat"
+                  aria-label="Reputasi dan peringkat"
+                >
                   <span aria-hidden="true">⭐</span>
                   <span id="hud-rep">50</span>
                 </button>
 
-                <div class="day-clock" id="hud-clock-wrap" title="Waktu Distrik Kalibaru">
+                <div
+                  class="day-clock inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 font-mono text-[0.78rem] font-bold whitespace-nowrap text-[var(--ink)] shadow-[var(--shadow-card)] max-[860px]:px-2 max-[860px]:py-[5px] max-[860px]:text-[0.74rem] mobile:min-h-9 mobile:px-2 mobile:py-[5px] mobile:text-[0.74rem]"
+                  id="hud-clock-wrap"
+                  title="Waktu Distrik Kalibaru"
+                >
                   <span id="hud-weather-icon" class="weather-icon" aria-hidden="true">☀️</span>
-                  <span id="hud-date" class="hud-date">H1</span>
-                  <span class="clock-sep" aria-hidden="true">·</span>
+                  <span id="hud-date" class="hud-date mobile:hidden">H1</span>
+                  <span class="clock-sep mobile:hidden" aria-hidden="true">·</span>
                   <span id="hud-clock" class="day-clock-time">07:00</span>
                 </div>
 
-                <span id="hud-presence-pill" class="presence-pill" title="Auto-save aktif — progres tersimpan otomatis">
-                  <span class="presence-dot" aria-hidden="true"></span>
+                <span
+                  id="hud-presence-pill"
+                  class="presence-pill inline-flex min-h-[30px] shrink-0 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[0.72rem] font-bold whitespace-nowrap text-[var(--ink-muted)] max-[860px]:hidden"
+                  title="Auto-save aktif — progres tersimpan otomatis"
+                >
+                  <span class="presence-dot size-2 rounded-full bg-emerald-500" aria-hidden="true"></span>
                   <span id="hud-presence-label">Tersimpan</span>
                 </span>
               </div>
 
               <!-- Compact Right Controls -->
-              <div class="topbar-right">
-                <button type="button" id="btn-map-switcher-kalibaru" class="map-switch-pill" title="Pindah Peta Kota (Kalibaru / Situbondo)" aria-label="Pindah peta kota">
-                  🗺️ <span class="hide-mobile">Peta</span>
+              <div class="topbar-right flex shrink-0 items-center gap-1.5 mobile:order-2 mobile:gap-[5px] compact:gap-[3px]">
+                <button
+                  type="button"
+                  id="btn-map-switcher-kalibaru"
+                  class="map-switch-pill inline-flex min-h-[var(--target-size)] cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-[var(--emerald)] bg-[var(--emerald-soft)] px-2.5 py-1 font-sans text-[0.78rem] font-bold whitespace-nowrap text-[var(--emerald-ink)] transition duration-150 hover:-translate-y-px hover:bg-[var(--emerald)] hover:text-white compact:min-w-9 compact:min-h-9 compact:justify-center compact:px-1.5 compact:text-[0.92rem]"
+                  title="Pindah Peta Kota (Kalibaru / Situbondo)"
+                  aria-label="Pindah peta kota"
+                >
+                  🗺️ <span class="hide-mobile mobile:hidden">Peta</span>
                 </button>
-                <button type="button" id="btn-music" class="icon-pill is-on" title="Musik Latar" aria-label="Toggle musik latar" aria-pressed="true">🎵</button>
-                <button type="button" id="btn-sound" class="icon-pill hide-mobile" title="Efek Suara" aria-label="Toggle efek suara" aria-pressed="true">🔊</button>
-                <button type="button" id="btn-notif" class="icon-pill bell-btn" title="Drama Warga" aria-label="Drama Warga">
-                  🔔<span id="hud-notif-badge" class="pill-badge" hidden>0</span>
+                <button
+                  type="button"
+                  id="btn-music"
+                  class="icon-pill is-on relative grid min-h-[var(--target-size)] min-w-[var(--target-size)] cursor-pointer place-items-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-base text-[var(--ink)] shadow-[var(--shadow-card)] transition duration-150 hover:-translate-y-px hover:border-[var(--emerald)] pointer-coarse:min-w-10 pointer-coarse:min-h-10 mobile:min-w-10 mobile:min-h-10 compact:min-w-9 compact:min-h-9 compact:text-[0.92rem]"
+                  title="Musik Latar"
+                  aria-label="Toggle musik latar"
+                  aria-pressed="true"
+                >🎵</button>
+                <button
+                  type="button"
+                  id="btn-sound"
+                  class="icon-pill hide-mobile relative grid min-h-[var(--target-size)] min-w-[var(--target-size)] cursor-pointer place-items-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-base text-[var(--ink)] shadow-[var(--shadow-card)] transition duration-150 hover:-translate-y-px hover:border-[var(--emerald)] pointer-coarse:min-w-10 pointer-coarse:min-h-10 mobile:hidden"
+                  title="Efek Suara"
+                  aria-label="Toggle efek suara"
+                  aria-pressed="true"
+                >🔊</button>
+                <button
+                  type="button"
+                  id="btn-voice"
+                  class="icon-pill is-on hide-mobile relative grid min-h-[var(--target-size)] min-w-[var(--target-size)] cursor-pointer place-items-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-base text-[var(--ink)] shadow-[var(--shadow-card)] transition duration-150 hover:-translate-y-px hover:border-[var(--emerald)] pointer-coarse:min-w-10 pointer-coarse:min-h-10 mobile:hidden"
+                  title="Suara Dialog Indonesia"
+                  aria-label="Toggle suara dialog Indonesia"
+                  aria-pressed="true"
+                >🗣️</button>
+                <button
+                  type="button"
+                  id="btn-notif"
+                  class="icon-pill bell-btn relative grid min-h-[var(--target-size)] min-w-[var(--target-size)] cursor-pointer place-items-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-base text-[var(--ink)] shadow-[var(--shadow-card)] transition duration-150 hover:-translate-y-px hover:border-[var(--emerald)] pointer-coarse:min-w-10 pointer-coarse:min-h-10 mobile:min-w-10 mobile:min-h-10 compact:min-w-9 compact:min-h-9 compact:text-[0.92rem]"
+                  title="Drama Warga"
+                  aria-label="Drama Warga"
+                >
+                  🔔<span id="hud-notif-badge" class="pill-badge absolute -top-1 -right-1 grid min-w-[18px] h-[18px] place-items-center rounded-full border-2 border-[var(--paper-solid)] bg-[var(--red)] px-1 font-mono text-[0.65rem] font-extrabold text-white" hidden>0</span>
                 </button>
-                <button type="button" id="btn-menu-top" class="icon-pill" data-panel="menu" title="Pengaturan" aria-label="Pengaturan">⚙️</button>
+                <button
+                  type="button"
+                  id="btn-menu-top"
+                  class="icon-pill relative grid min-h-[var(--target-size)] min-w-[var(--target-size)] cursor-pointer place-items-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-base text-[var(--ink)] shadow-[var(--shadow-card)] transition duration-150 hover:-translate-y-px hover:border-[var(--emerald)] pointer-coarse:min-w-10 pointer-coarse:min-h-10 mobile:min-w-10 mobile:min-h-10 compact:min-w-9 compact:min-h-9 compact:text-[0.92rem]"
+                  data-panel="menu"
+                  title="Pengaturan"
+                  aria-label="Pengaturan"
+                >⚙️</button>
               </div>
             </div>
 
             <!-- Mobile-Only Ergonomic Quick Strip (Target & Antrean) -->
-            <div id="mobile-quick-bar" class="mobile-quick-bar" aria-label="Ringkasan target dan antrean">
+            <div id="mobile-quick-bar" class="mobile-quick-bar pointer-events-auto hidden w-full gap-1.5 mobile:flex" aria-label="Ringkasan target dan antrean">
               <button
                 type="button"
                 id="btn-mobile-quest"
-                class="mobile-quick-pill"
+                class="mobile-quick-pill flex flex-1 min-w-0 min-h-10 cursor-pointer items-center justify-between gap-1.5 rounded-[13px] border border-[var(--border-strong)] bg-[var(--paper)] px-2.5 py-1.5 text-[0.78rem] font-bold text-[var(--ink)] shadow-[var(--shadow-card)]"
                 aria-expanded="false"
                 aria-controls="quest-guide"
               >
                 <span aria-hidden="true">🎯</span>
-                <span id="mobile-quest-label" class="mobile-quick-text">Bab 0 • 0/5</span>
-                <span class="mobile-quick-chev" aria-hidden="true">▾</span>
+                <span id="mobile-quest-label" class="mobile-quick-text flex-1 text-left leading-tight">Awal • 0/5</span>
+                <span class="mobile-quick-chev transition-transform duration-150" aria-hidden="true">▾</span>
               </button>
               <button
                 type="button"
                 id="btn-mobile-queue"
-                class="mobile-quick-pill"
+                class="mobile-quick-pill flex flex-1 min-w-0 min-h-10 cursor-pointer items-center justify-between gap-1.5 rounded-[13px] border border-[var(--border-strong)] bg-[var(--paper)] px-2.5 py-1.5 text-[0.78rem] font-bold text-[var(--ink)] shadow-[var(--shadow-card)]"
                 aria-expanded="false"
                 aria-controls="queue-strip"
               >
                 <span aria-hidden="true">🧾</span>
-                <span class="mobile-quick-text">Antrean</span>
-                <span id="mobile-queue-badge" class="mobile-quick-badge">0</span>
+                <span class="mobile-quick-text flex-1 text-left">Antrean</span>
+                <span id="mobile-queue-badge" class="mobile-quick-badge grid min-w-[22px] h-[22px] place-items-center rounded-full bg-[var(--paper-warm)] px-1.5 font-mono text-[0.7rem] font-extrabold text-[var(--ink)]">0</span>
               </button>
             </div>
             <!-- Beginner 3-Step Auto-Dismiss Guide Pill -->
-            <div id="onboarding-pill" class="onboarding-pill" role="status" aria-live="polite" hidden>
-              <span id="onboarding-badge" class="onboarding-badge">Panduan 1/3</span>
-              <span id="onboarding-text" class="onboarding-text">Klik balon pembeli di depan gerobak!</span>
+            <div
+              id="onboarding-pill"
+              class="onboarding-pill pointer-events-auto flex max-w-[min(680px,100%)] items-center gap-2 rounded-full border border-emerald-400/50 bg-[#0f2920]/94 px-3 py-1.5 text-white shadow-[var(--shadow-soft)] mobile:flex-wrap mobile:gap-1.5 mobile:rounded-[14px] mobile:px-2.5 mobile:py-[7px]"
+              role="status"
+              aria-live="polite"
+              hidden
+            >
+              <span id="onboarding-badge" class="onboarding-badge shrink-0 rounded-full bg-emerald-500/25 px-2 py-0.5 font-mono text-[0.7rem] font-extrabold text-emerald-300">Langkah 1/3</span>
+              <span id="onboarding-text" class="onboarding-text text-xs leading-snug text-slate-100 mobile:basis-full mobile:text-[0.76rem]">Dekati antrean di warung samping rumah lalu tekan [E]!</span>
               <button type="button" id="btn-onboarding-go" class="btn btn-primary btn-xs">Lihat Pembeli</button>
-              <button type="button" id="btn-onboarding-close" class="onboarding-close" aria-label="Tutup panduan">✕</button>
+              <button type="button" id="btn-onboarding-close" class="onboarding-close grid min-w-[26px] min-h-[26px] shrink-0 cursor-pointer place-items-center rounded-full border border-white/35 bg-transparent text-xs font-extrabold text-white" aria-label="Tutup panduan">✕</button>
             </div>
           </header>
 
           <!-- Row 2: Airy Side Controls (Open Center Viewport!) -->
-          <div class="hud-mid">
+          <div class="hud-mid pointer-events-none flex min-w-0 min-h-0 items-start justify-between gap-3 mobile:flex-col mobile:items-stretch mobile:justify-start">
             <!-- Slim Single-Objective Target Card -->
-            <aside id="quest-guide" class="quest-guide" aria-label="Target aktif">
-              <div class="quest-head">
-                <div class="quest-chapter-meta">
-                  <span id="quest-chapter-pill" class="quest-chapter-pill">Bab 0</span>
-                  <strong id="quest-chapter-title" class="quest-chapter-title">Rupiah Pertama</strong>
+            <aside
+              id="quest-guide"
+              class="quest-guide pointer-events-auto w-[214px] max-h-full shrink-0 overflow-y-auto rounded-[var(--radius-lg)] border-[1.5px] border-[var(--border-strong)] bg-[var(--paper)] px-[11px] py-[9px] shadow-[var(--shadow-soft)] contain-layout desktop:w-[244px] desktop:px-3 desktop:py-2.5 laptop:w-[222px] laptop:px-2.5 laptop:py-2 mobile:hidden mobile:w-full mobile:max-w-full mobile:px-3 mobile:py-2.5"
+              aria-label="Target aktif"
+            >
+              <div class="quest-head flex items-center justify-between gap-2">
+                <div class="quest-chapter-meta flex min-w-0 items-center gap-1.5">
+                  <span id="quest-chapter-pill" class="quest-chapter-pill shrink-0 rounded-md bg-[var(--emerald)] px-[7px] py-[2px] font-mono text-[0.7rem] font-extrabold text-white">Awal</span>
+                  <strong id="quest-chapter-title" class="quest-chapter-title font-[var(--font-display)] text-[0.85rem] leading-[1.2] text-balance text-[var(--ink)]">Warung Samping Rumah</strong>
                 </div>
                 <button
                   type="button"
                   id="btn-quest-toggle"
-                  class="quest-toggle"
+                  class="quest-toggle grid min-w-[26px] min-h-[26px] shrink-0 cursor-pointer place-items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] font-extrabold text-[var(--ink)] pointer-coarse:min-w-10 pointer-coarse:min-h-10"
                   aria-expanded="true"
                   aria-controls="quest-body"
                   aria-label="Perkecil atau tampilkan target"
                 >▾</button>
               </div>
-              <div id="quest-body" class="quest-body">
-                <div class="quest-next-card">
-                  <div class="quest-top-row">
-                    <span id="quest-next-kicker" class="quest-kicker">🎯 Target</span>
-                    <span id="quest-next-stat" class="quest-mini-stat">0 / 5</span>
+              <div id="quest-body" class="quest-body mt-2">
+                <div class="quest-next-card flex flex-col gap-1.5 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-2">
+                  <div class="quest-top-row flex items-center justify-between gap-1.5 text-[0.72rem] font-bold">
+                    <span id="quest-next-kicker" class="quest-kicker text-[var(--emerald-ink)]">🎯 Target</span>
+                    <span id="quest-next-stat" class="quest-mini-stat font-mono text-[var(--ink-muted)]">0 / 5</span>
                   </div>
-                  <div class="quest-mini-bar">
-                    <span id="quest-next-fill" class="quest-mini-fill" style="width: 0%"></span>
+                  <div class="quest-mini-bar h-1.5 overflow-hidden rounded-full bg-[var(--paper-warm)]">
+                    <span id="quest-next-fill" class="quest-mini-fill block h-full rounded-full bg-[var(--emerald)] transition-[width] duration-250" style="width: 0%"></span>
                   </div>
-                  <ul id="quest-points" class="quest-points">
+                  <ul id="quest-points" class="quest-points m-0 list-disc space-y-0.5 pl-4 text-[0.73rem] leading-snug text-[var(--ink-muted)]">
                     <li>Layani 5 pembeli di antrean</li>
                   </ul>
-                  <button type="button" id="btn-quest-cta" class="btn btn-primary btn-xs quest-cta-full">
+                  <button type="button" id="btn-quest-cta" class="btn btn-primary btn-xs quest-cta-full w-full">
                     Lihat Antrean
                   </button>
                 </div>
@@ -200,266 +304,328 @@
             </aside>
 
             <!-- Compact Collapsed-By-Default Customer Queue Pill (buyers are clicked directly in the world!) -->
-            <aside id="queue-strip" class="queue-strip is-collapsed" aria-label="Antrean pembeli">
-              <div id="queue-strip-head" class="queue-strip-head">
-                <strong class="queue-strip-title">🧾 Antrean</strong>
-                <div class="queue-strip-head-right">
+            <aside
+              id="queue-strip"
+              class="queue-strip is-collapsed pointer-events-auto flex max-h-full w-[228px] shrink-0 flex-col gap-2 overflow-y-auto rounded-[var(--radius-lg)] border-[1.5px] border-[var(--border-strong)] bg-[var(--paper)] px-[11px] py-[9px] shadow-[var(--shadow-soft)] laptop:px-2.5 laptop:py-2 mobile:hidden mobile:w-full mobile:max-w-full mobile:px-3 mobile:py-2.5"
+              aria-label="Antrean pembeli"
+            >
+              <div id="queue-strip-head" class="queue-strip-head flex items-center justify-between gap-2">
+                <strong class="queue-strip-title font-[var(--font-display)] text-[0.84rem] text-[var(--ink)]">🧾 Antrean</strong>
+                <div class="queue-strip-head-right flex items-center gap-1.5">
                   <span id="queue-count-pill" class="mini-badge badge-emerald">0</span>
                   <button
                     type="button"
                     id="btn-queue-toggle"
-                    class="quest-toggle"
+                    class="quest-toggle grid min-w-[26px] min-h-[26px] shrink-0 cursor-pointer place-items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] font-extrabold text-[var(--ink)] pointer-coarse:min-w-10 pointer-coarse:min-h-10"
                     aria-expanded="false"
                     aria-controls="queue-strip-body"
                     aria-label="Tampilkan atau sembunyikan daftar antrean"
                   >▸</button>
                 </div>
               </div>
-              <div id="queue-strip-body" class="queue-strip-body">
-                <div id="queue-list" class="queue-list"></div>
+              <div id="queue-strip-body" class="queue-strip-body flex flex-col gap-1.5">
+                <div id="queue-list" class="queue-list flex flex-col gap-1.5"></div>
                 <div id="queue-consign-slot"></div>
               </div>
             </aside>
           </div>
 
           <!-- Row 3: Mini NPC Speech Card + Unified 5-Button Floating Command Dock -->
-          <div class="hud-bottom">
+          <div class="hud-bottom pointer-events-none flex min-w-0 flex-col items-center gap-2">
             <!-- Ultra-Compact Mini NPC Speech Card -->
-            <section id="cutscene-overlay" class="cutscene-overlay" aria-label="Dialog NPC" hidden>
-              <div class="cutscene-head">
-                <div id="cutscene-avatar" class="cutscene-avatar" aria-hidden="true">👴</div>
-                <div class="cutscene-meta">
-                  <div class="cutscene-title-row">
-                    <strong id="cutscene-speaker" class="cutscene-speaker">Pak Harjo</strong>
-                    <span id="cutscene-badge" class="cutscene-badge">Bab 0/5</span>
+            <section
+              id="cutscene-overlay"
+              class="cutscene-overlay pointer-events-auto flex w-[min(376px,calc(100vw-24px))] flex-col gap-1.5 rounded-2xl border-[1.5px] border-[var(--emerald)] bg-[var(--paper-strong)] px-3 py-[9px] shadow-[0_14px_34px_rgba(14,28,22,0.28)] contain-layout"
+              aria-label="Dialog NPC"
+              hidden
+            >
+              <div class="cutscene-head flex items-center gap-2">
+                <div id="cutscene-avatar" class="cutscene-avatar grid size-[34px] shrink-0 place-items-center rounded-[10px] border-[1.5px] border-[var(--emerald)] bg-[var(--emerald-soft)] text-[1.15rem]" aria-hidden="true">👴</div>
+                <div class="cutscene-meta flex min-w-0 flex-1 flex-col gap-px">
+                  <div class="cutscene-title-row flex flex-wrap items-center gap-1.5">
+                    <strong id="cutscene-speaker" class="cutscene-speaker font-[var(--font-display)] text-[0.9rem] text-[var(--ink)]">Pak Harjo</strong>
+                    <span id="cutscene-badge" class="cutscene-badge rounded-full bg-[var(--emerald-soft)] px-1.5 py-px font-mono text-[0.72rem] font-extrabold text-[var(--emerald-ink)] uppercase">Rumah &amp; Warung</span>
                   </div>
-                  <span id="cutscene-role" class="cutscene-role" hidden></span>
+                  <span id="cutscene-role" class="cutscene-role text-[0.7rem] text-[var(--ink-muted)]" hidden></span>
                 </div>
-                <button type="button" id="btn-cutscene-skip" class="cutscene-close-btn" aria-label="Tutup dialog">✕</button>
+                <button type="button" id="btn-cutscene-skip" class="cutscene-close-btn grid min-w-[28px] min-h-[28px] shrink-0 cursor-pointer place-items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[0.78rem] font-extrabold text-[var(--ink)]" aria-label="Tutup dialog">✕</button>
               </div>
-              <p id="cutscene-text" class="cutscene-text"></p>
-              <div class="cutscene-footer">
-                <span id="cutscene-step" class="cutscene-step">1 / 1</span>
+              <p id="cutscene-text" class="cutscene-text m-0 select-text text-[0.8125rem] leading-[1.4] text-[var(--ink)]"></p>
+              <div class="cutscene-footer flex items-center justify-between gap-2">
+                <span id="cutscene-step" class="cutscene-step truncate font-mono text-[0.72rem] text-[var(--ink-muted)]">1 / 1</span>
                 <button type="button" id="btn-cutscene-next" class="btn btn-primary btn-xs">OK 🚀</button>
               </div>
             </section>
 
             <!-- Unified 5-Slot Command Dock (Consistent Across Mobile, Tablet, Laptop & Desktop!) -->
-            <nav class="dock" aria-label="Navigasi utama">
-              <button type="button" class="dock-btn dock-btn-primary" data-panel="pos">
-                <span class="dock-icon" aria-hidden="true">🧾</span>
-                <span class="dock-label">Kasir</span>
-                <span id="badge-lowstock" class="dock-badge" hidden>!</span>
+            <nav class="dock pointer-events-auto flex items-center justify-center gap-2 rounded-[20px] border-[1.5px] border-[var(--border-strong)] bg-[var(--paper-strong)] p-1.5 shadow-[var(--shadow-soft)] mobile:w-full mobile:gap-[5px] mobile:rounded-2xl mobile:px-1.5 mobile:py-[5px]" aria-label="Navigasi utama">
+              <button
+                type="button"
+                class="dock-btn dock-btn-primary relative flex min-w-[78px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-[13px] border border-[var(--emerald)] bg-[var(--emerald)] px-3.5 py-1.5 text-white transition duration-150 hover:-translate-y-0.5 hover:bg-[var(--emerald-hover)] active:scale-95 laptop:min-w-[72px] laptop:px-2.5 laptop:py-1.5 mobile:flex-1 mobile:min-w-0 mobile:min-h-[52px] mobile:rounded-xl mobile:px-0.5 mobile:py-[5px]"
+                data-panel="pos"
+              >
+                <span class="dock-icon text-[1.22rem] leading-none mobile:text-[1.1rem]" aria-hidden="true">🧾</span>
+                <span class="dock-label text-[0.75rem] font-extrabold tracking-tight whitespace-nowrap mobile:text-[0.7rem]">Kasir</span>
+                <span id="badge-lowstock" class="dock-badge absolute top-1 right-1 grid min-w-[18px] h-[18px] place-items-center rounded-full border-2 border-[var(--paper-solid)] bg-[var(--red)] px-1 font-mono text-[0.65rem] font-extrabold text-white mobile:top-0.5 mobile:right-0.5" hidden>!</span>
               </button>
-              <button type="button" class="dock-btn" data-panel="shop">
-                <span class="dock-icon" aria-hidden="true">🛒</span>
-                <span class="dock-label">Grosir</span>
+              <button
+                type="button"
+                class="dock-btn relative flex min-w-[78px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-[13px] border border-transparent bg-transparent px-3.5 py-1.5 text-[var(--ink)] transition duration-150 hover:-translate-y-0.5 hover:border-[var(--emerald)] hover:bg-[var(--emerald-soft)] aria-[pressed=true]:bg-[var(--emerald-soft)] aria-[pressed=true]:border-[var(--emerald)] active:scale-95 laptop:min-w-[72px] laptop:px-2.5 laptop:py-1.5 mobile:flex-1 mobile:min-w-0 mobile:min-h-[52px] mobile:rounded-xl mobile:px-0.5 mobile:py-[5px]"
+                data-panel="shop"
+              >
+                <span class="dock-icon text-[1.22rem] leading-none mobile:text-[1.1rem]" aria-hidden="true">🛒</span>
+                <span class="dock-label text-[0.75rem] font-extrabold tracking-tight whitespace-nowrap mobile:text-[0.7rem]">Grosir</span>
               </button>
-              <button type="button" class="dock-btn" data-panel="stalls">
-                <span class="dock-icon" aria-hidden="true">🏗️</span>
-                <span class="dock-label">Lapak</span>
+              <button
+                type="button"
+                class="dock-btn relative flex min-w-[78px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-[13px] border border-transparent bg-transparent px-3.5 py-1.5 text-[var(--ink)] transition duration-150 hover:-translate-y-0.5 hover:border-[var(--emerald)] hover:bg-[var(--emerald-soft)] aria-[pressed=true]:bg-[var(--emerald-soft)] aria-[pressed=true]:border-[var(--emerald)] active:scale-95 laptop:min-w-[72px] laptop:px-2.5 laptop:py-1.5 mobile:flex-1 mobile:min-w-0 mobile:min-h-[52px] mobile:rounded-xl mobile:px-0.5 mobile:py-[5px]"
+                data-panel="stalls"
+              >
+                <span class="dock-icon text-[1.22rem] leading-none mobile:text-[1.1rem]" aria-hidden="true">🏗️</span>
+                <span class="dock-label text-[0.75rem] font-extrabold tracking-tight whitespace-nowrap mobile:text-[0.7rem]">Lapak</span>
               </button>
-              <button type="button" class="dock-btn" data-panel="missions">
-                <span class="dock-icon" aria-hidden="true">📖</span>
-                <span class="dock-label">Misi</span>
-                <span id="badge-missions" class="dock-badge" hidden>0</span>
+              <button
+                type="button"
+                class="dock-btn relative flex min-w-[78px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-[13px] border border-transparent bg-transparent px-3.5 py-1.5 text-[var(--ink)] transition duration-150 hover:-translate-y-0.5 hover:border-[var(--emerald)] hover:bg-[var(--emerald-soft)] aria-[pressed=true]:bg-[var(--emerald-soft)] aria-[pressed=true]:border-[var(--emerald)] active:scale-95 laptop:min-w-[72px] laptop:px-2.5 laptop:py-1.5 mobile:flex-1 mobile:min-w-0 mobile:min-h-[52px] mobile:rounded-xl mobile:px-0.5 mobile:py-[5px]"
+                data-panel="missions"
+              >
+                <span class="dock-icon text-[1.22rem] leading-none mobile:text-[1.1rem]" aria-hidden="true">📖</span>
+                <span class="dock-label text-[0.75rem] font-extrabold tracking-tight whitespace-nowrap mobile:text-[0.7rem]">Misi</span>
+                <span id="badge-missions" class="dock-badge absolute top-1 right-1 grid min-w-[18px] h-[18px] place-items-center rounded-full border-2 border-[var(--paper-solid)] bg-[var(--red)] px-1 font-mono text-[0.65rem] font-extrabold text-white mobile:top-0.5 mobile:right-0.5" hidden>0</span>
               </button>
               <button
                 type="button"
                 id="btn-more-menu"
-                class="dock-btn dock-btn-more"
+                class="dock-btn dock-btn-more relative flex min-w-[78px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-[13px] border border-transparent bg-[var(--paper-warm)] px-3.5 py-1.5 text-[var(--ink)] transition duration-150 hover:-translate-y-0.5 hover:border-[var(--emerald)] hover:bg-[var(--emerald-soft)] aria-[pressed=true]:bg-[var(--emerald-soft)] aria-[pressed=true]:border-[var(--emerald)] active:scale-95 laptop:min-w-[72px] laptop:px-2.5 laptop:py-1.5 mobile:flex-1 mobile:min-w-0 mobile:min-h-[52px] mobile:rounded-xl mobile:px-0.5 mobile:py-[5px]"
                 aria-label="Buka menu kawasan dan aksi cepat"
               >
-                <span class="dock-icon" aria-hidden="true">☰</span>
-                <span class="dock-label">Menu</span>
-                <span id="badge-more-menu" class="dock-badge" hidden>0</span>
+                <span class="dock-icon text-[1.22rem] leading-none mobile:text-[1.1rem]" aria-hidden="true">☰</span>
+                <span class="dock-label text-[0.75rem] font-extrabold tracking-tight whitespace-nowrap mobile:text-[0.7rem]">Menu</span>
+                <span id="badge-more-menu" class="dock-badge absolute top-1 right-1 grid min-w-[18px] h-[18px] place-items-center rounded-full border-2 border-[var(--paper-solid)] bg-[var(--red)] px-1 font-mono text-[0.65rem] font-extrabold text-white mobile:top-0.5 mobile:right-0.5" hidden>0</span>
               </button>
             </nav>
           </div>
         </div>
 
         <!-- Dedicated HUD Layer for Map 2: Alun-Alun Situbondo -->
-        <div id="situbondo-hud-layer" class="hud-layer situbondo-hud-layer" hidden></div>
+        <div
+          id="situbondo-hud-layer"
+          class="hud-layer situbondo-hud-layer pointer-events-none absolute inset-0 z-20 grid min-w-0 min-h-0 grid-rows-[auto_minmax(0,1fr)_auto] gap-2.5 pt-[max(10px,env(safe-area-inset-top,0px))] pr-[max(14px,env(safe-area-inset-right,0px))] pb-[max(12px,env(safe-area-inset-bottom,0px))] pl-[max(14px,env(safe-area-inset-left,0px))] laptop:gap-2 laptop:pt-[max(8px,env(safe-area-inset-top,0px))] laptop:pr-[max(10px,env(safe-area-inset-right,0px))] laptop:pb-[max(10px,env(safe-area-inset-bottom,0px))] laptop:pl-[max(10px,env(safe-area-inset-left,0px))] mobile:gap-1.5 mobile:pt-[max(6px,env(safe-area-inset-top,0px))] mobile:pr-[max(8px,env(safe-area-inset-right,0px))] mobile:pb-[max(6px,env(safe-area-inset-bottom,0px))] mobile:pl-[max(8px,env(safe-area-inset-left,0px))] desktop:gap-3 desktop:pt-[max(14px,env(safe-area-inset-top,0px))] desktop:pr-[max(20px,env(safe-area-inset-right,0px))] desktop:pb-[max(14px,env(safe-area-inset-bottom,0px))] desktop:pl-[max(20px,env(safe-area-inset-left,0px))]"
+          hidden
+        ></div>
       </main>
 
       <!-- Mandatory Anti-AFK Away Report Modal -->
-      <dialog id="away-report-dialog" class="away-dialog" closedby="none" aria-labelledby="away-modal-title">
-        <div class="away-header">
-          <span class="away-header-icon" aria-hidden="true">⏱️</span>
+      <dialog
+        id="away-report-dialog"
+        class="away-dialog m-auto w-[min(470px,calc(100dvw-24px))] overflow-hidden rounded-[var(--radius-xl)] border-2 border-[var(--amber)] bg-[var(--paper-solid)] p-0 text-[var(--ink)] shadow-[0_30px_70px_rgba(10,18,16,0.56)] open:flex open:flex-col"
+        closedby="none"
+        aria-labelledby="away-modal-title"
+      >
+        <div class="away-header flex items-center gap-3 bg-gradient-to-br from-amber-900 to-amber-700 px-[18px] py-4 text-white">
+          <span class="away-header-icon text-[2.1rem] leading-none" aria-hidden="true">⏱️</span>
           <div>
-            <h1 id="away-modal-title">Lapak Dijeda Saat Ditinggal</h1>
-            <p id="away-modal-reason">Progres aman tersimpan • Fair-play aktif</p>
+            <h1 id="away-modal-title" class="m-0 font-[var(--font-display)] text-[1.15rem] font-bold">Lapak Dijeda Saat Ditinggal</h1>
+            <p id="away-modal-reason" class="m-0 text-xs text-amber-100">Progres aman tersimpan • Fair-play aktif</p>
           </div>
         </div>
-        <div class="away-body">
-          <div class="away-timer-box">
-            <span class="away-timer-label">Durasi Tidak Aktif</span>
-            <strong id="away-duration-value" class="away-timer-value">30 menit 00 detik</strong>
+        <div class="away-body flex flex-col gap-3 p-[18px]">
+          <div class="away-timer-box flex items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5">
+            <span class="away-timer-label text-xs font-semibold text-[var(--ink-muted)]">Durasi Tidak Aktif</span>
+            <strong id="away-duration-value" class="away-timer-value font-mono text-sm font-extrabold text-[var(--amber-ink)]">30 menit 00 detik</strong>
           </div>
-          <div class="away-fairplay-grid">
-            <div class="away-stat is-zero">
-              <span>Laba Offline</span>
-              <strong>+Rp 0</strong>
+          <div class="away-fairplay-grid grid grid-cols-2 gap-2.5">
+            <div class="away-stat is-zero flex flex-col gap-0.5 rounded-xl border border-[var(--amber)]/50 bg-[var(--amber-soft)] p-2.5 text-center">
+              <span class="text-[0.72rem] text-[var(--ink-muted)]">Laba Offline</span>
+              <strong class="font-mono text-sm font-extrabold text-[var(--amber-ink)]">+Rp 0</strong>
             </div>
-            <div class="away-stat">
-              <span>Kas Tersimpan</span>
-              <strong id="away-cash-value">Rp 0</strong>
+            <div class="away-stat flex flex-col gap-0.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-2.5 text-center">
+              <span class="text-[0.72rem] text-[var(--ink-muted)]">Kas Tersimpan</span>
+              <strong id="away-cash-value" class="font-mono text-sm font-extrabold text-[var(--emerald-ink)]">Rp 0</strong>
             </div>
           </div>
-          <ul class="point-list">
+          <ul class="point-list m-0 list-disc space-y-1 pl-4 text-xs text-[var(--ink-muted)]">
             <li>Progres usaha &amp; stok tersimpan otomatis</li>
             <li>Penjualan berjalan lagi saat kamu klik tombol di bawah</li>
           </ul>
-          <button type="button" id="btn-away-resume" class="btn btn-primary away-resume-btn" autofocus>
+          <button type="button" id="btn-away-resume" class="btn btn-primary away-resume-btn w-full justify-center py-2.5 text-sm" autofocus>
             ▶️ Lanjut Berjualan
           </button>
         </div>
       </dialog>
 
       <!-- Native Modal Dialog for Business Panels -->
-      <dialog id="panel-dialog" class="panel-dialog" closedby="any" aria-labelledby="panel-title">
-        <span class="sheet-handle" aria-hidden="true"></span>
-        <div class="panel-header">
-          <div class="panel-title-group">
-            <span id="panel-icon" class="panel-icon" aria-hidden="true">🧾</span>
-            <div>
-              <h1 id="panel-title" class="panel-title">Panel</h1>
-              <p id="panel-subtitle" class="panel-subtitle"></p>
+      <dialog
+        id="panel-dialog"
+        class="panel-dialog m-auto w-[min(820px,calc(100dvw-24px))] max-h-[min(86dvh,760px)] overflow-hidden rounded-[var(--radius-xl)] border-[1.5px] border-[var(--border-strong)] bg-[var(--paper-solid)] p-0 text-[var(--ink)] shadow-[0_28px_65px_rgba(8,20,16,0.45)] open:flex open:flex-col desktop:w-[min(880px,calc(100dvw-32px))] desktop:max-h-[min(86dvh,800px)] mobile:mt-auto mobile:mb-0 mobile:mx-0 mobile:w-dvw mobile:max-w-dvw mobile:max-h-[88dvh] mobile:rounded-t-[22px] mobile:rounded-b-none mobile:border-x-0 mobile:border-b-0 mobile:pb-[env(safe-area-inset-bottom,0px)]"
+        closedby="any"
+        aria-labelledby="panel-title"
+      >
+        <span class="sheet-handle mx-auto mt-2 mb-1 hidden h-[5px] w-[42px] shrink-0 rounded-full bg-slate-400/40 mobile:block" aria-hidden="true"></span>
+        <div class="panel-header flex items-center justify-between gap-3 bg-gradient-to-br from-[#175c48] to-[#21765d] px-[18px] py-3.5 text-white mobile:px-3.5 mobile:pt-2.5 mobile:pb-3">
+          <div class="panel-title-group flex min-w-0 items-center gap-2.5">
+            <span id="panel-icon" class="panel-icon shrink-0 text-[1.65rem] leading-none" aria-hidden="true">🧾</span>
+            <div class="min-w-0">
+              <h1 id="panel-title" class="panel-title m-0 font-[var(--font-display)] text-[1.1rem] font-bold leading-tight text-white">Panel</h1>
+              <p id="panel-subtitle" class="panel-subtitle m-0 text-xs text-emerald-100/90"></p>
             </div>
           </div>
-          <button type="button" id="panel-close" class="panel-close" aria-label="Tutup panel">✕</button>
+          <button type="button" id="panel-close" class="panel-close grid min-w-8 min-h-8 shrink-0 cursor-pointer place-items-center rounded-full border border-white/25 bg-white/15 font-extrabold text-white transition hover:bg-white/25 mobile:min-w-11 mobile:min-h-11 pointer-coarse:min-w-10 pointer-coarse:min-h-10" aria-label="Tutup panel">✕</button>
         </div>
-        <div id="panel-body" class="panel-body"></div>
+        <div id="panel-body" class="panel-body @container flex-1 select-text overflow-y-auto overscroll-contain [scrollbar-gutter:stable] px-[18px] pt-4 pb-5 mobile:px-3.5 mobile:pt-3.5 mobile:pb-5"></div>
       </dialog>
 
       <!-- Unified Quick Menu Sheet (All Screens: Mobile, Tablet, Laptop & Desktop) -->
-      <dialog id="more-menu-dialog" class="more-dialog" closedby="any" aria-labelledby="more-dialog-title">
-        <span class="sheet-handle" aria-hidden="true"></span>
-        <div class="panel-header">
-          <div class="panel-title-group">
-            <span class="panel-icon" aria-hidden="true">🧭</span>
-            <div>
-              <h1 id="more-dialog-title" class="panel-title">Menu Kawasan</h1>
-              <p class="panel-subtitle">Aksi cepat &amp; semua fitur Distrik Kalibaru</p>
+      <dialog
+        id="more-menu-dialog"
+        class="more-dialog m-auto w-[min(560px,calc(100dvw-24px))] max-h-[min(86dvh,760px)] overflow-hidden rounded-[var(--radius-xl)] border-[1.5px] border-[var(--border-strong)] bg-[var(--paper-solid)] p-0 text-[var(--ink)] shadow-[0_28px_65px_rgba(8,20,16,0.45)] open:flex open:flex-col mobile:mt-auto mobile:mb-0 mobile:mx-0 mobile:w-dvw mobile:max-w-dvw mobile:max-h-[88dvh] mobile:rounded-t-[22px] mobile:rounded-b-none mobile:border-x-0 mobile:border-b-0 mobile:pb-[env(safe-area-inset-bottom,0px)]"
+        closedby="any"
+        aria-labelledby="more-dialog-title"
+      >
+        <span class="sheet-handle mx-auto mt-2 mb-1 hidden h-[5px] w-[42px] shrink-0 rounded-full bg-slate-400/40 mobile:block" aria-hidden="true"></span>
+        <div class="panel-header flex items-center justify-between gap-3 bg-gradient-to-br from-[#175c48] to-[#21765d] px-[18px] py-3.5 text-white mobile:px-3.5 mobile:pt-2.5 mobile:pb-3">
+          <div class="panel-title-group flex min-w-0 items-center gap-2.5">
+            <span class="panel-icon shrink-0 text-[1.65rem] leading-none" aria-hidden="true">🧭</span>
+            <div class="min-w-0">
+              <h1 id="more-dialog-title" class="panel-title m-0 font-[var(--font-display)] text-[1.1rem] font-bold leading-tight text-white">Menu Kawasan</h1>
+              <p class="panel-subtitle m-0 text-xs text-emerald-100/90">Aksi cepat &amp; semua fitur Distrik Kalibaru</p>
             </div>
           </div>
-          <button type="button" id="more-menu-close" class="panel-close" aria-label="Tutup menu">✕</button>
+          <button type="button" id="more-menu-close" class="panel-close grid min-w-8 min-h-8 shrink-0 cursor-pointer place-items-center rounded-full border border-white/25 bg-white/15 font-extrabold text-white transition hover:bg-white/25 mobile:min-w-11 mobile:min-h-11 pointer-coarse:min-w-10 pointer-coarse:min-h-10" aria-label="Tutup menu">✕</button>
         </div>
-        <div class="more-dialog-body">
-          <div class="more-quick-actions">
-            <button type="button" class="promo-pill more-action-btn" data-quick-action="flash-sale">
+        <div class="more-dialog-body flex flex-col gap-3 overflow-y-auto overscroll-contain px-4 pt-3.5 pb-[18px]">
+          <div class="more-quick-actions grid grid-cols-2 gap-2">
+            <button type="button" class="promo-pill more-action-btn inline-flex min-h-[42px] items-center justify-center gap-1.5 text-[0.78rem]" data-quick-action="flash-sale">
               ⚡ <span id="more-flash-label">Promo 2x</span>
             </button>
-            <button type="button" class="promo-pill promo-restock more-action-btn" data-quick-action="restock-all">
+            <button type="button" class="promo-pill promo-restock more-action-btn inline-flex min-h-[42px] items-center justify-center gap-1.5 text-[0.78rem]" data-quick-action="restock-all">
               📦 <span id="more-restock-label">Kulakan Cepat</span>
             </button>
-            <button type="button" class="btn more-action-btn" data-quick-action="camera-reset">
+            <button type="button" class="btn more-action-btn inline-flex min-h-[42px] items-center justify-center gap-1.5 text-[0.78rem]" data-quick-action="camera-reset">
               🎥 Reset Kamera
             </button>
-            <button type="button" class="btn more-action-btn" data-quick-action="replay-intro">
+            <button type="button" class="btn more-action-btn inline-flex min-h-[42px] items-center justify-center gap-1.5 text-[0.78rem]" data-quick-action="replay-intro">
               🎬 Video Panduan
             </button>
-            <button type="button" class="btn more-action-btn" data-quick-action="toggle-music">
+            <button type="button" class="btn more-action-btn inline-flex min-h-[42px] items-center justify-center gap-1.5 text-[0.78rem]" data-quick-action="toggle-music">
               <span id="more-music-label">🎵 Musik: Aktif</span>
             </button>
+            <button type="button" class="btn more-action-btn inline-flex min-h-[42px] items-center justify-center gap-1.5 text-[0.78rem]" data-quick-action="toggle-voice">
+              <span id="more-voice-label">🗣️ Suara ID: Aktif</span>
+            </button>
           </div>
-          <div class="more-nav-grid">
-            <button type="button" class="more-nav-item" data-more-panel="events">
-              <span class="more-nav-icon" aria-hidden="true">💬</span>
-              <strong>Drama Warga</strong>
-              <small>Kabar &amp; pilihan aktif</small>
-              <span id="badge-more-events" class="dock-badge" hidden>0</span>
+          <div class="more-nav-grid grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-[9px] mobile:grid-cols-2">
+            <button type="button" class="more-nav-item relative flex min-h-[66px] cursor-pointer flex-col items-start justify-center gap-0.5 rounded-[14px] border-[1.5px] border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 text-left text-[var(--ink)] shadow-[var(--shadow-card)] transition duration-150 hover:-translate-y-px hover:border-[var(--emerald)] hover:bg-[var(--emerald-soft)] active:scale-[0.98]" data-more-panel="events">
+              <span class="more-nav-icon mb-0.5 text-xl leading-[1.1]" aria-hidden="true">💬</span>
+              <strong class="text-[0.8125rem] leading-tight">Drama &amp; Pengamen</strong>
+              <small class="text-[0.7rem] text-[var(--ink-muted)]">Kabar warga &amp; saweran</small>
+              <span id="badge-more-events" class="dock-badge absolute top-1 right-1 grid min-w-[18px] h-[18px] place-items-center rounded-full border-2 border-[var(--paper-solid)] bg-[var(--red)] px-1 font-mono text-[0.65rem] font-extrabold text-white" hidden>0</span>
             </button>
-            <button type="button" class="more-nav-item" data-more-panel="finance">
-              <span class="more-nav-icon" aria-hidden="true">💵</span>
-              <strong>Keuangan</strong>
-              <small>Kas, aset &amp; omzet</small>
+            <button type="button" class="more-nav-item relative flex min-h-[66px] cursor-pointer flex-col items-start justify-center gap-0.5 rounded-[14px] border-[1.5px] border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 text-left text-[var(--ink)] shadow-[var(--shadow-card)] transition duration-150 hover:-translate-y-px hover:border-[var(--emerald)] hover:bg-[var(--emerald-soft)] active:scale-[0.98]" data-more-panel="finance">
+              <span class="more-nav-icon mb-0.5 text-xl leading-[1.1]" aria-hidden="true">💵</span>
+              <strong class="text-[0.8125rem] leading-tight">Keuangan &amp; Kasbon</strong>
+              <small class="text-[0.7rem] text-[var(--ink-muted)]">Kas, tagihan &amp; buku kasbon</small>
             </button>
-            <button type="button" class="more-nav-item" data-more-panel="leaderboard">
-              <span class="more-nav-icon" aria-hidden="true">🏆</span>
-              <strong>Peringkat</strong>
-              <small>Taipan Distrik</small>
+            <button type="button" class="more-nav-item relative flex min-h-[66px] cursor-pointer flex-col items-start justify-center gap-0.5 rounded-[14px] border-[1.5px] border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 text-left text-[var(--ink)] shadow-[var(--shadow-card)] transition duration-150 hover:-translate-y-px hover:border-[var(--emerald)] hover:bg-[var(--emerald-soft)] active:scale-[0.98]" data-more-panel="leaderboard">
+              <span class="more-nav-icon mb-0.5 text-xl leading-[1.1]" aria-hidden="true">🏆</span>
+              <strong class="text-[0.8125rem] leading-tight">Peringkat</strong>
+              <small class="text-[0.7rem] text-[var(--ink-muted)]">Pengusaha Kalibaru</small>
             </button>
-            <button type="button" class="more-nav-item" data-more-panel="partners" data-min-chapter="2" hidden>
-              <span class="more-nav-icon" aria-hidden="true">👨‍🍳</span>
-              <strong>Kru &amp; Mitra</strong>
-              <small>Bantu racik antrean</small>
-              <span id="badge-more-partners" class="dock-badge" hidden>0</span>
+            <button type="button" class="more-nav-item relative flex min-h-[66px] cursor-pointer flex-col items-start justify-center gap-0.5 rounded-[14px] border-[1.5px] border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 text-left text-[var(--ink)] shadow-[var(--shadow-card)] transition duration-150 hover:-translate-y-px hover:border-[var(--emerald)] hover:bg-[var(--emerald-soft)] active:scale-[0.98]" data-more-panel="partners">
+              <span class="more-nav-icon mb-0.5 text-xl leading-[1.1]" aria-hidden="true">👨‍🍳</span>
+              <strong class="text-[0.8125rem] leading-tight">Kru &amp; Mitra</strong>
+              <small class="text-[0.7rem] text-[var(--ink-muted)]">Bantu racik antrean</small>
+              <span id="badge-more-partners" class="dock-badge absolute top-1 right-1 grid min-w-[18px] h-[18px] place-items-center rounded-full border-2 border-[var(--paper-solid)] bg-[var(--red)] px-1 font-mono text-[0.65rem] font-extrabold text-white" hidden>0</span>
             </button>
-            <button type="button" class="more-nav-item" data-more-panel="facilities" data-min-chapter="2" hidden>
-              <span class="more-nav-icon" aria-hidden="true">🛠️</span>
-              <strong>Fasilitas</strong>
-              <small>Wi-Fi, QRIS &amp; CCTV</small>
+            <button type="button" class="more-nav-item relative flex min-h-[66px] cursor-pointer flex-col items-start justify-center gap-0.5 rounded-[14px] border-[1.5px] border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 text-left text-[var(--ink)] shadow-[var(--shadow-card)] transition duration-150 hover:-translate-y-px hover:border-[var(--emerald)] hover:bg-[var(--emerald-soft)] active:scale-[0.98]" data-more-panel="facilities">
+              <span class="more-nav-icon mb-0.5 text-xl leading-[1.1]" aria-hidden="true">🛠️</span>
+              <strong class="text-[0.8125rem] leading-tight">Fasilitas</strong>
+              <small class="text-[0.7rem] text-[var(--ink-muted)]">Wi-Fi, QRIS &amp; CCTV</small>
             </button>
-            <button type="button" class="more-nav-item" data-more-panel="decor" data-min-chapter="2" hidden>
-              <span class="more-nav-icon" aria-hidden="true">✨</span>
-              <strong>Hias Kawasan</strong>
-              <small>Tema &amp; maskot</small>
+            <button type="button" class="more-nav-item relative flex min-h-[66px] cursor-pointer flex-col items-start justify-center gap-0.5 rounded-[14px] border-[1.5px] border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 text-left text-[var(--ink)] shadow-[var(--shadow-card)] transition duration-150 hover:-translate-y-px hover:border-[var(--emerald)] hover:bg-[var(--emerald-soft)] active:scale-[0.98]" data-more-panel="decor">
+              <span class="more-nav-icon mb-0.5 text-xl leading-[1.1]" aria-hidden="true">✨</span>
+              <strong class="text-[0.8125rem] leading-tight">Hias Kawasan</strong>
+              <small class="text-[0.7rem] text-[var(--ink-muted)]">Tema &amp; maskot</small>
             </button>
-            <button type="button" class="more-nav-item" data-more-panel="loans" data-min-chapter="2" hidden>
-              <span class="more-nav-icon" aria-hidden="true">💳</span>
-              <strong>Pinjaman</strong>
-              <small>Modal ekspansi</small>
+            <button type="button" class="more-nav-item relative flex min-h-[66px] cursor-pointer flex-col items-start justify-center gap-0.5 rounded-[14px] border-[1.5px] border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 text-left text-[var(--ink)] shadow-[var(--shadow-card)] transition duration-150 hover:-translate-y-px hover:border-[var(--emerald)] hover:bg-[var(--emerald-soft)] active:scale-[0.98]" data-more-panel="loans">
+              <span class="more-nav-icon mb-0.5 text-xl leading-[1.1]" aria-hidden="true">💳</span>
+              <strong class="text-[0.8125rem] leading-tight">Pinjaman</strong>
+              <small class="text-[0.7rem] text-[var(--ink-muted)]">Koperasi, KUR &amp; modal</small>
             </button>
-            <button type="button" class="more-nav-item" data-more-panel="invest" data-min-chapter="4" hidden>
-              <span class="more-nav-icon" aria-hidden="true">📈</span>
-              <strong>Pasar Modal</strong>
-              <small>Saham &amp; dividen</small>
+            <button type="button" class="more-nav-item relative flex min-h-[66px] cursor-pointer flex-col items-start justify-center gap-0.5 rounded-[14px] border-[1.5px] border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 text-left text-[var(--ink)] shadow-[var(--shadow-card)] transition duration-150 hover:-translate-y-px hover:border-[var(--emerald)] hover:bg-[var(--emerald-soft)] active:scale-[0.98]" data-more-panel="invest">
+              <span class="more-nav-icon mb-0.5 text-xl leading-[1.1]" aria-hidden="true">📈</span>
+              <strong class="text-[0.8125rem] leading-tight">Investasi</strong>
+              <small class="text-[0.7rem] text-[var(--ink-muted)]">Emas, deposito &amp; saham</small>
             </button>
-            <button type="button" class="more-nav-item" data-more-panel="info">
-              <span class="more-nav-icon" aria-hidden="true">🏪</span>
-              <strong>Info Usaha</strong>
-              <small>Ringkasan &amp; progres</small>
+            <button type="button" class="more-nav-item relative flex min-h-[66px] cursor-pointer flex-col items-start justify-center gap-0.5 rounded-[14px] border-[1.5px] border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 text-left text-[var(--ink)] shadow-[var(--shadow-card)] transition duration-150 hover:-translate-y-px hover:border-[var(--emerald)] hover:bg-[var(--emerald-soft)] active:scale-[0.98]" data-more-panel="info">
+              <span class="more-nav-icon mb-0.5 text-xl leading-[1.1]" aria-hidden="true">🏪</span>
+              <strong class="text-[0.8125rem] leading-tight">Info Usaha</strong>
+              <small class="text-[0.7rem] text-[var(--ink-muted)]">Ringkasan &amp; progres</small>
             </button>
-            <button type="button" class="more-nav-item" data-more-panel="menu">
-              <span class="more-nav-icon" aria-hidden="true">⚙️</span>
-              <strong>Pengaturan</strong>
-              <small>Musik, grafis &amp; save</small>
+            <button type="button" class="more-nav-item relative flex min-h-[66px] cursor-pointer flex-col items-start justify-center gap-0.5 rounded-[14px] border-[1.5px] border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 text-left text-[var(--ink)] shadow-[var(--shadow-card)] transition duration-150 hover:-translate-y-px hover:border-[var(--emerald)] hover:bg-[var(--emerald-soft)] active:scale-[0.98]" data-more-panel="menu">
+              <span class="more-nav-icon mb-0.5 text-xl leading-[1.1]" aria-hidden="true">⚙️</span>
+              <strong class="text-[0.8125rem] leading-tight">Pengaturan</strong>
+              <small class="text-[0.7rem] text-[var(--ink-muted)]">Musik, grafis &amp; save</small>
             </button>
           </div>
         </div>
       </dialog>
 
       <!-- Native Modal Dialog for Drama Events -->
-      <dialog id="event-dialog" class="event-dialog" closedby="closerequest" aria-labelledby="event-title">
-        <span class="sheet-handle" aria-hidden="true"></span>
-        <div id="event-dialog-inner" class="event-dialog-inner"></div>
+      <dialog
+        id="event-dialog"
+        class="event-dialog m-auto w-[min(460px,calc(100dvw-24px))] max-h-[min(86dvh,760px)] overflow-y-auto rounded-[var(--radius-xl)] border-2 border-[var(--amber)] bg-[var(--paper-solid)] p-0 text-[var(--ink)] shadow-[0_28px_65px_rgba(8,20,16,0.45)] open:block mobile:mt-auto mobile:mb-0 mobile:mx-0 mobile:w-dvw mobile:max-w-dvw mobile:max-h-[88dvh] mobile:rounded-t-[22px] mobile:rounded-b-none mobile:border-x-0 mobile:border-b-0 mobile:pb-[env(safe-area-inset-bottom,0px)]"
+        closedby="closerequest"
+        aria-labelledby="event-title"
+      >
+        <span class="sheet-handle mx-auto mt-2 mb-1 hidden h-[5px] w-[42px] shrink-0 rounded-full bg-slate-400/40 mobile:block" aria-hidden="true"></span>
+        <div id="event-dialog-inner" class="event-dialog-inner flex flex-col gap-3 p-[18px] mobile:p-3.5"></div>
       </dialog>
 
       <!-- Native Modal Dialog for Map 2: Alun-Alun Situbondo Panels -->
-      <dialog id="situbondo-dialog" class="panel-dialog" closedby="any" aria-labelledby="stb-dialog-title">
-        <span class="sheet-handle" aria-hidden="true"></span>
-        <div class="panel-header">
-          <div class="panel-title-group">
-            <span id="stb-dialog-icon" class="panel-icon" aria-hidden="true">🏛️</span>
-            <div>
-              <h1 id="stb-dialog-title" class="panel-title">Alun-Alun Situbondo</h1>
-              <p id="stb-dialog-subtitle" class="panel-subtitle"></p>
+      <dialog
+        id="situbondo-dialog"
+        class="panel-dialog m-auto w-[min(820px,calc(100dvw-24px))] max-h-[min(86dvh,760px)] overflow-hidden rounded-[var(--radius-xl)] border-[1.5px] border-[var(--border-strong)] bg-[var(--paper-solid)] p-0 text-[var(--ink)] shadow-[0_28px_65px_rgba(8,20,16,0.45)] open:flex open:flex-col desktop:w-[min(880px,calc(100dvw-32px))] desktop:max-h-[min(86dvh,800px)] mobile:mt-auto mobile:mb-0 mobile:mx-0 mobile:w-dvw mobile:max-w-dvw mobile:max-h-[88dvh] mobile:rounded-t-[22px] mobile:rounded-b-none mobile:border-x-0 mobile:border-b-0 mobile:pb-[env(safe-area-inset-bottom,0px)]"
+        closedby="any"
+        aria-labelledby="stb-dialog-title"
+      >
+        <span class="sheet-handle mx-auto mt-2 mb-1 hidden h-[5px] w-[42px] shrink-0 rounded-full bg-slate-400/40 mobile:block" aria-hidden="true"></span>
+        <div class="panel-header flex items-center justify-between gap-3 bg-gradient-to-br from-[#175c48] to-[#21765d] px-[18px] py-3.5 text-white mobile:px-3.5 mobile:pt-2.5 mobile:pb-3">
+          <div class="panel-title-group flex min-w-0 items-center gap-2.5">
+            <span id="stb-dialog-icon" class="panel-icon shrink-0 text-[1.65rem] leading-none" aria-hidden="true">🏛️</span>
+            <div class="min-w-0">
+              <h1 id="stb-dialog-title" class="panel-title m-0 font-[var(--font-display)] text-[1.1rem] font-bold leading-tight text-white">Alun-Alun Situbondo</h1>
+              <p id="stb-dialog-subtitle" class="panel-subtitle m-0 text-xs text-emerald-100/90"></p>
             </div>
           </div>
-          <button type="button" id="stb-dialog-close" class="panel-close" aria-label="Tutup panel Situbondo">✕</button>
+          <button type="button" id="stb-dialog-close" class="panel-close grid min-w-8 min-h-8 shrink-0 cursor-pointer place-items-center rounded-full border border-white/25 bg-white/15 font-extrabold text-white transition hover:bg-white/25 mobile:min-w-11 mobile:min-h-11 pointer-coarse:min-w-10 pointer-coarse:min-h-10" aria-label="Tutup panel Situbondo">✕</button>
         </div>
-        <div id="stb-dialog-body" class="panel-body"></div>
+        <div id="stb-dialog-body" class="panel-body @container flex-1 select-text overflow-y-auto overscroll-contain [scrollbar-gutter:stable] px-[18px] pt-4 pb-5 mobile:px-3.5 mobile:pt-3.5 mobile:pb-5"></div>
       </dialog>
 
       <!-- Multi-Map City Switcher Modal (Modern Web Guidance light-dismiss dialog) -->
-      <dialog id="map-switcher-dialog" class="panel-dialog map-switcher-dialog" closedby="any" aria-labelledby="map-switcher-title">
-        <span class="sheet-handle" aria-hidden="true"></span>
-        <div class="panel-header">
-          <div class="panel-title-group">
-            <span class="panel-icon" aria-hidden="true">🗺️</span>
-            <div>
-              <h1 id="map-switcher-title" class="panel-title">Pilih Peta Kota Nusantara</h1>
-              <p class="panel-subtitle">Progres setiap kota tersimpan terpisah — peta lama tetap utuh</p>
+      <dialog
+        id="map-switcher-dialog"
+        class="panel-dialog map-switcher-dialog m-auto w-[min(720px,calc(100dvw-24px))] max-h-[min(86dvh,760px)] overflow-hidden rounded-[var(--radius-xl)] border-[1.5px] border-[var(--border-strong)] bg-[var(--paper-solid)] p-0 text-[var(--ink)] shadow-[0_28px_65px_rgba(8,20,16,0.45)] open:flex open:flex-col mobile:mt-auto mobile:mb-0 mobile:mx-0 mobile:w-dvw mobile:max-w-dvw mobile:max-h-[88dvh] mobile:rounded-t-[22px] mobile:rounded-b-none mobile:border-x-0 mobile:border-b-0 mobile:pb-[env(safe-area-inset-bottom,0px)]"
+        closedby="any"
+        aria-labelledby="map-switcher-title"
+      >
+        <span class="sheet-handle mx-auto mt-2 mb-1 hidden h-[5px] w-[42px] shrink-0 rounded-full bg-slate-400/40 mobile:block" aria-hidden="true"></span>
+        <div class="panel-header flex items-center justify-between gap-3 bg-gradient-to-br from-[#175c48] to-[#21765d] px-[18px] py-3.5 text-white mobile:px-3.5 mobile:pt-2.5 mobile:pb-3">
+          <div class="panel-title-group flex min-w-0 items-center gap-2.5">
+            <span class="panel-icon shrink-0 text-[1.65rem] leading-none" aria-hidden="true">🗺️</span>
+            <div class="min-w-0">
+              <h1 id="map-switcher-title" class="panel-title m-0 font-[var(--font-display)] text-[1.1rem] font-bold leading-tight text-white">Pilih Peta Kota Nusantara</h1>
+              <p class="panel-subtitle m-0 text-xs text-emerald-100/90">Progres setiap kota tersimpan terpisah — peta lama tetap utuh</p>
             </div>
           </div>
-          <button type="button" id="map-switcher-close" class="panel-close" aria-label="Tutup pemilih peta">✕</button>
+          <button type="button" id="map-switcher-close" class="panel-close grid min-w-8 min-h-8 shrink-0 cursor-pointer place-items-center rounded-full border border-white/25 bg-white/15 font-extrabold text-white transition hover:bg-white/25 mobile:min-w-11 mobile:min-h-11 pointer-coarse:min-w-10 pointer-coarse:min-h-10" aria-label="Tutup pemilih peta">✕</button>
         </div>
-        <div id="map-switcher-list" class="panel-body"></div>
+        <div id="map-switcher-list" class="panel-body @container flex-1 select-text overflow-y-auto overscroll-contain [scrollbar-gutter:stable] px-[18px] pt-4 pb-5 mobile:px-3.5 mobile:pt-3.5 mobile:pb-5"></div>
       </dialog>
 
       <!-- Toast Notifications Region -->
-      <div id="toast-region" class="toast-region" role="region" aria-label="Notifikasi permainan"></div>
+      <div id="toast-region" class="toast-region pointer-events-none fixed right-3.5 bottom-[90px] z-50" role="region" aria-label="Notifikasi permainan"></div>
       <div id="sr-announcer" class="sr-only" aria-live="polite"></div>
     </div>
 

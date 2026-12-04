@@ -18,6 +18,16 @@ export class WasmGameStore {
         wasm.wasmgamestore_add_xp(this.__wbg_ptr, amount);
     }
     /**
+     * @param {string} order_id
+     * @returns {boolean}
+     */
+    approve_kasbon(order_id) {
+        const ptr0 = passStringToWasm0(order_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.wasmgamestore_approve_kasbon(this.__wbg_ptr, ptr0, len0);
+        return ret !== 0;
+    }
+    /**
      * @param {string} partner_id
      * @param {string | null} [stall_id]
      */
@@ -34,6 +44,16 @@ export class WasmGameStore {
             throw e;
         }
         wasm.wasmgamestore_assign_partner(this.__wbg_ptr, ptr0, len0, ptr1, len1);
+    }
+    /**
+     * @param {string} plot_id
+     * @returns {boolean}
+     */
+    assign_plot_staff(plot_id) {
+        const ptr0 = passStringToWasm0(plot_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.wasmgamestore_assign_plot_staff(this.__wbg_ptr, ptr0, len0);
+        return ret !== 0;
     }
     /**
      * @param {string} feature
@@ -100,6 +120,16 @@ export class WasmGameStore {
         return ret !== 0;
     }
     /**
+     * @param {string} entry_id
+     * @returns {boolean}
+     */
+    collect_kasbon(entry_id) {
+        const ptr0 = passStringToWasm0(entry_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.wasmgamestore_collect_kasbon(this.__wbg_ptr, ptr0, len0);
+        return ret !== 0;
+    }
+    /**
      * @param {number} amount
      */
     dev_set_cash(amount) {
@@ -126,6 +156,9 @@ export class WasmGameStore {
             wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
         }
     }
+    finish_day() {
+        wasm.wasmgamestore_finish_day(this.__wbg_ptr);
+    }
     /**
      * @returns {number}
      */
@@ -139,6 +172,21 @@ export class WasmGameStore {
     get_combo_multiplier() {
         const ret = wasm.wasmgamestore_get_combo_multiplier(this.__wbg_ptr);
         return ret;
+    }
+    /**
+     * @returns {string}
+     */
+    get_daily_bills_breakdown_json() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.wasmgamestore_get_daily_bills_breakdown_json(this.__wbg_ptr);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
     }
     /**
      * @returns {number}
@@ -159,6 +207,16 @@ export class WasmGameStore {
      */
     get_daily_upkeep() {
         const ret = wasm.wasmgamestore_get_daily_upkeep(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * @param {string} product_id
+     * @returns {number}
+     */
+    get_effective_wholesale_cost(product_id) {
+        const ptr0 = passStringToWasm0(product_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.wasmgamestore_get_effective_wholesale_cost(this.__wbg_ptr, ptr0, len0);
         return ret;
     }
     /**
@@ -287,6 +345,14 @@ export class WasmGameStore {
         return ret !== 0;
     }
     /**
+     * @param {string} beat_id
+     */
+    mark_beat_seen(beat_id) {
+        const ptr0 = passStringToWasm0(beat_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.wasmgamestore_mark_beat_seen(this.__wbg_ptr, ptr0, len0);
+    }
+    /**
      * @param {number} chapter
      */
     mark_chapter_seen(chapter) {
@@ -317,6 +383,14 @@ export class WasmGameStore {
         const ret = wasm.wasmgamestore_order_progress_ptr(this.__wbg_ptr);
         return ret >>> 0;
     }
+    /**
+     * @param {number | null} [amount]
+     * @returns {boolean}
+     */
+    pay_supplier_tempo(amount) {
+        const ret = wasm.wasmgamestore_pay_supplier_tempo(this.__wbg_ptr, !isLikeNone(amount), isLikeNone(amount) ? 0 : amount);
+        return ret !== 0;
+    }
     refresh_telemetry_now() {
         wasm.wasmgamestore_refresh_telemetry_now(this.__wbg_ptr);
     }
@@ -344,12 +418,64 @@ export class WasmGameStore {
     /**
      * @param {string} uid
      * @param {number} choice_index
+     * @returns {boolean}
      */
     resolve_drama_event(uid, choice_index) {
         const val2 = +choice_index;
         const ptr0 = passStringToWasm0(uid, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         const len0 = WASM_VECTOR_LEN;
-        wasm.wasmgamestore_resolve_drama_event(this.__wbg_ptr, ptr0, len0, val2);
+        const ret = wasm.wasmgamestore_resolve_drama_event(this.__wbg_ptr, ptr0, len0, val2);
+        return ret !== 0;
+    }
+    /**
+     * @param {string} plot_id
+     * @param {string} choice_id
+     * @returns {boolean}
+     */
+    resolve_plot_story(plot_id, choice_id) {
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passStringToWasm0(plot_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(choice_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        const ret = wasm.wasmgamestore_resolve_plot_story(this.__wbg_ptr, ptr0, len0, ptr1, len1);
+        return ret !== 0;
+    }
+    /**
+     * @param {string} order_id
+     * @param {string} action
+     * @returns {boolean}
+     */
+    respond_to_bargain(order_id, action) {
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passStringToWasm0(order_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(action, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        const ret = wasm.wasmgamestore_respond_to_bargain(this.__wbg_ptr, ptr0, len0, ptr1, len1);
+        return ret !== 0;
+    }
+    /**
+     * @param {string} action
+     * @returns {boolean}
+     */
+    respond_to_pengamen(action) {
+        const ptr0 = passStringToWasm0(action, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.wasmgamestore_respond_to_pengamen(this.__wbg_ptr, ptr0, len0);
+        return ret !== 0;
     }
     /**
      * @returns {number}
@@ -357,6 +483,30 @@ export class WasmGameStore {
     restock_all_low() {
         const ret = wasm.wasmgamestore_restock_all_low(this.__wbg_ptr);
         return ret >>> 0;
+    }
+    /**
+     * @param {string} product_id
+     * @param {number} qty
+     * @returns {boolean}
+     */
+    restock_on_tempo(product_id, qty) {
+        const val2 = +qty;
+        const ptr0 = passStringToWasm0(product_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.wasmgamestore_restock_on_tempo(this.__wbg_ptr, ptr0, len0, val2);
+        return ret !== 0;
+    }
+    /**
+     * @param {string} plot_id
+     * @param {number} qty
+     * @returns {boolean}
+     */
+    restock_plot(plot_id, qty) {
+        const val2 = +qty;
+        const ptr0 = passStringToWasm0(plot_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.wasmgamestore_restock_plot(this.__wbg_ptr, ptr0, len0, val2);
+        return ret !== 0;
     }
     /**
      * @param {string} product_id
@@ -380,6 +530,16 @@ export class WasmGameStore {
         const ptr0 = passStringToWasm0(order_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         const len0 = WASM_VECTOR_LEN;
         const ret = wasm.wasmgamestore_serve_order(this.__wbg_ptr, ptr0, len0);
+        return ret !== 0;
+    }
+    /**
+     * @param {string} plot_id
+     * @returns {boolean}
+     */
+    serve_plot_customer(plot_id) {
+        const ptr0 = passStringToWasm0(plot_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.wasmgamestore_serve_plot_customer(this.__wbg_ptr, ptr0, len0);
         return ret !== 0;
     }
     /**
@@ -409,6 +569,18 @@ export class WasmGameStore {
         wasm.wasmgamestore_set_graphics_quality(this.__wbg_ptr, ptr0, len0);
     }
     /**
+     * @param {string} plot_id
+     * @param {number} mult
+     * @returns {boolean}
+     */
+    set_plot_price(plot_id, mult) {
+        const val2 = +mult;
+        const ptr0 = passStringToWasm0(plot_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.wasmgamestore_set_plot_price(this.__wbg_ptr, ptr0, len0, val2);
+        return ret !== 0;
+    }
+    /**
      * @param {string} product_id
      * @param {number} price
      */
@@ -423,6 +595,9 @@ export class WasmGameStore {
      */
     set_session_paused(paused) {
         wasm.wasmgamestore_set_session_paused(this.__wbg_ptr, paused);
+    }
+    spawn_pengamen() {
+        wasm.wasmgamestore_spawn_pengamen(this.__wbg_ptr);
     }
     /**
      * Zero-copy 60Hz tick. Returns dirty bitmask:
@@ -835,6 +1010,20 @@ export class WasmWorldSim {
      */
     traffic_ptr() {
         const ret = wasm.wasmworldsim_traffic_ptr(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    vehicle_boxes_len() {
+        const ret = wasm.wasmworldsim_vehicle_boxes_len(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    vehicle_boxes_ptr() {
+        const ret = wasm.wasmworldsim_vehicle_boxes_ptr(this.__wbg_ptr);
         return ret >>> 0;
     }
     /**

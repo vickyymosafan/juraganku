@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { ActiveDramaEvent, Interactive3DPick } from '../../game/types';
+import type { AvatarDynamicObstacleBox } from '../avatar/types';
 import {
   attachCarriedProp,
   type ArticulatedHumanRig,
@@ -71,6 +72,7 @@ interface StagedActor {
 interface StagedDramaScene {
   uid: string;
   defId: string;
+  title: string;
   slotId: DramaStageSlot;
   root: THREE.Group;
   markerGroup: THREE.Group;
@@ -170,6 +172,55 @@ export class DramaStagingSystem {
       if (s.defId === 'supplier_cuci_gudang' && s.phase === 'active') return true;
     }
     return false;
+  }
+
+  public getNearestActiveDrama(
+    pos: THREE.Vector3,
+    maxRadius: number,
+  ): { uid: string; defId: string; label: string; position: THREE.Vector3 } | null {
+    let bestDist = maxRadius;
+    let best: StagedDramaScene | null = null;
+    for (const s of this.staged.values()) {
+      if (s.phase !== 'active') continue;
+      const d = Math.hypot(pos.x - s.anchorPos.x, pos.z - s.anchorPos.z);
+      if (d < bestDist) {
+        bestDist = d;
+        best = s;
+      }
+    }
+    if (!best) return null;
+    return {
+      uid: best.uid,
+      defId: best.defId,
+      label: best.title,
+      position: best.anchorPos,
+    };
+  }
+
+  public collectActorObstacleBoxes(out: AvatarDynamicObstacleBox[], startIdx: number): number {
+    let idx = startIdx;
+    for (const st of this.staged.values()) {
+      if (st.phase !== 'active') continue;
+      for (let i = 0; i < st.actors.length; i++) {
+        const a = st.actors[i];
+        if (!a.rig.group.visible) continue;
+        const p = a.rig.group.position;
+        const slot = out[idx];
+        if (slot) {
+          slot.id = `drama_${st.defId}_${i}`;
+          slot.kind = 'npc';
+          slot.minX = p.x - 0.3;
+          slot.maxX = p.x + 0.3;
+          slot.minZ = p.z - 0.3;
+          slot.maxZ = p.z + 0.3;
+          slot.maxY = 1.75;
+          slot.speed = 0;
+        }
+        idx++;
+        if (idx >= out.length) return idx;
+      }
+    }
+    return idx;
   }
 
   /**
@@ -591,7 +642,7 @@ export class DramaStagingSystem {
         sx,
         sz,
         slot.facingShopRotY * 0.86,
-        'handover',
+        'chat_listen',
         {
           shirtColor: '#BE185D',
           pantsColor: '#334155',
@@ -719,6 +770,7 @@ export class DramaStagingSystem {
     this.staged.set(ev.uid, {
       uid: ev.uid,
       defId: ev.defId,
+      title: `${ev.emoji} ${ev.title}`,
       slotId: slot.id,
       root,
       markerGroup,

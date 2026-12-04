@@ -1,9 +1,16 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PARTNERS } from '../game/catalog';
-import type { ActiveCustomerOrder, GameState, Interactive3DPick } from '../game/types';
-import type { WasmMemoryViews } from '../game/wasmMemory';
+import type {
+  ActiveCustomerOrder,
+  ActivePengamenState,
+  GameState,
+  Interactive3DPick,
+} from '../game/types';
+import type { VehicleBoxSlice } from '../game/wasmMemory';
 import { WasmWorldSim } from '../wasm_pkg/juragan_web_wasm';
+import type { AvatarDynamicObstacleBox } from './avatar/types';
+import type { WasmMemoryViews } from '../game/wasmMemory';
 import type { PedestrianMatrixSlices, PedestrianPalettes } from './engine/InstancedHumanPool';
 import { batchStaticGroup } from './engine/StaticBatcher';
 import {
@@ -49,11 +56,16 @@ interface QueuedActorSlot {
   targetPos: THREE.Vector3;
   rotY: number;
   isWalking: boolean;
+  ordStatus: ActiveCustomerOrder['status'];
+  patienceRatio: number;
+  happyReactTimer: number;
   seed: number;
 }
 
 interface StoryNpcRig {
   id: 'pak_harjo' | 'bu_rt' | 'bang_tigor' | 'mbak_rara';
+  label: string;
+  sublabel: string;
   rig: ArticulatedHumanRig;
   animator: HumanAnimator;
   beacon: THREE.Mesh;
@@ -141,11 +153,28 @@ export class DistrictCharacters {
   private npcGroup = new THREE.Group();
   private storyNpcs: StoryNpcRig[] = [];
 
+  private pengamenRig!: ArticulatedHumanRig;
+  private pengamenAnimator!: HumanAnimator;
+  private pengamenBeacon!: THREE.Mesh;
+  private pengamenHitbox!: THREE.Mesh;
+  private pengamenActive = false;
+  private pengamenDeparting = false;
+  private pengamenId = '';
+  private pengamenName = '';
+  private pengamenSong = '';
+  private readonly pengamenCurPos = new THREE.Vector3(-10.5, 0.16, SPATIAL.northSidewalkZ);
+  private readonly pengamenTargetPos = new THREE.Vector3(-2.2, 0.16, 5.75);
+  private pengamenRotY = 0;
+
   private rushHitbox!: THREE.Mesh;
   private ojolActorModel!: THREE.Group;
   private vipActorModel!: THREE.Group;
 
   private vehicles: VehicleVisual[] = [];
+  private vehicleBoxesScratch: VehicleBoxSlice[] = [];
+  private pickablesScratch: THREE.Object3D[] = [];
+  private pickablesDirty = true;
+  private activeOrderIdsScratch = new Set<string>();
   private vehiclePaintMats = new Map<string, THREE.MeshStandardMaterial>();
   private carWheelsInst!: THREE.InstancedMesh;
   private scooterWheelsInst!: THREE.InstancedMesh;
@@ -153,6 +182,8 @@ export class DistrictCharacters {
   private coinsMesh: THREE.InstancedMesh;
   private catAngle = 0;
   private ambientAnimAccum = 0;
+  private npcChatTimer = 0;
+  private npcChatToggle = false;
   private currentPropertyStage = 0;
 
   // Zero-alloc scratch transforms for instanced wheels & queue rings
@@ -227,7 +258,9 @@ export class DistrictCharacters {
     this.initJuraganSeller();
     this.initVehicles();
     this.rushOrder = this.initRushOrderActor();
+    this.initParkedRoadsideScooter();
     this.initStoryNpcs();
+    this.initPengamenActor();
     this.initAmbientDistrictCitizens();
 
     // Pooled 3D Golden Coin Particles
@@ -253,7 +286,28 @@ export class DistrictCharacters {
   }
 
   public getAllPickables(): THREE.Object3D[] {
-    return [...this.interactivePicks, ...this.queueHitboxes];
+    if (this.pickablesDirty) {
+      this.pickablesScratch.length = 0;
+      for (let i = 0; i < this.interactivePicks.length; i++) {
+        this.pickablesScratch.push(this.interactivePicks[i]);
+      }
+      for (let i = 0; i < this.queueHitboxes.length; i++) {
+        this.pickablesScratch.push(this.queueHitboxes[i]);
+      }
+      if (this.pengamenActive && !this.pengamenDeparting && this.pengamenHitbox) {
+        this.pickablesScratch.push(this.pengamenHitbox);
+      }
+      this.pickablesDirty = false;
+    }
+    return this.pickablesScratch;
+  }
+
+  public getVehicleBoxes(): readonly VehicleBoxSlice[] {
+    return this.vehicleBoxesScratch;
+  }
+
+  public isVehicleMotor(index: number): boolean {
+    return this.vehicles[index]?.isMotor ?? false;
   }
 
   public getRoadMetrics() {
@@ -302,6 +356,9 @@ export class DistrictCharacters {
     for (const npc of this.storyNpcs) {
       if (npc.rig.group.visible) out.push(npc.rig);
     }
+    if (this.pengamenRig?.group.visible) {
+      out.push(this.pengamenRig);
+    }
   }
 
   private createClearcoatPaint(color: string): THREE.MeshStandardMaterial {
@@ -346,9 +403,16 @@ export class DistrictCharacters {
   /**
    * Triggers a lively serving / handover animation on Si Juragan & the relevant hired crew!
    */
-  public notifyOrderServed(stallId?: string) {
+  public notifyOrderServed(stallId?: string, orderId?: string) {
     this.juraganHandoverTimer = 1.45;
     this.juraganAnimator.setState('handover', 0.18);
+    if (orderId) {
+      const slot = this.queueActors.get(orderId);
+      if (slot) {
+        slot.happyReactTimer = 1.05;
+        slot.animator.setState('happy_react', 0.16);
+      }
+    }
     if (stallId) {
       for (const crew of this.crewActors) {
         if (crew.stallId === stallId) {
@@ -433,10 +497,178 @@ export class DistrictCharacters {
       rig.group.position.set(sp.pos[0], sp.pos[1], sp.pos[2]);
       rig.group.rotation.y = sp.rotY;
       if (sp.prop) attachCarriedProp(rig, sp.prop, this.mats);
-      const animator = this.humanLib.createAnimator(rig, sp.anim, i * 0.75);
+      const initAnim = sp.anim === 'sit_chill' ? 'eat_drink' : i % 2 === 0 ? 'chat_talk' : 'chat_listen';
+      const animator = this.humanLib.createAnimator(rig, initAnim, i * 0.75);
       this.ambientGroup.add(rig.group);
       this.ambientActors.push({ rig, animator });
     }
+  }
+
+  private initPengamenActor() {
+    this.pengamenRig = this.humanLib.buildHumanRig(
+      {
+        shirtColor: '#0D9488',
+        pantsColor: '#1E293B',
+        skinColor: '#DFAC86',
+        headwear: 'cap',
+        headwearColor: '#B45309',
+      },
+      this.mats,
+    );
+    this.pengamenRig.group.name = 'pengamen_actor';
+    attachCarriedProp(this.pengamenRig, 'guitar', this.mats);
+    this.pengamenAnimator = this.humanLib.createAnimator(this.pengamenRig, 'pengamen_strum', 0);
+
+    this.pengamenBeacon = new THREE.Mesh(this.sharedBeaconGeo, this.sharedBeaconMat);
+    this.pengamenBeacon.position.y = 2.18;
+    this.pengamenRig.group.add(this.pengamenBeacon);
+
+    this.pengamenHitbox = new THREE.Mesh(this.mats.cyl(0.75, 0.75, 2.2, 8), this.sharedHitboxMat);
+    this.pengamenHitbox.position.y = 1.1;
+    this.pengamenHitbox.userData.pick = {
+      kind: 'pengamen',
+      id: 'pengamen',
+      label: '🎸 Pengamen Jalanan',
+      sublabel: 'Klik atau tekan [E] untuk tanggapi pengamen',
+    } satisfies Interactive3DPick;
+    this.pengamenRig.group.add(this.pengamenHitbox);
+
+    this.pengamenRig.group.visible = false;
+    this.group.add(this.pengamenRig.group);
+  }
+
+  public syncPengamen(
+    pengamen: ActivePengamenState | null,
+    propertyStage: number,
+  ): 'arrived' | 'departed' | null {
+    if (pengamen && pengamen.active) {
+      const ty = getSurfaceHeight(pengamen.x, pengamen.z, propertyStage);
+      this.pengamenTargetPos.set(pengamen.x, ty, pengamen.z);
+      this.pengamenId = pengamen.id;
+      this.pengamenName = pengamen.name;
+      this.pengamenSong = pengamen.songTitle;
+
+      const pick = this.pengamenHitbox.userData.pick as Interactive3DPick;
+      pick.id = pengamen.id;
+      pick.label = `🎸 ${pengamen.name}`;
+      pick.sublabel = `Lagu: "${pengamen.songTitle}" • Klik atau [E] tanggapi`;
+
+      if (!this.pengamenActive || this.pengamenDeparting) {
+        if (!this.pengamenActive) {
+          // Honor seeded/restored neighborhood coordinates immediately; only walk in from offscreen when spawning further west
+          const nearPlaza = Math.abs(pengamen.x) <= 6.5;
+          const sx = nearPlaza ? pengamen.x : -10.5;
+          const sz = nearPlaza ? pengamen.z : SPATIAL.northSidewalkZ;
+          this.pengamenCurPos.set(sx, getSurfaceHeight(sx, sz, propertyStage), sz);
+          this.pengamenRig.group.position.copy(this.pengamenCurPos);
+        }
+        this.pengamenActive = true;
+        this.pengamenDeparting = false;
+        this.pengamenRig.group.visible = true;
+        this.pengamenBeacon.visible = true;
+        this.pengamenHitbox.visible = true;
+        this.pengamenAnimator.setState('walk', 0.2);
+        this.pickablesDirty = true;
+        return 'arrived';
+      }
+      return null;
+    }
+
+    if (this.pengamenActive && !this.pengamenDeparting) {
+      this.pengamenDeparting = true;
+      this.pengamenBeacon.visible = false;
+      this.pengamenHitbox.visible = false;
+      this.pengamenTargetPos.set(-12.5, getSurfaceHeight(-12.5, SPATIAL.northSidewalkZ, propertyStage), SPATIAL.northSidewalkZ);
+      this.pengamenAnimator.setState('walk', 0.2);
+      this.pickablesDirty = true;
+      return 'departed';
+    }
+    return null;
+  }
+
+  public getPengamenTarget(): {
+    id: string;
+    name: string;
+    songTitle: string;
+    position: THREE.Vector3;
+  } | null {
+    if (!this.pengamenActive || this.pengamenDeparting || !this.pengamenRig.group.visible) {
+      return null;
+    }
+    return {
+      id: this.pengamenId,
+      name: this.pengamenName,
+      songTitle: this.pengamenSong,
+      position: this.pengamenCurPos,
+    };
+  }
+
+  public getVisibleStoryNpcCount(): number {
+    let n = 0;
+    for (let i = 0; i < this.storyNpcs.length; i++) {
+      if (this.storyNpcs[i].rig.group.visible) n++;
+    }
+    return n;
+  }
+
+  public getNearestVisibleStoryNpc(
+    pos: THREE.Vector3,
+    maxRadius: number,
+  ): { id: StoryNpcRig['id']; label: string; sublabel: string; position: THREE.Vector3 } | null {
+    let bestDist = maxRadius;
+    let best: StoryNpcRig | null = null;
+    for (let i = 0; i < this.storyNpcs.length; i++) {
+      const npc = this.storyNpcs[i];
+      if (!npc.rig.group.visible) continue;
+      const p = npc.rig.group.position;
+      const d = Math.hypot(pos.x - p.x, pos.z - p.z);
+      if (d < bestDist) {
+        bestDist = d;
+        best = npc;
+      }
+    }
+    if (!best) return null;
+    return {
+      id: best.id,
+      label: best.label,
+      sublabel: best.sublabel,
+      position: best.rig.group.position,
+    };
+  }
+
+  public collectNpcObstacleBoxes(out: AvatarDynamicObstacleBox[], startIdx: number): number {
+    let idx = startIdx;
+    const pushBox = (id: string, x: number, z: number) => {
+      const slot = out[idx];
+      if (!slot) return false;
+      slot.id = id;
+      slot.kind = 'npc';
+      slot.minX = x - 0.3;
+      slot.maxX = x + 0.3;
+      slot.minZ = z - 0.3;
+      slot.maxZ = z + 0.3;
+      slot.maxY = 1.75;
+      slot.speed = 0;
+      idx++;
+      return idx < out.length;
+    };
+
+    for (const slot of this.queueActors.values()) {
+      if (!pushBox(`cust_${slot.orderId}`, slot.curPos.x, slot.curPos.z)) return idx;
+    }
+    for (let i = 0; i < this.storyNpcs.length; i++) {
+      const npc = this.storyNpcs[i];
+      if (!npc.rig.group.visible) continue;
+      if (!pushBox(`npc_${npc.id}`, npc.rig.group.position.x, npc.rig.group.position.z)) return idx;
+    }
+    if (this.pengamenRig?.group.visible) {
+      if (!pushBox('npc_pengamen', this.pengamenCurPos.x, this.pengamenCurPos.z)) return idx;
+    }
+    for (let i = 0; i < this.ambientActors.length; i++) {
+      const p = this.ambientActors[i].rig.group.position;
+      if (!pushBox(`amb_${i}`, p.x, p.z)) return idx;
+    }
+    return idx;
   }
 
   /**
@@ -624,8 +856,8 @@ export class DistrictCharacters {
       {
         id: 'pak_harjo',
         name: '👴 Pak Harjo (Mentor)',
-        sub: 'Klik untuk baca cerita & misi Bab aktif',
-        pos: [-4.2, 0.11, 1.85],
+        sub: 'Klik untuk obrolan & misi usaha Kalibaru',
+        pos: [-5.95, 0.11, 2.15],
         rotY: 0.65,
         style: {
           shirtColor: '#B45309',
@@ -708,7 +940,15 @@ export class DistrictCharacters {
       this.interactivePicks.push(hitbox);
 
       this.npcGroup.add(rig.group);
-      this.storyNpcs.push({ id: d.id, rig, animator, beacon, seed: idx * 1.9 });
+      this.storyNpcs.push({
+        id: d.id,
+        label: d.name,
+        sublabel: d.sub,
+        rig,
+        animator,
+        beacon,
+        seed: idx * 1.9,
+      });
     }
   }
 
@@ -727,23 +967,24 @@ export class DistrictCharacters {
       this.juraganRig.group.rotation.y = 0;
     }
 
-    // 2. Story NPC visibility & stage-aware surface grounding (zero overlap with live 3D Drama slots!)
+    // 2. Story NPC visibility & stage-aware surface grounding (organic lifeTier progression, zero Drama slot overlap!)
     const hasDrama = state.events.some((e) => !e.resolved);
     const anyLiveDramaStaged = activeDramaDefIds.length > 0;
     const buRtStaged = activeDramaDefIds.includes('emak_arisan');
     for (const npc of this.storyNpcs) {
       if (npc.id === 'pak_harjo') {
-        const px = state.propertyStage >= 2 ? -8.25 : -4.2;
-        const pz = state.propertyStage >= 2 ? 2.65 : 1.85;
+        const px = state.propertyStage >= 2 ? -8.25 : -5.95;
+        const pz = state.propertyStage >= 2 ? 2.65 : 2.15;
         npc.rig.group.position.set(px, getSurfaceHeight(px, pz, state.propertyStage), pz);
-        npc.rig.group.visible = state.storyChapter <= 1 || state.storyChapter >= 4;
-        npc.beacon.visible = state.storyChapter === 0 || state.storyChapter === 4;
+        npc.rig.group.visible = true;
+        npc.beacon.visible = state.lifeTier === 0 || state.totalSalesCount < 3;
       } else if (npc.id === 'bu_rt') {
         const bx = 8.25;
         const bz = 2.65;
         npc.rig.group.position.set(bx, getSurfaceHeight(bx, bz, state.propertyStage), bz);
-        npc.rig.group.visible = state.storyChapter >= 1 && !buRtStaged;
-        npc.beacon.visible = state.storyChapter === 1 || state.storyChapter === 5;
+        npc.rig.group.visible =
+          (state.lifeTier >= 1 || state.propertyStage >= 1 || state.totalSalesCount >= 2) && !buRtStaged;
+        npc.beacon.visible = state.lifeTier === 1 || state.lifeTier >= 3;
       } else if (npc.id === 'bang_tigor') {
         const tx = -12.2;
         const tz = 4.35;
@@ -754,8 +995,8 @@ export class DistrictCharacters {
         const rx = 12.2;
         const rz = 4.35;
         npc.rig.group.position.set(rx, getSurfaceHeight(rx, rz, state.propertyStage), rz);
-        npc.rig.group.visible = state.storyChapter >= 3;
-        npc.beacon.visible = state.storyChapter === 3;
+        npc.rig.group.visible = state.lifeTier >= 2 || state.propertyStage >= 2;
+        npc.beacon.visible = state.lifeTier === 2;
       }
     }
 
@@ -858,7 +1099,7 @@ export class DistrictCharacters {
         rig.group.position.copy(seat.pos);
         rig.group.rotation.y = seat.rotY;
         attachCarriedProp(rig, st.prop, this.mats);
-        const animator = this.humanLib.createAnimator(rig, 'sit_chill', i * 0.9);
+        const animator = this.humanLib.createAnimator(rig, 'eat_drink', i * 0.9);
         this.dinerGroup.add(rig.group);
         this.dinerActors.push({ rig, animator });
       }
@@ -868,13 +1109,17 @@ export class DistrictCharacters {
   /**
    * Synchronizes realistic 2-segment queued customer rigs with `state.activeOrders`!
    * Customers walk calmly with AnimationMixer crossFadeTo(), carry food/cups while being served,
-   * and wear diverse Nusantara casual looks (ZERO cloned backpacks!).
+   * bargain/react impatiently, and wear diverse Nusantara casual looks.
    */
   public syncActiveOrders(orders: ActiveCustomerOrder[], queueAnchors: THREE.Vector3[]) {
-    const activeIds = new Set(orders.map((o) => o.id));
+    const activeIds = this.activeOrderIdsScratch;
+    activeIds.clear();
+    for (let i = 0; i < orders.length; i++) activeIds.add(orders[i].id);
+
     const shirtColors = ['#E76F51', '#2A9D8F', '#2563EB', '#7C3AED', '#DB2777', '#D97706'];
     const headwearOptions: HeadwearKind[] = ['short', 'hijab', 'cap', 'ponytail', 'bun', 'short'];
 
+    let queueChanged = false;
     // Remove finished / departed customers cleanly (zero GPU leak!)
     for (const [id, slot] of this.queueActors.entries()) {
       if (!activeIds.has(id)) {
@@ -882,15 +1127,19 @@ export class DistrictCharacters {
         disposeGroupChildren(slot.rig.group);
         this.queueGroup.remove(slot.rig.group);
         this.queueActors.delete(id);
+        queueChanged = true;
       }
     }
 
-    for (const ord of orders) {
-      const anchor =
-        queueAnchors[ord.slotIndex % Math.max(1, queueAnchors.length)] ??
-        new THREE.Vector3(0, SPATIAL.plazaSurfaceY, 4.65);
+    for (let oi = 0; oi < orders.length; oi++) {
+      const ord = orders[oi];
+      const anchor = queueAnchors[ord.slotIndex % Math.max(1, queueAnchors.length)];
+      const anchorX = anchor ? anchor.x : 1.5;
+      const anchorY = anchor ? anchor.y : SPATIAL.plazaSurfaceY;
+      const anchorZ = anchor ? anchor.z : 2.5;
       let slot = this.queueActors.get(ord.id);
       if (!slot) {
+        queueChanged = true;
         const seed = ord.slotIndex + ord.customerName.length;
         const hw = headwearOptions[seed % headwearOptions.length];
         const rig = this.humanLib.buildHumanRig(
@@ -912,12 +1161,12 @@ export class DistrictCharacters {
         rig.group.add(hitbox);
 
         // Spawn cleanly on north sidewalk so customer walks calmly up to the counter!
-        const startX = anchor.x + (ord.slotIndex % 2 === 0 ? -2.4 : 2.4);
+        const startX = anchorX + (ord.slotIndex % 2 === 0 ? -2.4 : 2.4);
         const startZ = SPATIAL.northSidewalkZ;
         const startY = getSurfaceHeight(startX, startZ, this.currentPropertyStage);
         const startPos = new THREE.Vector3(startX, startY, startZ);
         rig.group.position.copy(startPos);
-        const initRotY = Math.atan2(anchor.x - startPos.x, anchor.z - startPos.z);
+        const initRotY = Math.atan2(anchorX - startPos.x, anchorZ - startPos.z);
         rig.group.rotation.y = initRotY;
         const animator = this.humanLib.createAnimator(rig, 'walk', ord.slotIndex * 0.35);
         this.queueGroup.add(rig.group);
@@ -930,40 +1179,81 @@ export class DistrictCharacters {
           ringColorHex: '#16A34A',
           hitbox,
           curPos: startPos,
-          targetPos: anchor.clone(),
+          targetPos: new THREE.Vector3(anchorX, anchorY, anchorZ),
           rotY: initRotY,
           isWalking: true,
+          ordStatus: ord.status,
+          patienceRatio: 1,
+          happyReactTimer: 0,
           seed: seed * 1.37,
         };
         this.queueActors.set(ord.id, slot);
       } else {
-        slot.targetPos.copy(anchor);
+        slot.targetPos.set(anchorX, anchorY, anchorZ);
       }
+
+      const pct = ord.patienceLeft / Math.max(1, ord.maxPatience);
+      slot.ordStatus = ord.status;
+      slot.patienceRatio = pct;
 
       // Attach carried cup/bowl/bag when order is being served!
       if (ord.status === 'serving') {
         attachCarriedProp(slot.rig, propForStall(ord.stallId), this.mats);
-        if (!slot.isWalking) slot.animator.setState('handover', 0.22);
       }
 
-      const pct = ord.patienceLeft / Math.max(1, ord.maxPatience);
-      slot.ringColorHex = ord.status === 'serving' ? '#F59E0B' : pct < 0.3 ? '#EF4444' : '#16A34A';
+      slot.ringColorHex =
+        ord.status === 'serving'
+          ? '#F59E0B'
+          : ord.status === 'bargaining'
+            ? '#38BDF8'
+            : pct < 0.3
+              ? '#EF4444'
+              : '#16A34A';
 
-      slot.hitbox.userData.pick = {
-        kind: 'order',
-        id: ord.id,
-        label: `${ord.emoji} ${ord.customerName} pesan ${ord.qty}x ${ord.productName}`,
-        sublabel: ord.status === 'serving' ? 'Sedang diracik...' : 'KLIK UNTUK MELAYANI & DAPAT UANG!',
-      } satisfies Interactive3DPick;
+      if (!slot.hitbox.userData.pick) {
+        slot.hitbox.userData.pick = {
+          kind: 'order',
+          id: ord.id,
+          label: `${ord.emoji} ${ord.customerName} pesan ${ord.qty}x ${ord.productName}`,
+          sublabel:
+            ord.status === 'serving'
+              ? 'Sedang diracik...'
+              : ord.status === 'bargaining'
+                ? 'Menawar harga — KLIK atau [E] layani!'
+                : 'KLIK UNTUK MELAYANI & DAPAT UANG!',
+        } satisfies Interactive3DPick;
+      } else {
+        const pick = slot.hitbox.userData.pick as Interactive3DPick;
+        pick.sublabel =
+          ord.status === 'serving'
+            ? 'Sedang diracik...'
+            : ord.status === 'bargaining'
+              ? 'Menawar harga — KLIK atau [E] layani!'
+              : 'KLIK UNTUK MELAYANI & DAPAT UANG!';
+      }
     }
 
-    this.queueHitboxes = Array.from(this.queueActors.values()).map((s) => s.hitbox);
+    if (queueChanged) {
+      this.queueHitboxes.length = 0;
+      for (const s of this.queueActors.values()) {
+        this.queueHitboxes.push(s.hitbox);
+      }
+      this.pickablesDirty = true;
+    }
   }
 
-  public getOrderHeadPosition(orderId: string): THREE.Vector3 | null {
+  public getOrderPosition(orderId: string, out: THREE.Vector3): THREE.Vector3 | null {
     const slot = this.queueActors.get(orderId);
     if (!slot) return null;
-    return new THREE.Vector3(slot.curPos.x, slot.curPos.y + 1.98, slot.curPos.z);
+    out.copy(slot.curPos);
+    return out;
+  }
+
+  public getOrderHeadPosition(orderId: string, out = this.scratchVec3): THREE.Vector3 | null {
+    const slot = this.queueActors.get(orderId);
+    if (!slot) return null;
+    out.set(slot.curPos.x, slot.curPos.y + 1.98, slot.curPos.z);
+    return out;
   }
 
   private copyInstancedFromWasm(inst: THREE.InstancedMesh, ptr: number, len: number) {
@@ -1020,6 +1310,8 @@ export class DistrictCharacters {
     this.lastStoppedVehicles = Math.round(traf[11]);
     this.lastMinVehicleGap = traf[12];
     trafficLight?.syncFromWasm(traf, elapsed);
+
+    this.wasmMem.readVehicleBoxes(sim.vehicle_boxes_ptr(), sim.vehicle_boxes_len(), this.vehicleBoxesScratch);
   }
 
   private getScooterWheelGeo(): THREE.BufferGeometry {
@@ -1107,7 +1399,7 @@ export class DistrictCharacters {
         color: '#0EA5E9',
         laneZ: ROAD_GEOMETRY.westboundCarZ,
         dir: -1,
-        startX: 22,
+        startX: 24.5,
         maxSpeed: 5.8,
         halfLength: 1.98,
       },
@@ -1147,7 +1439,7 @@ export class DistrictCharacters {
         helmet: '#F8FAFC',
         laneZ: ROAD_GEOMETRY.eastboundMotorZ,
         dir: 1,
-        startX: 16,
+        startX: -27.5,
         maxSpeed: 7.6,
         halfLength: 0.96,
       },
@@ -1158,7 +1450,7 @@ export class DistrictCharacters {
         helmet: '#1E293B',
         laneZ: ROAD_GEOMETRY.westboundMotorZ,
         dir: -1,
-        startX: -16,
+        startX: 26,
         maxSpeed: 7.1,
         halfLength: 0.96,
       },
@@ -1353,9 +1645,18 @@ export class DistrictCharacters {
       beacon,
       active: false,
       timer: 0,
-      cooldown: 14,
+      cooldown: 0.25,
       position: pos,
     };
+  }
+
+  private initParkedRoadsideScooter() {
+    const built = this.buildScooterRig('civilian', '#DC2626', '#1E293B', '#E2E8F0', true, true);
+    const g = built.group;
+    g.name = 'parked_warung_scooter';
+    g.position.set(-5.6, SPATIAL.roadSurfaceY, SPATIAL.ojolBayZ);
+    g.rotation.y = 0.03;
+    this.group.add(g);
   }
 
   public previewRushOrder(kind: 'ojol' | 'vip' = 'ojol', x: number = SPATIAL.ojolBayX) {
@@ -1426,7 +1727,7 @@ export class DistrictCharacters {
     dt: number,
     elapsed: number,
     _trafficSpeedMult: number,
-    storyChapter: number,
+    lifeTier: number,
     hasStock: boolean,
     trafficLight: TrafficLightSystem,
     mascotCat?: THREE.Group,
@@ -1473,7 +1774,20 @@ export class DistrictCharacters {
       crew.animator.update(clampedDt);
     }
 
-    // 2. Throttle Seated Diners, Ambient Campus/Park Citizens & Story NPCs at 30 Hz
+    // 2. Throttle Seated Diners & Alternating Conversing Ambient Citizens at 30 Hz
+    this.npcChatTimer += clampedDt;
+    if (this.npcChatTimer >= 3.5) {
+      this.npcChatTimer = 0;
+      this.npcChatToggle = !this.npcChatToggle;
+      if (this.ambientActors.length >= 2) {
+        this.ambientActors[0].animator.setState(this.npcChatToggle ? 'chat_talk' : 'chat_listen', 0.3);
+        this.ambientActors[1].animator.setState(this.npcChatToggle ? 'chat_listen' : 'chat_talk', 0.3);
+      }
+      if (this.ambientActors.length >= 4) {
+        this.ambientActors[3].animator.setState(this.npcChatToggle ? 'chat_listen' : 'chat_talk', 0.3);
+      }
+    }
+
     this.ambientAnimAccum += clampedDt;
     const stepAmbient = this.ambientAnimAccum >= 1 / 30;
     const ambientDt = this.ambientAnimAccum;
@@ -1483,10 +1797,39 @@ export class DistrictCharacters {
       for (const a of this.ambientActors) a.animator.update(ambientDt);
     }
 
+    // 2b. Animate Pengamen (walk in -> guitar strum -> walk off)
+    if (this.pengamenActive && this.pengamenRig.group.visible) {
+      const dx = this.pengamenTargetPos.x - this.pengamenCurPos.x;
+      const dz = this.pengamenTargetPos.z - this.pengamenCurPos.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 0.08) {
+        const step = Math.min(dist, 1.4 * clampedDt);
+        this.pengamenCurPos.x += (dx / dist) * step;
+        this.pengamenCurPos.z += (dz / dist) * step;
+        this.pengamenCurPos.y = getSurfaceHeight(this.pengamenCurPos.x, this.pengamenCurPos.z, this.currentPropertyStage);
+        this.pengamenRotY = lerpAngle(this.pengamenRotY, Math.atan2(dx, dz), Math.min(1, clampedDt * 8));
+        this.pengamenAnimator.setState('walk', 0.2);
+      } else if (this.pengamenDeparting) {
+        this.pengamenActive = false;
+        this.pengamenDeparting = false;
+        this.pengamenRig.group.visible = false;
+      } else {
+        this.pengamenCurPos.y = this.pengamenTargetPos.y;
+        this.pengamenRotY = lerpAngle(this.pengamenRotY, Math.PI, Math.min(1, clampedDt * 6));
+        this.pengamenAnimator.setState('pengamen_strum', 0.25);
+        this.pengamenBeacon.position.y = 2.18 + Math.sin(elapsed * 4.5) * 0.14;
+        this.pengamenBeacon.rotation.y = elapsed * 2.4;
+      }
+      this.pengamenRig.group.position.copy(this.pengamenCurPos);
+      this.pengamenRig.group.rotation.y = this.pengamenRotY;
+      this.pengamenAnimator.update(clampedDt);
+    }
+
     // 3. Animate Queued Customers via AnimationMixer crossFadeTo() + Single Instanced Ring Batch!
     let ringIdx = 0;
     let ringSig = '';
     for (const slot of this.queueActors.values()) {
+      if (slot.happyReactTimer > 0) slot.happyReactTimer -= clampedDt;
       const dx = slot.targetPos.x - slot.curPos.x;
       const dz = slot.targetPos.z - slot.curPos.z;
       const dist = Math.hypot(dx, dz);
@@ -1506,7 +1849,17 @@ export class DistrictCharacters {
       } else {
         if (slot.isWalking) {
           slot.isWalking = false;
-          slot.animator.setState(slot.rig.currentProp ? 'handover' : 'idle', 0.25);
+        }
+        if (slot.happyReactTimer <= 0) {
+          const wantedState =
+            slot.ordStatus === 'serving'
+              ? 'handover'
+              : slot.ordStatus === 'bargaining'
+                ? 'bargain_talk'
+                : slot.patienceRatio < 0.35
+                  ? 'annoyed_impatient'
+                  : 'idle';
+          slot.animator.setState(wantedState, 0.24);
         }
         slot.curPos.y = slot.targetPos.y;
         slot.rotY = lerpAngle(slot.rotY, Math.PI, Math.min(1, clampedDt * 6.5));
@@ -1568,13 +1921,13 @@ export class DistrictCharacters {
       if (ro.timer <= 0) {
         ro.active = false;
         ro.group.visible = false;
-        ro.cooldown = storyChapter >= 1 ? 12 : 22;
+        ro.cooldown = lifeTier >= 1 ? 12 : 22;
         this.worldSim.set_parked_obstacle(0, false, 0, 0, 1, 0.4);
       }
     } else if (hasStock) {
       ro.cooldown -= clampedDt;
       if (ro.cooldown <= 0) {
-        const isVip = storyChapter >= 1 && Math.random() < 0.28;
+        const isVip = lifeTier >= 1 && Math.random() < 0.28;
         this.previewRushOrder(isVip ? 'vip' : 'ojol', SPATIAL.ojolBayX + (Math.random() - 0.5) * 0.4);
         ro.timer = 26;
       }
@@ -1597,6 +1950,7 @@ export class DistrictCharacters {
     for (const d of this.dinerActors) d.animator.dispose();
     for (const a of this.ambientActors) a.animator.dispose();
     for (const n of this.storyNpcs) n.animator.dispose();
+    this.pengamenAnimator?.dispose();
 
     disposeGroupChildren(this.group);
     this.humanLib.dispose();

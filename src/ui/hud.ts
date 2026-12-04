@@ -1,5 +1,5 @@
 import { bgm, sfx } from '../game/audio';
-import { LAND_PLOTS, MISSIONS, STORY_CHAPTERS } from '../game/catalog';
+import { LAND_PLOTS, MISSIONS } from '../game/catalog';
 import { formatAwayDuration } from '../game/presence';
 import type { GameStore } from '../game/store';
 import type {
@@ -7,17 +7,34 @@ import type {
   AwayReportPayload,
   GraphicsQuality,
   Interactive3DPick,
+  LifeStage,
   MissionFocusKind,
   PanelId,
   StoryChapter,
   WeatherType,
 } from '../game/types';
+import { voiceEngine } from '../game/voice';
 import type { CinematicUiSnapshot } from '../scene/cinematic/CinematicDirector';
-import type { GameScene3D } from '../scene/GameScene3D';
+import type { GameScene3D, SceneDialogueCue } from '../scene/GameScene3D';
+import { dialogueController } from './dialogueController';
 import { escapeHtml, formatHour, formatRp } from './format';
 import { OnboardingGuideController } from './onboardingGuide';
 import { getPanelMeta, renderPanelBody } from './panels';
-import type { StoryUIController } from './storyUI';
+import type { LifeBeatId, StoryUIController } from './storyUI';
+
+const LIFE_STAGE_SHORT: Record<LifeStage, string> = {
+  rumah_warung_awal: 'Awal',
+  warung_berkembang: 'Berkembang',
+  usaha_kawasan: 'Kawasan',
+  juragan_kalibaru: 'Juragan',
+};
+
+const LIFE_STAGE_TITLE: Record<LifeStage, string> = {
+  rumah_warung_awal: 'Rumah & Warung',
+  warung_berkembang: 'Warung Berkembang',
+  usaha_kawasan: 'Usaha Kawasan',
+  juragan_kalibaru: 'Juragan Kalibaru',
+};
 
 const WEATHER_ICON: Record<WeatherType, string> = {
   sunny: '☀️',
@@ -71,6 +88,7 @@ export class HudController {
   private textCache = new Map<string, string>();
   private lastFastQueueAt = 0;
   private lastClockStr = '';
+  private promptedBargainIds = new Set<string>();
 
   constructor(
     store: GameStore,
@@ -145,7 +163,10 @@ export class HudController {
           this.lastCinematicDetailsKey = dKey;
           if (items.length > 0) {
             this.cinematicDetailsEl.innerHTML = items
-              .map((it) => `<li class="cinematic-detail-chip">${escapeHtml(it)}</li>`)
+              .map(
+                (it) =>
+                  `<li class="cinematic-detail-chip rounded-full border border-emerald-400/35 bg-emerald-950/75 px-2.5 py-0.5 text-[0.72rem] font-semibold text-emerald-100">${escapeHtml(it)}</li>`,
+              )
               .join('');
             this.cinematicDetailsEl.hidden = false;
           } else {
@@ -398,6 +419,9 @@ export class HudController {
       } else if (act === 'toggle-music') {
         const on = bgm.toggle();
         this.showToast(on ? '🎵 Musik latar Nusantara aktif' : '🔇 Musik latar dimatikan', 'info');
+      } else if (act === 'toggle-voice') {
+        const on = voiceEngine.toggle();
+        this.showToast(on ? '🗣️ Suara dialog Indonesia aktif' : '🔇 Suara dialog dimatikan', 'info');
       }
       this.moreDialog.close();
       this.syncHud();
@@ -408,11 +432,25 @@ export class HudController {
       this.executeMissionFocus(this.questCtaFocus);
     });
 
-    // Queue Strip delegation
+    // Queue Strip delegation (layani langsung atau buka dialog tawar-menawar / kasbon)
     this.queueListEl.addEventListener('click', (e) => {
+      const talkBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-talk-order]');
+      if (talkBtn?.dataset.talkOrder) {
+        const ord = this.store.state.activeOrders.find((o) => o.id === talkBtn.dataset.talkOrder);
+        if (ord) {
+          sfx.click();
+          dialogueController.openOrderDialogue(this.store, ord);
+        }
+        return;
+      }
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-serve-order]');
       if (!btn?.dataset.serveOrder) return;
-      this.store.serveOrder(btn.dataset.serveOrder);
+      const ord = this.store.state.activeOrders.find((o) => o.id === btn.dataset.serveOrder);
+      if (ord && ord.status === 'bargaining') {
+        dialogueController.openOrderDialogue(this.store, ord);
+      } else {
+        this.store.serveOrder(btn.dataset.serveOrder);
+      }
       this.syncHud();
     });
 
@@ -449,6 +487,13 @@ export class HudController {
     document.getElementById('btn-sound')?.addEventListener('click', () => {
       this.store.toggleSound();
       this.syncHud();
+    });
+
+    document.getElementById('btn-voice')?.addEventListener('click', () => {
+      const on = voiceEngine.toggle();
+      sfx.click();
+      this.syncHud();
+      this.showToast(on ? '🗣️ Suara dialog Indonesia aktif' : '🔇 Suara dialog mati', 'info');
     });
   }
 
@@ -556,7 +601,74 @@ export class HudController {
           break;
         case 'buy-plot':
           if (this.store.buyLandPlot(id)) {
+            this.renderActivePanel(true);
+            this.syncHud();
+          }
+          break;
+        case 'open-plot-detail':
+        case 'inspect-plot':
+          this.openPanel('plot-detail', id);
+          break;
+        case 'restock-plot':
+          this.store.restockPlot(id, Number(target.dataset.qty || 10));
+          this.renderActivePanel(true);
+          this.syncHud();
+          break;
+        case 'plot-price':
+          if (!(target instanceof HTMLInputElement)) {
+            this.store.setPlotPrice(id, Number(target.dataset.mult || 1));
+            this.renderActivePanel(true);
+            this.syncHud();
+          }
+          break;
+        case 'assign-plot-staff':
+          this.store.assignPlotStaff(id);
+          this.renderActivePanel(true);
+          this.syncHud();
+          break;
+        case 'serve-plot':
+          this.store.servePlotCustomer(id);
+          this.renderActivePanel(true);
+          this.syncHud();
+          break;
+        case 'resolve-plot-story':
+          this.store.resolvePlotStory(id, target.dataset.choice || 'bereskan_kendala');
+          this.renderActivePanel(true);
+          this.syncHud();
+          break;
+        case 'open-plot-dialogue': {
+          const pDef = LAND_PLOTS.find((p) => p.id === id);
+          const pState = this.store.state.plotBusinesses[id];
+          if (pDef && pState) {
             this.panelDialog.close();
+            dialogueController.openPlotDialogue(this.store, pDef, pState);
+          }
+          break;
+        }
+        case 'collect-kasbon':
+          this.store.collectKasbon(id);
+          this.renderActivePanel(true);
+          this.syncHud();
+          break;
+        case 'restock-tempo':
+          this.store.restockOnTempo(id, Number(target.dataset.qty || 10));
+          this.renderActivePanel(true);
+          this.syncHud();
+          break;
+        case 'pay-supplier-tempo':
+          this.store.paySupplierTempo();
+          this.renderActivePanel(true);
+          this.syncHud();
+          break;
+        case 'respond-pengamen':
+          this.store.respondToPengamen(id as 'tip_small' | 'tip_generous' | 'decline');
+          this.renderActivePanel(true);
+          this.syncHud();
+          break;
+        case 'open-pengamen-dialogue':
+          if (this.store.state.activePengamen?.active) {
+            this.panelDialog.close();
+            dialogueController.openPengamenDialogue(this.store, this.store.state.activePengamen);
           }
           break;
         case 'focus-stall':
@@ -571,6 +683,10 @@ export class HudController {
           break;
         case 'open-panel':
           this.openPanel(id as PanelId);
+          break;
+        case 'replay-beat':
+          this.panelDialog.close();
+          this.storyUI.playBeat(id as LifeBeatId, true);
           break;
         case 'replay-chapter':
           this.panelDialog.close();
@@ -660,9 +776,16 @@ export class HudController {
           this.syncHud();
           this.renderActivePanel(true);
           break;
+        case 'toggle-voice':
+          voiceEngine.toggle();
+          sfx.click();
+          this.syncHud();
+          this.renderActivePanel(true);
+          break;
         case 'reset-game':
-          if (window.confirm('Yakin ulang dari awal (Bab 0 — Rp 0)?')) {
+          if (window.confirm('Yakin ulang merintis dari awal (Rumah & Warung — Rp 0)?')) {
             this.panelDialog.close();
+            dialogueController.close();
             this.store.resetGame();
             this.onboarding.resetForNewGame();
             this.scene3d.syncWorld(false);
@@ -686,6 +809,9 @@ export class HudController {
           const mono = card.querySelector('.price-labels .mono');
           if (mono) mono.textContent = formatRp(val);
         }
+      } else if (target.dataset.action === 'plot-price' && target.dataset.id) {
+        const mult = Number(target.value);
+        this.store.setPlotPrice(target.dataset.id, mult);
       } else if (target.dataset.action === 'music-volume') {
         const pct = Number(target.value);
         bgm.setVolume(pct / 100);
@@ -697,6 +823,10 @@ export class HudController {
       const target = e.target as HTMLInputElement | HTMLSelectElement;
       if (target.dataset.action === 'price-slider') {
         this.renderActivePanel(true);
+      } else if (target.dataset.action === 'plot-price' && target instanceof HTMLInputElement && target.dataset.id) {
+        this.store.setPlotPrice(target.dataset.id, Number(target.value));
+        this.renderActivePanel(true);
+        this.syncHud();
       } else if (target.dataset.action === 'assign-partner' && target.dataset.id) {
         this.store.assignPartner(target.dataset.id, target.value || null);
         this.renderActivePanel(true);
@@ -718,9 +848,35 @@ export class HudController {
     this.syncActiveNavHighlight();
   }
 
+  public showWorldDialogueCue(cue: SceneDialogueCue) {
+    if (!cue.text) return;
+    if (cue.persona === 'pengamen') {
+      dialogueController.showCustomerReaction('pengamen', cue.speakerName, cue.text);
+    } else if (cue.persona === 'customer') {
+      dialogueController.showCustomerReaction('happy', cue.speakerName, cue.text);
+    } else if (this.store.state.soundEnabled) {
+      voiceEngine.speakIndonesian(cue.text, cue.persona, { cooldownMs: 1400 });
+    }
+  }
+
   public handle3DPick(pick: Interactive3DPick) {
     if (this.awayDialog.open) return;
-    if (pick.kind === 'stall') {
+    if (pick.kind === 'order') {
+      const ord = this.store.state.activeOrders.find((o) => o.id === pick.id);
+      if (ord && ord.status === 'bargaining') {
+        dialogueController.openOrderDialogue(this.store, ord);
+      }
+      this.syncHud();
+    } else if (pick.kind === 'pengamen') {
+      const pg = this.store.state.activePengamen;
+      if (pg?.active) {
+        dialogueController.openPengamenDialogue(this.store, pg);
+      } else {
+        this.openPanel('events');
+      }
+    } else if (pick.kind === 'ojol' || pick.kind === 'vip') {
+      this.syncHud();
+    } else if (pick.kind === 'stall') {
       this.scene3d.focusOnStall(pick.id);
       if (this.store.state.propertyStage <= 1) {
         this.openPanel('pos');
@@ -737,14 +893,8 @@ export class HudController {
     } else if (pick.kind === 'npc') {
       if (pick.id === 'bang_tigor' && this.store.getUnresolvedEventsCount() > 0) {
         this.openPanel('events');
-      } else if (pick.id === 'mbak_rara') {
-        this.storyUI.playChapter(3, true);
-      } else if (pick.id === 'pak_harjo') {
-        this.storyUI.playChapter(this.store.state.storyChapter >= 4 ? 4 : 0, true);
-      } else if (pick.id === 'bu_rt') {
-        this.storyUI.playChapter(this.store.state.storyChapter >= 5 ? 5 : 1, true);
       } else {
-        this.storyUI.playChapter(this.store.state.storyChapter, true);
+        dialogueController.openNpcDialogue(pick.id, this.store);
       }
     }
   }
@@ -770,15 +920,15 @@ export class HudController {
     const inner = document.getElementById('event-dialog-inner');
     if (!inner) return;
     inner.innerHTML = `
-      <div class="event-popup-head">
-        <span class="event-popup-emoji">${ev.emoji}</span>
-        <div>
+      <div class="event-popup-head flex items-center gap-3">
+        <span class="event-popup-emoji shrink-0 text-[2rem] leading-none">${ev.emoji}</span>
+        <div class="min-w-0">
           <span class="mini-badge badge-amber">${escapeHtml(ev.sender)}</span>
-          <h1 id="event-title">${escapeHtml(ev.title)}</h1>
+          <h1 id="event-title" class="m-0 mt-1 font-[var(--font-display)] text-[1.05rem] font-bold text-[var(--ink)]">${escapeHtml(ev.title)}</h1>
         </div>
       </div>
-      <p class="event-popup-body">${escapeHtml(ev.body)}</p>
-      <div class="choice-list">
+      <p class="event-popup-body m-0 text-[0.83rem] leading-relaxed text-[var(--ink-muted)]">${escapeHtml(ev.body)}</p>
+      <div class="choice-list flex flex-col gap-2">
         ${ev.choices
           .map(
             (c, idx) => `
@@ -790,7 +940,7 @@ export class HudController {
           )
           .join('')}
       </div>
-      <button type="button" class="btn btn-xs event-later" data-popup-later="1">Simpan ke 🔔 Drama</button>
+      <button type="button" class="btn btn-xs event-later self-end" data-popup-later="1">Simpan ke 🔔 Drama</button>
     `;
 
     inner.querySelectorAll<HTMLButtonElement>('[data-popup-choice]').forEach((btn) => {
@@ -815,12 +965,18 @@ export class HudController {
   public showToast(message: string, tone: 'info' | 'good' | 'warn' | 'bad' = 'info') {
     if (this.eventDialog.open || this.awayDialog.open || this.moreDialog.open) return;
 
+    const toastToneCls: Record<'info' | 'good' | 'warn' | 'bad', string> = {
+      info: 'border-white/40 bg-[#121c18]/94',
+      good: 'border-green-300 bg-[#14532d]',
+      warn: 'border-amber-300 bg-[#78350f]',
+      bad: 'border-red-300 bg-[#7f1d1d]',
+    };
     const toast = document.createElement('div');
-    toast.className = `toast-item tone-${tone}`;
+    toast.className = `toast-item tone-${tone} pointer-events-auto fixed right-3.5 m-0 flex max-w-[min(360px,calc(100dvw-28px))] items-center gap-2 rounded-xl border-[1.5px] px-3 py-2 text-[0.78rem] font-semibold text-white shadow-[0_10px_26px_rgba(0,0,0,0.28)] ${toastToneCls[tone]}`;
     toast.setAttribute('popover', 'manual');
     toast.innerHTML = `
-      <span class="toast-msg">${escapeHtml(message)}</span>
-      <button type="button" class="toast-close" aria-label="Tutup notifikasi">✕</button>
+      <span class="toast-msg leading-snug">${escapeHtml(message)}</span>
+      <button type="button" class="toast-close grid min-w-6 min-h-6 shrink-0 cursor-pointer place-items-center rounded-full border-none bg-white/16 text-white pointer-coarse:min-w-10 pointer-coarse:min-h-10" aria-label="Tutup notifikasi">✕</button>
     `;
     this.toastRegion.appendChild(toast);
 
@@ -916,11 +1072,12 @@ export class HudController {
       soundBtn.setAttribute('aria-pressed', String(s.soundEnabled));
     }
 
-    // Progressive Disclosure inside Menu Kawasan sheet
-    document.querySelectorAll<HTMLButtonElement>('.more-nav-item[data-min-chapter]').forEach((btn) => {
-      const req = Number(btn.dataset.minChapter || 0);
-      btn.hidden = s.storyChapter < req;
-    });
+    const voiceBtn = document.getElementById('btn-voice');
+    if (voiceBtn) {
+      voiceBtn.textContent = voiceEngine.enabled ? '🗣️' : '🔇';
+      voiceBtn.classList.toggle('is-on', voiceEngine.enabled);
+      voiceBtn.setAttribute('aria-pressed', String(voiceEngine.enabled));
+    }
 
     // Quick Menu live labels
     const flashText =
@@ -939,9 +1096,11 @@ export class HudController {
         : 'Kulakan Cepat';
     this.setText('more-restock-label', restockText);
     this.setText('more-music-label', bgm.enabled ? '🎵 Musik: Aktif' : '🔇 Musik: Mati');
+    this.setText('more-voice-label', voiceEngine.enabled ? '🗣️ Suara ID: Aktif' : '🔇 Suara ID: Mati');
 
-    const unresolvedEvents = this.store.getActiveDramaEvents().length;
-    const partnerHint = s.storyChapter >= 2 && s.hiredPartners.length === 0 ? 1 : 0;
+    const pengamenAlert = s.activePengamen?.active ? 1 : 0;
+    const unresolvedEvents = this.store.getActiveDramaEvents().length + pengamenAlert;
+    const partnerHint = s.lifeTier >= 1 && s.hiredPartners.length === 0 ? 1 : 0;
     this.setBadge('badge-lowstock', lowCount);
     this.setBadge('badge-missions', this.store.getClaimableMissionsCount());
     this.setBadge('badge-more-events', unresolvedEvents);
@@ -959,7 +1118,16 @@ export class HudController {
       const now = performance.now();
       const focusedTag = document.activeElement?.tagName;
       const editingInput = focusedTag === 'INPUT' || focusedTag === 'SELECT';
-      const autoRefresh: PanelId[] = ['invest', 'finance', 'leaderboard', 'pos', 'info', 'missions', 'events'];
+      const autoRefresh: PanelId[] = [
+        'invest',
+        'finance',
+        'leaderboard',
+        'pos',
+        'info',
+        'missions',
+        'events',
+        'plot-detail',
+      ];
       if (!editingInput && autoRefresh.includes(this.activePanel) && now - this.lastPanelRenderAt > 1200) {
         this.renderActivePanel(false);
       }
@@ -987,32 +1155,40 @@ export class HudController {
     this.lastQueueRenderKey = key;
 
     if (orders.length === 0) {
-      this.queueListEl.innerHTML = `<div class="queue-empty">${
+      this.queueListEl.innerHTML = `<div class="queue-empty rounded-lg border border-dashed border-[var(--border)] bg-[var(--surface)] px-2 py-2.5 text-center text-[0.74rem] text-[var(--ink-muted)]">${
         hasAnyStock ? 'Menunggu pembeli…' : 'Stok habis — isi dulu'
       }</div>`;
     } else {
       this.queueListEl.innerHTML = orders
         .map((o) => {
           const isServing = o.status === 'serving';
+          const isBargaining = o.status === 'bargaining';
           const patPct = Math.max(0, Math.min(100, Math.round((o.patienceLeft / Math.max(1, o.maxPatience)) * 100)));
           const fillPct = isServing ? Math.round(o.serveProgress * 100) : patPct;
           const isUrgent = !isServing && patPct < 30;
           return `
-            <div class="queue-card ${isServing ? 'is-serving' : isUrgent ? 'is-urgent' : ''}">
-              <div class="queue-card-row">
-                <div class="queue-card-info">
-                  <strong>${o.emoji} ${escapeHtml(o.customerName)} · x${o.qty}</strong>
-                  <small>${formatRp(o.qty * o.unitPrice, true)}</small>
+            <div class="queue-card flex flex-col gap-1.5 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-2 shadow-[var(--shadow-card)] ${isServing ? 'is-serving' : isUrgent ? 'is-urgent' : ''}">
+              <div class="queue-card-row flex items-center justify-between gap-2">
+                <div class="queue-card-info min-w-0 flex-1">
+                  <strong class="block truncate text-[0.76rem] text-[var(--ink)]">${o.emoji} ${escapeHtml(o.customerName)} · x${o.qty}</strong>
+                  <small class="font-mono text-[0.7rem] text-[var(--ink-muted)]">${isBargaining ? `Tawar ${formatRp(o.offeredPrice, true)}` : formatRp(o.qty * o.unitPrice, true)}</small>
                 </div>
-                <button
-                  type="button"
-                  class="btn ${isServing ? '' : 'btn-primary'} btn-xs"
-                  data-serve-order="${o.id}"
-                  ${isServing ? 'disabled' : ''}
-                >${isServing ? 'Racik…' : 'Layani'}</button>
+                <div class="flex items-center gap-1">
+                  ${
+                    !isServing
+                      ? `<button type="button" class="btn btn-xs" data-talk-order="${o.id}" aria-label="Dialog ${escapeHtml(o.customerName)}">💬</button>`
+                      : ''
+                  }
+                  <button
+                    type="button"
+                    class="btn ${isServing ? '' : isBargaining ? 'btn-amber' : 'btn-primary'} btn-xs"
+                    data-serve-order="${o.id}"
+                    ${isServing ? 'disabled' : ''}
+                  >${isServing ? 'Racik…' : isBargaining ? 'Nego' : 'Layani'}</button>
+                </div>
               </div>
-              <div class="queue-patience-track">
-                <div class="queue-patience-fill" style="width:${fillPct}%"></div>
+              <div class="queue-patience-track h-1 overflow-hidden rounded-full bg-[var(--paper-warm)]">
+                <div class="queue-patience-fill h-full rounded-full transition-[width] duration-150 linear" style="width:${fillPct}%"></div>
               </div>
             </div>
           `;
@@ -1020,16 +1196,33 @@ export class HudController {
         .join('');
     }
 
+    const bargainOrder = orders.find(
+      (o) => o.status === 'bargaining' && !this.promptedBargainIds.has(o.id),
+    );
+    if (
+      bargainOrder &&
+      !dialogueController.isOpen() &&
+      !this.storyUI.isOpen() &&
+      !this.panelDialog.open &&
+      !this.eventDialog.open &&
+      !this.awayDialog.open &&
+      !this.moreDialog.open &&
+      !this.scene3d.isCinematicActive()
+    ) {
+      this.promptedBargainIds.add(bargainOrder.id);
+      dialogueController.openOrderDialogue(this.store, bargainOrder);
+    }
+
     if (canConsign) {
       this.queueConsignEl.innerHTML = `
-        <div class="queue-consign-box">
+        <div class="queue-consign-box mt-1 flex items-center justify-between gap-2 rounded-lg border border-amber-400/50 bg-[var(--amber-soft)] px-2 py-1.5 text-[0.72rem]">
           <strong>🤝 Stok Kosong</strong>
           <button type="button" class="btn btn-amber btn-xs" data-quick-consign="take">Ambil Titipan (+5)</button>
         </div>
       `;
     } else if (!hasAnyStock) {
       this.queueConsignEl.innerHTML = `
-        <div class="queue-consign-box">
+        <div class="queue-consign-box mt-1 flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-1.5 text-[0.72rem]">
           <strong>📦 Stok Habis</strong>
           <button type="button" class="btn btn-primary btn-xs" data-quick-consign="grosir">Buka Grosir</button>
         </div>
@@ -1063,19 +1256,21 @@ export class HudController {
 
   private updateQuestGuide() {
     const s = this.store.state;
-    this.setText('quest-chapter-pill', `Bab ${s.storyChapter}`);
+    const stageShort = LIFE_STAGE_SHORT[s.lifeStage] ?? 'Awal';
+    this.setText('quest-chapter-pill', stageShort);
 
     const readyMissions = this.store.getClaimableMissions();
     const claimable = readyMissions.length;
     const unresolved = this.store.getActiveDramaEvents().length;
+    const hasPengamen = Boolean(s.activePengamen?.active);
     const nextCard = document.querySelector('.quest-next-card');
     const ctaBtn = document.getElementById('btn-quest-cta');
     const fillEl = document.getElementById('quest-next-fill');
     const pointsEl = document.getElementById('quest-points');
 
     let urgent = false;
-    let kicker = '🎯 Target';
-    let shortTitle = STORY_CHAPTERS[s.storyChapter]?.title ?? 'Distrik Kalibaru';
+    let kicker = '🎯 Rencana Hari Ini';
+    let shortTitle = LIFE_STAGE_TITLE[s.lifeStage] ?? 'Rumah & Warung';
     let points: string[] = [];
     let stat = '';
     let pct = 0;
@@ -1086,7 +1281,7 @@ export class HudController {
       const totalXp = readyMissions.reduce((acc, m) => acc + m.rewardXp, 0);
       urgent = true;
       kicker = '🎁 Hadiah Siap';
-      shortTitle = claimable > 1 ? `${claimable} Misi Selesai` : '1 Misi Selesai';
+      shortTitle = claimable > 1 ? `${claimable} Target Selesai` : '1 Target Selesai';
       points = [`+${formatRp(totalCash, true)} • +${totalXp} XP`];
       stat = `${claimable} SIAP`;
       pct = 100;
@@ -1101,23 +1296,30 @@ export class HudController {
       pct = 100;
       ctaLabel = 'Ambil Titipan';
       this.questCtaFocus = 'consign';
+    } else if (hasPengamen && s.activePengamen) {
+      urgent = true;
+      kicker = '🎸 Pengamen Datang';
+      shortTitle = s.activePengamen.name;
+      points = [`Menyanyikan "${s.activePengamen.songTitle}"`];
+      stat = 'Sapa';
+      pct = 100;
+      ctaLabel = 'Sambut Pengamen';
+      this.questCtaFocus = 'drama';
     } else if (unresolved > 0) {
       urgent = true;
-      kicker = '💬 Drama Baru';
+      kicker = '💬 Drama Warga';
       shortTitle = `${unresolved} Drama Aktif`;
-      points = ['Tentukan pilihanmu sekarang'];
+      points = ['Tentukan sikapmu sekarang'];
       stat = `${unresolved} baru`;
       pct = 100;
       ctaLabel = 'Tangani Drama';
       this.questCtaFocus = 'drama';
     } else {
-      const nextMission = MISSIONS.find(
-        (m) => m.chapter <= s.storyChapter && !s.claimedMissions.includes(m.id),
-      );
+      const nextMission = MISSIONS.find((m) => !s.claimedMissions.includes(m.id));
       if (nextMission) {
         const val = this.store.getMissionProgress(nextMission.metric);
         pct = Math.min(100, Math.round((val / nextMission.target) * 100));
-        kicker = `${nextMission.emoji} Target`;
+        kicker = `${nextMission.emoji} Target Usaha`;
         shortTitle = nextMission.title;
         points = [nextMission.description];
         stat = `${Math.min(Math.round(val), nextMission.target).toLocaleString('id-ID')}/${nextMission.target.toLocaleString('id-ID')}`;
@@ -1125,9 +1327,9 @@ export class HudController {
         this.questCtaFocus = nextMission.focusKind;
       } else {
         kicker = '🏆 Legenda';
-        shortTitle = 'Semua Misi Tuntas';
-        points = ['18/18 misi selesai'];
-        stat = '18/18';
+        shortTitle = 'Semua Target Tuntas';
+        points = [`${MISSIONS.length}/${MISSIONS.length} target selesai`];
+        stat = `${MISSIONS.length}/${MISSIONS.length}`;
         pct = 100;
         ctaLabel = 'Peringkat';
         this.questCtaFocus = 'leaderboard';
@@ -1138,7 +1340,7 @@ export class HudController {
     this.setText('quest-chapter-title', shortTitle);
     this.setText('quest-next-kicker', kicker);
     this.setText('quest-next-stat', stat);
-    this.setText('mobile-quest-label', `Bab ${s.storyChapter} • ${stat}`);
+    this.setText('mobile-quest-label', `${stageShort} • ${stat}`);
     document.getElementById('btn-mobile-quest')?.classList.toggle('is-urgent', urgent);
     if (fillEl) fillEl.style.width = `${pct}%`;
     if (ctaBtn) {

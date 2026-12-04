@@ -108,98 +108,98 @@ export class SitubondoHudController {
 
   private renderShell() {
     this.root.innerHTML = `
-      <header class="hud-top stb-hud-top">
-        <div class="topbar stb-topbar">
-          <button type="button" id="stb-btn-map-badge" class="signboard stb-signboard" aria-label="Alun-Alun Situbondo — klik untuk ganti peta kota">
-            <span class="signboard-row">
-              <span class="signboard-name stb-name-full">🏛️ Alun-Alun Situbondo</span>
-              <span class="signboard-name stb-name-short" aria-hidden="true">🏛️ Situbondo</span>
-              <span id="stb-chapter-badge" class="signboard-lv">Bab 0</span>
+      <header class="hud-top stb-hud-top pointer-events-none flex min-w-0 flex-col items-center gap-1.5 mobile:gap-[5px]">
+        <div class="topbar stb-topbar pointer-events-auto flex w-[min(1040px,100%)] flex-nowrap items-center justify-between gap-x-2.5 gap-y-1.5 rounded-[18px] border-[1.5px] border-[var(--border-strong)] bg-[var(--paper)] px-[9px] py-[5px] shadow-[var(--shadow-soft)] desktop:w-[min(1140px,100%)] desktop:px-3 desktop:py-1.5 tablet:gap-x-[7px] tablet:gap-y-[5px] tablet:px-2 tablet:py-[5px] mobile:flex-wrap mobile:gap-x-1.5 mobile:gap-y-[5px] mobile:rounded-[14px] mobile:px-2 mobile:py-1.5">
+          <button type="button" id="stb-btn-map-badge" class="signboard stb-signboard flex min-h-9 shrink-0 cursor-pointer flex-col justify-center gap-0 rounded-[13px] border border-[var(--border)] bg-[var(--surface)] px-[11px] py-[5px] text-[var(--ink)] shadow-[var(--shadow-card)] transition duration-150 hover:-translate-y-px hover:border-[var(--emerald)] tablet:px-[9px] tablet:py-1 mobile:order-1 mobile:px-[9px] mobile:py-1 compact:px-2 compact:py-1" aria-label="Alun-Alun Situbondo — klik untuk ganti peta kota">
+            <span class="signboard-row flex items-center gap-1.5">
+              <span class="signboard-name stb-name-full font-[var(--font-display)] text-[0.84rem] font-bold whitespace-nowrap text-[var(--ink)] tablet:text-[0.78rem] min-[681px]:max-[820px]:hidden mobile:hidden">🏛️ Alun-Alun Situbondo</span>
+              <span class="signboard-name stb-name-short hidden font-[var(--font-display)] text-[0.8rem] font-bold whitespace-nowrap text-[var(--ink)] min-[681px]:max-[820px]:inline mobile:inline" aria-hidden="true">🏛️ Situbondo</span>
+              <span id="stb-chapter-badge" class="signboard-lv shrink-0 rounded-md bg-[var(--emerald)] px-1.5 py-0.5 font-mono text-[0.72rem] font-bold text-white">Bab 0</span>
             </span>
           </button>
 
-          <div class="topbar-metrics stb-metrics">
-            <button type="button" id="stb-chip-kas" class="hud-money-btn" title="Kas Koperasi Alun-Alun (klik buka proyek)" aria-label="Kas koperasi">
+          <div class="topbar-metrics stb-metrics flex min-w-0 flex-nowrap items-center gap-[5px] tablet:gap-1 mobile:order-3 mobile:w-full mobile:justify-between mobile:gap-1 mobile:border-t mobile:border-[var(--border)] mobile:pt-[5px]">
+            <button type="button" id="stb-chip-kas" class="hud-money-btn inline-flex min-h-[34px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--amber)] bg-[var(--amber-soft)] px-2.5 py-1 text-[var(--ink)] shadow-[var(--shadow-card)] tablet:px-2 tablet:py-[5px] mobile:min-h-8 mobile:gap-1 mobile:px-2 mobile:py-1" title="Kas Koperasi Alun-Alun (klik buka proyek)" aria-label="Kas koperasi">
               <span class="vital-icon" aria-hidden="true">💰</span>
-              <span id="stb-kas" class="money-main">Rp 1,50 jt</span>
+              <span id="stb-kas" class="money-main font-mono text-[0.82rem] font-extrabold whitespace-nowrap text-[var(--ink)] tablet:text-[0.78rem] mobile:text-[0.78rem]">Rp 1,50 jt</span>
             </button>
-            <div class="chip-pill stb-pill-pantura" title="Indeks Keramaian & Wisatawan Pantura">
+            <div class="chip-pill stb-pill-pantura inline-flex min-h-[34px] shrink-0 cursor-default items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 font-mono text-[0.78rem] font-bold whitespace-nowrap text-[var(--ink)] shadow-[var(--shadow-card)] tablet:px-[7px] tablet:py-[5px] tablet:text-[0.74rem] mobile:min-h-8 mobile:px-[7px] mobile:py-1 mobile:text-[0.73rem]" title="Indeks Keramaian & Wisatawan Pantura">
               <span aria-hidden="true">🚌</span>
               <span id="stb-keramaian">28</span>
             </div>
-            <div class="chip-pill stb-pill-harmoni" title="Indeks Harmoni Kota Santri">
+            <div class="chip-pill stb-pill-harmoni inline-flex min-h-[34px] shrink-0 cursor-default items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 font-mono text-[0.78rem] font-bold whitespace-nowrap text-[var(--ink)] shadow-[var(--shadow-card)] tablet:px-[7px] tablet:py-[5px] tablet:text-[0.74rem] mobile:min-h-8 mobile:px-[7px] mobile:py-1 mobile:text-[0.73rem]" title="Indeks Harmoni Kota Santri">
               <span aria-hidden="true">🕌</span>
               <span id="stb-harmoni">52</span>
             </div>
-            <div class="day-clock" title="Ritme Waktu Alun-Alun Situbondo">
+            <div class="day-clock inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 font-mono text-[0.78rem] font-bold whitespace-nowrap text-[var(--ink)] shadow-[var(--shadow-card)] tablet:px-[7px] tablet:py-[5px] tablet:text-[0.74rem] mobile:min-h-8 mobile:px-[7px] mobile:py-1 mobile:text-[0.73rem]" title="Ritme Waktu Alun-Alun Situbondo">
               <span id="stb-phase-icon" aria-hidden="true">🌅</span>
-              <span id="stb-day" class="hud-date">H1</span>
-              <span class="clock-sep" aria-hidden="true">·</span>
+              <span id="stb-day" class="hud-date mobile:hidden">H1</span>
+              <span class="clock-sep mobile:hidden" aria-hidden="true">·</span>
               <span id="stb-clock" class="day-clock-time">08:30</span>
             </div>
           </div>
 
-          <div class="topbar-right stb-topbar-right">
-            <button type="button" id="stb-btn-switch-map" class="map-switch-pill" title="Pindah Peta Kota" aria-label="Pindah peta kota">
+          <div class="topbar-right stb-topbar-right flex shrink-0 items-center gap-[5px] mobile:order-2 mobile:ml-auto mobile:gap-1">
+            <button type="button" id="stb-btn-switch-map" class="map-switch-pill inline-flex min-h-[var(--target-size)] cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-[var(--emerald)] bg-[var(--emerald-soft)] px-[11px] py-[5px] font-sans text-[0.78rem] font-bold whitespace-nowrap text-[var(--emerald-ink)] transition duration-150 hover:-translate-y-px hover:bg-[var(--emerald)] hover:text-white tablet:px-[9px] tablet:py-1 tablet:text-[0.74rem] min-[681px]:max-[820px]:px-2 min-[681px]:max-[820px]:py-[5px] mobile:min-w-10 mobile:min-h-10 mobile:justify-center mobile:px-2 mobile:py-1" title="Pindah Peta Kota" aria-label="Pindah peta kota">
               <span aria-hidden="true">🗺️</span>
-              <span class="hide-mobile">Peta</span>
+              <span class="hide-mobile min-[681px]:max-[820px]:hidden mobile:hidden">Peta</span>
             </button>
-            <button type="button" id="stb-btn-music" class="icon-pill is-on" title="Musik Latar" aria-label="Toggle musik latar">🎵</button>
-            <button type="button" id="stb-btn-settings" class="icon-pill" title="Pengaturan Situbondo" aria-label="Pengaturan">⚙️</button>
+            <button type="button" id="stb-btn-music" class="icon-pill is-on grid min-w-[var(--target-size)] min-h-[var(--target-size)] cursor-pointer place-items-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-base text-[var(--ink)] shadow-[var(--shadow-card)] transition duration-150 hover:-translate-y-px hover:border-[var(--emerald)] pointer-coarse:min-w-10 pointer-coarse:min-h-10 mobile:min-w-10 mobile:min-h-10 mobile:text-[0.98rem]" title="Musik Latar" aria-label="Toggle musik latar">🎵</button>
+            <button type="button" id="stb-btn-settings" class="icon-pill grid min-w-[var(--target-size)] min-h-[var(--target-size)] cursor-pointer place-items-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-base text-[var(--ink)] shadow-[var(--shadow-card)] transition duration-150 hover:-translate-y-px hover:border-[var(--emerald)] pointer-coarse:min-w-10 pointer-coarse:min-h-10 mobile:min-w-10 mobile:min-h-10 mobile:text-[0.98rem]" title="Pengaturan Situbondo" aria-label="Pengaturan">⚙️</button>
           </div>
         </div>
 
-        <div class="stb-mobile-quick-bar" aria-label="Kontrol cepat layar kecil">
-          <button type="button" id="stb-mobile-quest-btn" class="mobile-quick-pill" aria-expanded="false">
+        <div class="stb-mobile-quick-bar pointer-events-auto hidden w-full gap-1.5 mobile:flex" aria-label="Kontrol cepat layar kecil">
+          <button type="button" id="stb-mobile-quest-btn" class="mobile-quick-pill flex flex-[1.26_1_0] min-w-0 min-h-9 cursor-pointer items-center justify-between gap-1 rounded-xl border border-[var(--border-strong)] bg-[var(--paper)] px-2 py-[5px] text-[0.78rem] font-bold text-[var(--ink)] shadow-[var(--shadow-card)]" aria-expanded="false">
             <span aria-hidden="true">🎯</span>
-            <span id="stb-mobile-quest-label" class="mobile-quick-text">Bab 0 · 0/6</span>
-            <span class="mobile-quick-chev" aria-hidden="true">▾</span>
+            <span id="stb-mobile-quest-label" class="mobile-quick-text flex-1 text-left leading-tight">Bab 0 · 0/6</span>
+            <span class="mobile-quick-chev transition-transform duration-150" aria-hidden="true">▾</span>
           </button>
-          <button type="button" id="stb-mobile-convoy-btn" class="mobile-quick-pill" aria-expanded="false">
+          <button type="button" id="stb-mobile-convoy-btn" class="mobile-quick-pill flex flex-[0.82_1_0] min-w-0 min-h-9 cursor-pointer items-center justify-between gap-1 rounded-xl border border-[var(--border-strong)] bg-[var(--paper)] px-2 py-[5px] text-[0.78rem] font-bold text-[var(--ink)] shadow-[var(--shadow-card)]" aria-expanded="false">
             <span aria-hidden="true">🚌</span>
             <span class="mobile-quick-text">Bus</span>
-            <span id="stb-mobile-convoy-badge" class="mobile-quick-badge">0</span>
+            <span id="stb-mobile-convoy-badge" class="mobile-quick-badge grid min-w-[22px] h-[22px] place-items-center rounded-full bg-[var(--paper-warm)] px-1.5 font-mono text-[0.7rem] font-extrabold text-[var(--ink)]">0</span>
           </button>
-          <button type="button" id="stb-mobile-cam-btn" class="mobile-quick-pill stb-quick-cam" aria-expanded="false">
+          <button type="button" id="stb-mobile-cam-btn" class="mobile-quick-pill stb-quick-cam flex flex-[0.92_1_0] min-w-0 min-h-9 cursor-pointer items-center justify-between gap-1 rounded-xl border border-[var(--border-strong)] bg-[var(--paper)] px-2 py-[5px] text-[0.78rem] font-bold text-[var(--ink)] shadow-[var(--shadow-card)]" aria-expanded="false">
             <span aria-hidden="true">🎥</span>
             <span class="mobile-quick-text">Kamera</span>
-            <span class="mobile-quick-chev" aria-hidden="true">▾</span>
+            <span class="mobile-quick-chev transition-transform duration-150" aria-hidden="true">▾</span>
           </button>
         </div>
 
-        <div id="stb-camera-strip" class="stb-camera-strip" role="toolbar" aria-label="Sudut pandang kawasan Situbondo">
-          <button type="button" class="stb-cam-pill is-active" data-stb-preset="overview" aria-pressed="true" title="Tampilan Penuh Alun-Alun Situbondo">🗺️ Penuh</button>
-          <button type="button" class="stb-cam-pill" data-stb-preset="north" aria-pressed="false" title="Koridor Jalur Pantura">🦅 Pantura</button>
-          <button type="button" class="stb-cam-pill" data-stb-preset="masjid" aria-pressed="false" title="Masjid Agung Al-Abror">🕌 Masjid</button>
-          <button type="button" class="stb-cam-pill" data-stb-preset="pendopo" aria-pressed="false" title="Pendopo Aryo Situbondo">🏯 Pendopo</button>
-          <button type="button" class="stb-cam-pill" data-stb-preset="rutan" aria-pressed="false" title="Rutan Kelas IIB Situbondo">🏛️ Rutan</button>
-          <button type="button" class="stb-cam-pill" data-stb-preset="stasiun" aria-pressed="false" title="Ex-Stasiun Kota Situbondo">🚂 Stasiun</button>
-          <button type="button" class="stb-cam-pill" data-stb-preset="bundaran" aria-pressed="false" title="Bundaran Tugu Situbondo">⭕ Bundaran</button>
+        <div id="stb-camera-strip" class="stb-camera-strip pointer-events-auto inline-flex max-w-[min(100%,740px)] flex-wrap items-center justify-center gap-[3px] rounded-full border border-[var(--border-strong)] bg-[var(--paper)]/90 px-1.5 py-1 shadow-[var(--shadow-card)] backdrop-blur-[10px] desktop:max-w-[780px] desktop:gap-1 desktop:p-1 tablet:gap-0.5 tablet:p-[3px] mobile:hidden mobile:w-full mobile:max-w-full mobile:justify-start mobile:gap-[5px] mobile:rounded-[14px] mobile:p-1.5" role="toolbar" aria-label="Sudut pandang kawasan Situbondo">
+          <button type="button" class="stb-cam-pill is-active cursor-pointer rounded-full border border-transparent px-2.5 py-1 text-[0.74rem] font-bold whitespace-nowrap text-[var(--ink)] transition duration-150 hover:border-[var(--emerald)] pointer-coarse:min-h-[var(--target-size)] desktop:px-3 desktop:py-[5px] desktop:text-[0.78rem] tablet:px-2 tablet:py-1 tablet:text-[0.72rem] mobile:min-w-[86px] mobile:flex-[1_1_calc(33.333%-6px)] mobile:border-[var(--border)] mobile:bg-[var(--surface)] mobile:p-1.5 mobile:text-center" data-stb-preset="overview" aria-pressed="true" title="Tampilan Penuh Alun-Alun Situbondo">🗺️ Penuh</button>
+          <button type="button" class="stb-cam-pill cursor-pointer rounded-full border border-transparent px-2.5 py-1 text-[0.74rem] font-bold whitespace-nowrap text-[var(--ink)] transition duration-150 hover:border-[var(--emerald)] pointer-coarse:min-h-[var(--target-size)] desktop:px-3 desktop:py-[5px] desktop:text-[0.78rem] tablet:px-2 tablet:py-1 tablet:text-[0.72rem] mobile:min-w-[86px] mobile:flex-[1_1_calc(33.333%-6px)] mobile:border-[var(--border)] mobile:bg-[var(--surface)] mobile:p-1.5 mobile:text-center" data-stb-preset="north" aria-pressed="false" title="Koridor Jalur Pantura">🦅 Pantura</button>
+          <button type="button" class="stb-cam-pill cursor-pointer rounded-full border border-transparent px-2.5 py-1 text-[0.74rem] font-bold whitespace-nowrap text-[var(--ink)] transition duration-150 hover:border-[var(--emerald)] pointer-coarse:min-h-[var(--target-size)] desktop:px-3 desktop:py-[5px] desktop:text-[0.78rem] tablet:px-2 tablet:py-1 tablet:text-[0.72rem] mobile:min-w-[86px] mobile:flex-[1_1_calc(33.333%-6px)] mobile:border-[var(--border)] mobile:bg-[var(--surface)] mobile:p-1.5 mobile:text-center" data-stb-preset="masjid" aria-pressed="false" title="Masjid Agung Al-Abror">🕌 Masjid</button>
+          <button type="button" class="stb-cam-pill cursor-pointer rounded-full border border-transparent px-2.5 py-1 text-[0.74rem] font-bold whitespace-nowrap text-[var(--ink)] transition duration-150 hover:border-[var(--emerald)] pointer-coarse:min-h-[var(--target-size)] desktop:px-3 desktop:py-[5px] desktop:text-[0.78rem] tablet:px-2 tablet:py-1 tablet:text-[0.72rem] mobile:min-w-[86px] mobile:flex-[1_1_calc(33.333%-6px)] mobile:border-[var(--border)] mobile:bg-[var(--surface)] mobile:p-1.5 mobile:text-center" data-stb-preset="pendopo" aria-pressed="false" title="Pendopo Aryo Situbondo">🏯 Pendopo</button>
+          <button type="button" class="stb-cam-pill cursor-pointer rounded-full border border-transparent px-2.5 py-1 text-[0.74rem] font-bold whitespace-nowrap text-[var(--ink)] transition duration-150 hover:border-[var(--emerald)] pointer-coarse:min-h-[var(--target-size)] desktop:px-3 desktop:py-[5px] desktop:text-[0.78rem] tablet:px-2 tablet:py-1 tablet:text-[0.72rem] mobile:min-w-[86px] mobile:flex-[1_1_calc(33.333%-6px)] mobile:border-[var(--border)] mobile:bg-[var(--surface)] mobile:p-1.5 mobile:text-center" data-stb-preset="rutan" aria-pressed="false" title="Rutan Kelas IIB Situbondo">🏛️ Rutan</button>
+          <button type="button" class="stb-cam-pill cursor-pointer rounded-full border border-transparent px-2.5 py-1 text-[0.74rem] font-bold whitespace-nowrap text-[var(--ink)] transition duration-150 hover:border-[var(--emerald)] pointer-coarse:min-h-[var(--target-size)] desktop:px-3 desktop:py-[5px] desktop:text-[0.78rem] tablet:px-2 tablet:py-1 tablet:text-[0.72rem] mobile:min-w-[86px] mobile:flex-[1_1_calc(33.333%-6px)] mobile:border-[var(--border)] mobile:bg-[var(--surface)] mobile:p-1.5 mobile:text-center" data-stb-preset="stasiun" aria-pressed="false" title="Ex-Stasiun Kota Situbondo">🚂 Stasiun</button>
+          <button type="button" class="stb-cam-pill cursor-pointer rounded-full border border-transparent px-2.5 py-1 text-[0.74rem] font-bold whitespace-nowrap text-[var(--ink)] transition duration-150 hover:border-[var(--emerald)] pointer-coarse:min-h-[var(--target-size)] desktop:px-3 desktop:py-[5px] desktop:text-[0.78rem] tablet:px-2 tablet:py-1 tablet:text-[0.72rem] mobile:min-w-[86px] mobile:flex-[1_1_calc(33.333%-6px)] mobile:border-[var(--border)] mobile:bg-[var(--surface)] mobile:p-1.5 mobile:text-center" data-stb-preset="bundaran" aria-pressed="false" title="Bundaran Tugu Situbondo">⭕ Bundaran</button>
         </div>
       </header>
 
-      <div class="hud-mid stb-hud-mid">
-        <aside id="stb-quest-card" class="quest-guide stb-quest-card" aria-label="Target Revitalisasi Situbondo">
-          <div class="stb-quest-head">
-            <div class="stb-quest-head-left">
-              <span id="stb-quest-pill" class="quest-chapter-pill">Bab 0</span>
-              <span id="stb-quest-compact-stat" class="stb-compact-stat" aria-hidden="true">0/6</span>
+      <div class="hud-mid stb-hud-mid pointer-events-none flex min-w-0 min-h-0 items-start justify-between gap-3 mobile:flex-col mobile:items-stretch mobile:justify-start mobile:gap-1.5">
+        <aside id="stb-quest-card" class="quest-guide stb-quest-card pointer-events-auto w-[224px] max-h-full shrink-0 overflow-y-auto rounded-[var(--radius-lg)] border-[1.5px] border-[var(--border-strong)] bg-[var(--paper)] px-2.5 py-2 shadow-[var(--shadow-soft)] desktop:w-[256px] desktop:px-3 desktop:py-2.5 tablet:w-[224px] tablet:px-[9px] tablet:py-2 mobile:hidden mobile:w-full mobile:max-w-full" aria-label="Target Revitalisasi Situbondo">
+          <div class="stb-quest-head flex items-center justify-between gap-2">
+            <div class="stb-quest-head-left flex min-w-0 flex-wrap items-center gap-1.5">
+              <span id="stb-quest-pill" class="quest-chapter-pill shrink-0 rounded-md bg-[var(--emerald)] px-[7px] py-[2px] font-mono text-[0.7rem] font-extrabold text-white">Bab 0</span>
+              <span id="stb-quest-compact-stat" class="stb-compact-stat hidden font-mono text-[0.72rem] font-bold text-[var(--ink-muted)]" aria-hidden="true">0/6</span>
               <span id="stb-audit-counter" class="mini-badge badge-emerald" title="Jumlah bangunan teraudit">🔍 0/22</span>
             </div>
-            <button type="button" id="stb-quest-toggle" class="quest-toggle" aria-expanded="true" aria-label="Lipat kartu target">▾</button>
+            <button type="button" id="stb-quest-toggle" class="quest-toggle grid min-w-[26px] min-h-[26px] shrink-0 cursor-pointer place-items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] font-extrabold text-[var(--ink)] pointer-coarse:min-w-10 pointer-coarse:min-h-10" aria-expanded="true" aria-label="Lipat kartu target">▾</button>
           </div>
-          <div class="quest-body stb-quest-body">
-            <h2 id="stb-quest-title" class="stb-quest-heading">Kota Lintasan</h2>
-            <div class="quest-next-card stb-next-card">
-              <div class="quest-top-row">
-                <span id="stb-phase-label" class="quest-kicker">🌅 Pagi Cerah</span>
-                <span id="stb-quest-stat" class="quest-mini-stat">0 / 6</span>
+          <div class="quest-body stb-quest-body mt-2 flex flex-col gap-1.5">
+            <h2 id="stb-quest-title" class="stb-quest-heading m-0 font-[var(--font-display)] text-[0.88rem] font-bold text-[var(--ink)] desktop:text-[0.94rem]">Kota Lintasan</h2>
+            <div class="quest-next-card stb-next-card flex flex-col gap-1.5 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-2">
+              <div class="quest-top-row flex items-center justify-between gap-1.5 text-[0.72rem] font-bold">
+                <span id="stb-phase-label" class="quest-kicker text-[var(--emerald-ink)]">🌅 Pagi Cerah</span>
+                <span id="stb-quest-stat" class="quest-mini-stat font-mono text-[var(--ink-muted)]">0 / 6</span>
               </div>
-              <div class="quest-mini-bar">
-                <span id="stb-quest-fill" class="quest-mini-fill" style="width: 0%"></span>
+              <div class="quest-mini-bar h-1.5 overflow-hidden rounded-full bg-[var(--paper-warm)]">
+                <span id="stb-quest-fill" class="quest-mini-fill block h-full rounded-full bg-[var(--emerald)] transition-[width] duration-250" style="width: 0%"></span>
               </div>
-              <p id="stb-quest-desc" class="stb-quest-desc"></p>
-              <div class="stb-quest-actions">
+              <p id="stb-quest-desc" class="stb-quest-desc m-0 text-[0.76rem] leading-snug text-[var(--ink-muted)] desktop:text-[0.82rem]"></p>
+              <div class="stb-quest-actions grid grid-cols-2 gap-1.5">
                 <button type="button" id="stb-btn-focus-target" class="btn btn-primary btn-xs" title="Sorot lokasi target di peta">🎯 Sorot</button>
                 <button type="button" id="stb-btn-festival" class="btn btn-xs stb-fest-btn" title="Gelarkan Festival Alun-Alun Situbondo (Biaya Rp 900rb)">🏮 900rb</button>
               </div>
@@ -207,50 +207,50 @@ export class SitubondoHudController {
           </div>
         </aside>
 
-        <aside id="stb-convoy-stack" class="stb-convoy-stack" aria-label="Rombongan Pantura Melintas"></aside>
+        <aside id="stb-convoy-stack" class="stb-convoy-stack pointer-events-auto flex w-[256px] max-h-full shrink-0 flex-col gap-1.5 overflow-y-auto desktop:w-[288px] tablet:w-[238px] mobile:hidden mobile:w-full mobile:max-w-full" aria-label="Rombongan Pantura Melintas"></aside>
       </div>
 
-      <div class="hud-bottom">
-        <section id="stb-story-overlay" class="cutscene-overlay" aria-label="Dialog Cerita Situbondo" hidden>
-          <div class="cutscene-head">
-            <div id="stb-story-avatar" class="cutscene-avatar" aria-hidden="true">🧢</div>
-            <div class="cutscene-meta">
-              <div class="cutscene-title-row">
-                <strong id="stb-story-speaker" class="cutscene-speaker">Cak Fajar</strong>
-                <span id="stb-story-badge" class="cutscene-badge">Bab 0 / 4</span>
+      <div class="hud-bottom pointer-events-none flex min-w-0 flex-col items-center gap-2">
+        <section id="stb-story-overlay" class="cutscene-overlay pointer-events-auto flex w-[min(376px,calc(100vw-24px))] flex-col gap-1.5 rounded-2xl border-[1.5px] border-[var(--emerald)] bg-[var(--paper-strong)] px-3 py-[9px] shadow-[0_14px_34px_rgba(14,28,22,0.28)] contain-layout" aria-label="Dialog Cerita Situbondo" hidden>
+          <div class="cutscene-head flex items-center gap-2">
+            <div id="stb-story-avatar" class="cutscene-avatar grid size-[34px] shrink-0 place-items-center rounded-[10px] border-[1.5px] border-[var(--emerald)] bg-[var(--emerald-soft)] text-[1.15rem]" aria-hidden="true">🧢</div>
+            <div class="cutscene-meta flex min-w-0 flex-1 flex-col gap-px">
+              <div class="cutscene-title-row flex flex-wrap items-center gap-1.5">
+                <strong id="stb-story-speaker" class="cutscene-speaker font-[var(--font-display)] text-[0.9rem] text-[var(--ink)]">Cak Fajar</strong>
+                <span id="stb-story-badge" class="cutscene-badge rounded-full bg-[var(--emerald-soft)] px-1.5 py-px font-mono text-[0.72rem] font-extrabold text-[var(--emerald-ink)] uppercase">Bab 0 / 4</span>
               </div>
-              <span id="stb-story-role" class="cutscene-role"></span>
+              <span id="stb-story-role" class="cutscene-role text-[0.7rem] text-[var(--ink-muted)]"></span>
             </div>
-            <button type="button" id="stb-story-close" class="cutscene-close-btn" aria-label="Tutup cerita">✕</button>
+            <button type="button" id="stb-story-close" class="cutscene-close-btn grid min-w-[28px] min-h-[28px] shrink-0 cursor-pointer place-items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[0.78rem] font-extrabold text-[var(--ink)]" aria-label="Tutup cerita">✕</button>
           </div>
-          <p id="stb-story-text" class="cutscene-text"></p>
-          <div class="cutscene-footer">
-            <span id="stb-story-step" class="cutscene-step">1 / 2</span>
+          <p id="stb-story-text" class="cutscene-text m-0 select-text text-[0.8125rem] leading-[1.4] text-[var(--ink)]"></p>
+          <div class="cutscene-footer flex items-center justify-between gap-2">
+            <span id="stb-story-step" class="cutscene-step truncate font-mono text-[0.72rem] text-[var(--ink-muted)]">1 / 2</span>
             <button type="button" id="stb-story-next" class="btn btn-primary btn-xs">Lanjut ▸</button>
           </div>
         </section>
 
-        <nav class="dock stb-dock" aria-label="Navigasi Alun-Alun Situbondo">
-          <button type="button" class="dock-btn dock-btn-primary" data-stb-panel="revitalisasi" aria-label="Revitalisasi Kawasan">
-            <span class="dock-icon" aria-hidden="true">🏗️</span>
-            <span class="dock-label">Proyek</span>
+        <nav class="dock stb-dock pointer-events-auto flex items-center justify-center gap-2 rounded-[20px] border-[1.5px] border-[var(--border-strong)] bg-[var(--paper-strong)] p-1.5 shadow-[var(--shadow-soft)] mobile:w-full mobile:gap-[5px] mobile:rounded-2xl mobile:px-1.5 mobile:py-[5px]" aria-label="Navigasi Alun-Alun Situbondo">
+          <button type="button" class="dock-btn dock-btn-primary relative flex min-w-[78px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-[13px] border border-[var(--emerald)] bg-[var(--emerald)] px-3.5 py-1.5 text-white transition duration-150 hover:-translate-y-0.5 hover:bg-[var(--emerald-hover)] active:scale-95 laptop:min-w-[72px] laptop:px-2.5 laptop:py-1.5 mobile:flex-1 mobile:min-w-0 mobile:min-h-[52px] mobile:rounded-xl mobile:px-px mobile:py-[5px]" data-stb-panel="revitalisasi" aria-label="Revitalisasi Kawasan">
+            <span class="dock-icon text-[1.22rem] leading-none mobile:text-[1.1rem]" aria-hidden="true">🏗️</span>
+            <span class="dock-label text-[0.75rem] font-extrabold tracking-tight whitespace-nowrap mobile:text-[0.7rem]">Proyek</span>
           </button>
-          <button type="button" class="dock-btn" data-stb-panel="bangunan" aria-label="Audit 22 Gedung">
-            <span class="dock-icon" aria-hidden="true">🏛️</span>
-            <span class="dock-label">22 Gedung</span>
+          <button type="button" class="dock-btn relative flex min-w-[78px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-[13px] border border-transparent bg-transparent px-3.5 py-1.5 text-[var(--ink)] transition duration-150 hover:-translate-y-0.5 hover:border-[var(--emerald)] hover:bg-[var(--emerald-soft)] aria-[pressed=true]:bg-[var(--emerald-soft)] aria-[pressed=true]:border-[var(--emerald)] active:scale-95 laptop:min-w-[72px] laptop:px-2.5 laptop:py-1.5 mobile:flex-1 mobile:min-w-0 mobile:min-h-[52px] mobile:rounded-xl mobile:px-px mobile:py-[5px]" data-stb-panel="bangunan" aria-label="Audit 22 Gedung">
+            <span class="dock-icon text-[1.22rem] leading-none mobile:text-[1.1rem]" aria-hidden="true">🏛️</span>
+            <span class="dock-label text-[0.75rem] font-extrabold tracking-tight whitespace-nowrap mobile:text-[0.7rem]">22 Gedung</span>
           </button>
-          <button type="button" class="dock-btn" data-stb-panel="kebijakan" aria-label="Kebijakan Kota Santri">
-            <span class="dock-icon" aria-hidden="true">📜</span>
-            <span class="dock-label">Kebijakan</span>
-            <span id="stb-dock-pol-badge" class="dock-badge" hidden>0</span>
+          <button type="button" class="dock-btn relative flex min-w-[78px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-[13px] border border-transparent bg-transparent px-3.5 py-1.5 text-[var(--ink)] transition duration-150 hover:-translate-y-0.5 hover:border-[var(--emerald)] hover:bg-[var(--emerald-soft)] aria-[pressed=true]:bg-[var(--emerald-soft)] aria-[pressed=true]:border-[var(--emerald)] active:scale-95 laptop:min-w-[72px] laptop:px-2.5 laptop:py-1.5 mobile:flex-1 mobile:min-w-0 mobile:min-h-[52px] mobile:rounded-xl mobile:px-px mobile:py-[5px]" data-stb-panel="kebijakan" aria-label="Kebijakan Kota Santri">
+            <span class="dock-icon text-[1.22rem] leading-none mobile:text-[1.1rem]" aria-hidden="true">📜</span>
+            <span class="dock-label text-[0.75rem] font-extrabold tracking-tight whitespace-nowrap mobile:text-[0.7rem]">Kebijakan</span>
+            <span id="stb-dock-pol-badge" class="dock-badge absolute top-1 right-1 grid min-w-[18px] h-[18px] place-items-center rounded-full border-2 border-[var(--paper-solid)] bg-[var(--red)] px-1 font-mono text-[0.65rem] font-extrabold text-white mobile:top-0.5 mobile:right-0.5" hidden>0</span>
           </button>
-          <button type="button" class="dock-btn" data-stb-panel="cerita" aria-label="Alur Cerita">
-            <span class="dock-icon" aria-hidden="true">📖</span>
-            <span class="dock-label">Cerita</span>
+          <button type="button" class="dock-btn relative flex min-w-[78px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-[13px] border border-transparent bg-transparent px-3.5 py-1.5 text-[var(--ink)] transition duration-150 hover:-translate-y-0.5 hover:border-[var(--emerald)] hover:bg-[var(--emerald-soft)] aria-[pressed=true]:bg-[var(--emerald-soft)] aria-[pressed=true]:border-[var(--emerald)] active:scale-95 laptop:min-w-[72px] laptop:px-2.5 laptop:py-1.5 mobile:flex-1 mobile:min-w-0 mobile:min-h-[52px] mobile:rounded-xl mobile:px-px mobile:py-[5px]" data-stb-panel="cerita" aria-label="Alur Cerita">
+            <span class="dock-icon text-[1.22rem] leading-none mobile:text-[1.1rem]" aria-hidden="true">📖</span>
+            <span class="dock-label text-[0.75rem] font-extrabold tracking-tight whitespace-nowrap mobile:text-[0.7rem]">Cerita</span>
           </button>
-          <button type="button" id="stb-dock-map" class="dock-btn dock-btn-more" aria-label="Ganti Peta Kota">
-            <span class="dock-icon" aria-hidden="true">🗺️</span>
-            <span class="dock-label">Peta</span>
+          <button type="button" id="stb-dock-map" class="dock-btn dock-btn-more relative flex min-w-[78px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-[13px] border border-transparent bg-[var(--paper-warm)] px-3.5 py-1.5 text-[var(--ink)] transition duration-150 hover:-translate-y-0.5 hover:border-[var(--emerald)] hover:bg-[var(--emerald-soft)] aria-[pressed=true]:bg-[var(--emerald-soft)] aria-[pressed=true]:border-[var(--emerald)] active:scale-95 laptop:min-w-[72px] laptop:px-2.5 laptop:py-1.5 mobile:flex-1 mobile:min-w-0 mobile:min-h-[52px] mobile:rounded-xl mobile:px-px mobile:py-[5px]" aria-label="Ganti Peta Kota">
+            <span class="dock-icon text-[1.22rem] leading-none mobile:text-[1.1rem]" aria-hidden="true">🗺️</span>
+            <span class="dock-label text-[0.75rem] font-extrabold tracking-tight whitespace-nowrap mobile:text-[0.7rem]">Peta</span>
           </button>
         </nav>
       </div>
@@ -562,8 +562,14 @@ export class SitubondoHudController {
   }
 
   public showToast(msg: string, tone: 'info' | 'good' | 'warn' | 'bad' = 'info') {
+    const toneCls: Record<'info' | 'good' | 'warn' | 'bad', string> = {
+      info: 'border-white/40 bg-[#121c18]/94',
+      good: 'border-green-300 bg-[#14532d]',
+      warn: 'border-amber-300 bg-[#78350f]',
+      bad: 'border-red-300 bg-[#7f1d1d]',
+    };
     const el = document.createElement('div');
-    el.className = `toast is-${tone}`;
+    el.className = `toast is-${tone} pointer-events-auto mb-1.5 rounded-xl border-[1.5px] px-3 py-2 text-[0.78rem] font-semibold text-white shadow-[0_10px_26px_rgba(0,0,0,0.28)] transition duration-200 ${toneCls[tone]}`;
     el.textContent = msg;
     this.toastRegion.appendChild(el);
     window.setTimeout(() => {
@@ -581,7 +587,10 @@ export class SitubondoHudController {
     this.scene3d.focusBuilding(def.focusBuildingId);
     this.renderStoryLine();
     const overlay = this.root.querySelector<HTMLElement>('#stb-story-overlay');
-    if (overlay) overlay.hidden = false;
+    if (overlay) {
+      overlay.hidden = false;
+      document.querySelector('.scene-shell')?.classList.add('is-cutscene-open');
+    }
   }
 
   private renderStoryLine() {
@@ -622,6 +631,7 @@ export class SitubondoHudController {
     this.activeChapter = null;
     const overlay = this.root.querySelector<HTMLElement>('#stb-story-overlay');
     if (overlay) overlay.hidden = true;
+    document.querySelector('.scene-shell')?.classList.remove('is-cutscene-open');
   }
 
   public openPanel(panel: SitubondoPanelId) {
@@ -961,18 +971,18 @@ export class SitubondoHudController {
           ? s.activeConvoys
               .map(
                 (c) => `
-          <button type="button" class="stb-convoy-card" data-stb-convoy="${c.id}">
-            <span class="stb-convoy-emoji" aria-hidden="true">${c.emoji}</span>
-            <span class="stb-convoy-body">
-              <strong>${escapeHtml(c.label)}</strong>
-              <small>${escapeHtml(c.routeLabel)} · <span class="stb-convoy-reward">+${formatRp(c.rewardKas, true)}</span></small>
+          <button type="button" class="stb-convoy-card pointer-coarse:min-h-[52px] flex w-full cursor-pointer items-center gap-2 rounded-xl border border-[var(--amber)]/65 bg-[var(--paper-strong)] px-2.5 py-2 text-left text-[var(--ink)] shadow-[var(--shadow-card)] transition hover:-translate-y-px hover:border-[var(--emerald)]" data-stb-convoy="${c.id}">
+            <span class="stb-convoy-emoji shrink-0 text-xl leading-none" aria-hidden="true">${c.emoji}</span>
+            <span class="stb-convoy-body min-w-0 flex-1">
+              <strong class="block text-[0.78rem] leading-tight text-[var(--ink)] desktop:text-[0.82rem]">${escapeHtml(c.label)}</strong>
+              <small class="block text-[0.7rem] text-[var(--ink-muted)] desktop:text-[0.75rem]">${escapeHtml(c.routeLabel)} · <span class="stb-convoy-reward font-mono font-bold text-[var(--emerald-ink)]">+${formatRp(c.rewardKas, true)}</span></small>
             </span>
-            <span class="stb-convoy-cta">Sambut</span>
+            <span class="stb-convoy-cta shrink-0 rounded-full bg-[var(--amber-soft)] px-2 py-0.5 text-[0.7rem] font-extrabold text-[var(--amber-ink)]">Sambut</span>
           </button>
         `,
               )
               .join('')
-          : `<div class="stb-convoy-empty">🚌 Belum ada Bus Pantura melintas. Tunggu sebentar atau buka <strong>Proyek</strong> untuk naikkan daya tarik!</div>`;
+          : `<div class="stb-convoy-empty rounded-xl border border-dashed border-[var(--border)] bg-[var(--paper)]/85 px-2.5 py-2 text-[0.72rem] leading-snug text-[var(--ink-muted)]">🚌 Belum ada Bus Pantura melintas. Tunggu sebentar atau buka <strong>Proyek</strong> untuk naikkan daya tarik!</div>`;
     }
 
     this.syncFastTick();
@@ -987,6 +997,7 @@ export class SitubondoHudController {
     document.getElementById('stb-dialog-close')?.removeEventListener('click', this.onDialogCloseBtn);
     this.dialog.removeEventListener('close', this.onDialogClosed);
     if (this.dialog.open) this.dialog.close();
+    document.querySelector('.scene-shell')?.classList.remove('is-cutscene-open');
     this.root.innerHTML = '';
     this.tooltipEl.hidden = true;
   }

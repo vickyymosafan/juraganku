@@ -37,6 +37,14 @@ function isVisibleInScene(obj: THREE.Object3D): boolean {
   return true;
 }
 
+function hashStr(h: number, s: string): number {
+  let out = h;
+  for (let i = 0; i < s.length; i++) {
+    out = Math.imul(out ^ s.charCodeAt(i), 16777619);
+  }
+  return out | 0;
+}
+
 /**
  * Unified Instanced Human Renderer combining BOTH:
  * - 12 WASM-driven sidewalk & crosswalk pedestrians (`[0..11]`), copied zero-allocation from WASM slices
@@ -66,7 +74,18 @@ export class InstancedHumanPool {
 
   private pedColorsInitialized = false;
   private pedPalettes: PedestrianPalettes | null = null;
-  private lastColorSig = '';
+  private lastColorHash = 0;
+  private lastColorCount = -1;
+  private lastHasPeds = false;
+  private readonly visibleRigsScratch: ArticulatedHumanRig[] = [];
+  private readonly hairCountsScratch: Record<HeadwearKind, number> = {
+    short: 0,
+    hijab: 0,
+    ponytail: 0,
+    peci: 0,
+    cap: 0,
+    bun: 0,
+  };
 
   constructor(scene: THREE.Scene, lib: HumanRigLibrary, maxActors = 56) {
     this.maxActors = maxActors;
@@ -183,14 +202,13 @@ export class InstancedHumanPool {
     let legPairCount = 0;
     let pelvisCount = 0;
 
-    const hairCounts: Record<HeadwearKind, number> = {
-      short: 0,
-      hijab: 0,
-      ponytail: 0,
-      peci: 0,
-      cap: 0,
-      bun: 0,
-    };
+    const hairCounts = this.hairCountsScratch;
+    hairCounts.short = 0;
+    hairCounts.hijab = 0;
+    hairCounts.ponytail = 0;
+    hairCounts.peci = 0;
+    hairCounts.cap = 0;
+    hairCounts.bun = 0;
 
     const pedNeedColorUpload = pedSlices !== null && !this.pedColorsInitialized;
     if (pedSlices) {
@@ -215,21 +233,34 @@ export class InstancedHumanPool {
       hairCounts.hijab = PED_HALF_COUNT;
     }
 
-    let sig = pedSlices ? 'peds;' : '';
+    const hasPeds = pedSlices !== null;
+    let sigHash = hasPeds ? 2166136261 : 16777619;
     const maxRigs = this.maxActors - bodyCount;
     const limit = Math.min(rigs.length, maxRigs);
-    const visibleRigs: ArticulatedHumanRig[] = [];
+    const visibleRigs = this.visibleRigsScratch;
+    visibleRigs.length = 0;
     for (let i = 0; i < limit; i++) {
       const rig = rigs[i];
       if (!isVisibleInScene(rig.group)) continue;
       visibleRigs.push(rig);
       const a = rig.appearance;
-      sig += `${a.shirtColor}|${a.pantsColor}|${a.skinColor ?? ''}|${a.headwear ?? 'short'}|${a.headwearColor ?? ''}|${a.behindCounter ? 1 : 0};`;
+      sigHash = hashStr(sigHash, a.shirtColor);
+      sigHash = hashStr(sigHash, a.pantsColor);
+      sigHash = hashStr(sigHash, a.skinColor ?? '');
+      sigHash = hashStr(sigHash, a.headwear ?? 'short');
+      sigHash = hashStr(sigHash, a.headwearColor ?? '');
+      sigHash = Math.imul(sigHash ^ (a.behindCounter ? 1 : 0), 16777619) | 0;
     }
 
-    const updateColors = pedNeedColorUpload || sig !== this.lastColorSig;
-    if (sig !== this.lastColorSig) {
-      this.lastColorSig = sig;
+    const sigChanged =
+      sigHash !== this.lastColorHash ||
+      visibleRigs.length !== this.lastColorCount ||
+      hasPeds !== this.lastHasPeds;
+    const updateColors = pedNeedColorUpload || sigChanged;
+    if (sigChanged) {
+      this.lastColorHash = sigHash;
+      this.lastColorCount = visibleRigs.length;
+      this.lastHasPeds = hasPeds;
       if (pedSlices && this.pedPalettes) {
         // Refresh ped colors cleanly in case headwear arrays overlapped
         this.pedColorsInitialized = false;

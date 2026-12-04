@@ -279,7 +279,8 @@ export class CuteAvatarRig {
 
     // ==================== PROJECTED EMOTE BUBBLE ====================
     this.emoteEl = document.createElement('div');
-    this.emoteEl.className = 'avatar-emote-bubble';
+    this.emoteEl.className =
+      'avatar-emote-bubble pointer-events-none absolute top-0 left-0 whitespace-nowrap rounded-full border-[1.5px] border-[var(--emerald)] bg-[var(--paper-solid)] px-[11px] py-[5px] font-sans text-[0.76rem] font-extrabold text-[var(--ink)] shadow-[var(--shadow-soft)] will-change-transform';
     this.emoteEl.hidden = true;
     labelsLayer.appendChild(this.emoteEl);
   }
@@ -437,6 +438,39 @@ export class CuteAvatarRig {
       rArmX = -2.45;
       rArmZ = -0.35 + Math.sin(elapsed * 16.0) * 0.36;
       lArmZ = 0.22;
+    } else if (state === 'serve') {
+      // Friendly handover forward lean + extending both arms to hand order to customer
+      targetPelvisY = 0.43 + Math.sin(elapsed * 6.0) * 0.02;
+      targetTorsoPitch = 0.2;
+      targetTorsoTwist = Math.sin(elapsed * 4.5) * 0.06;
+      targetHeadTilt = Math.sin(elapsed * 8.0) * 0.08;
+      lArmX = -0.82;
+      rArmX = -1.24 + Math.sin(elapsed * 10.0) * 0.14;
+      lArmZ = 0.14;
+      rArmZ = -0.14;
+      targetBagSway = 0.18;
+    } else if (state === 'chat') {
+      // Animated conversational gesture pose while talking with NPCs/customers
+      targetPelvisY = 0.44 + Math.sin(elapsed * 4.0) * 0.02;
+      targetTorsoTwist = Math.sin(elapsed * 4.5) * 0.14;
+      targetHeadYaw = Math.sin(elapsed * 3.2) * 0.18;
+      targetHeadTilt = Math.cos(elapsed * 4.0) * 0.1;
+      rArmX = -0.78 + Math.sin(elapsed * 9.0) * 0.32;
+      lArmX = -0.45 + Math.cos(elapsed * 7.0) * 0.22;
+      lArmZ = 0.18;
+      rArmZ = -0.18;
+    } else if (state === 'startle') {
+      // Recoil shock pose on vehicle bump / klakson
+      targetPelvisY = 0.44 + Math.abs(Math.sin(elapsed * 18.0)) * 0.07;
+      targetTorsoPitch = -0.22;
+      targetHeadTilt = Math.sin(elapsed * 20.0) * 0.15;
+      lArmX = -1.85;
+      rArmX = -1.85;
+      lArmZ = 0.48;
+      rArmZ = -0.48;
+      lLeg = -0.18;
+      rLeg = 0.22;
+      targetBagSway = -0.35;
     } else {
       // Cozy breathing & curious looking around in Idle
       targetPelvisY = 0.44 + Math.sin(elapsed * 2.6) * 0.015;

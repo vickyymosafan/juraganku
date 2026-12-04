@@ -1,6 +1,14 @@
 export type WeatherType = 'sunny' | 'cloudy' | 'rain' | 'hot';
 export type GraphicsQuality = 'low' | 'balanced' | 'ultra';
 export type PropertyStage = 0 | 1 | 2 | 3 | 4;
+export type LifeStage =
+  | 'rumah_warung_awal'
+  | 'warung_berkembang'
+  | 'usaha_kawasan'
+  | 'juragan_kalibaru';
+export type LifeTier = 0 | 1 | 2 | 3;
+
+/** @deprecated Transitional compatibility alias; use `LifeStage` / `LifeTier` instead. */
 export type StoryChapter = 0 | 1 | 2 | 3 | 4 | 5;
 
 export interface WorldMutationInfo {
@@ -8,11 +16,13 @@ export interface WorldMutationInfo {
     | 'cart_buyout'
     | 'stage_upgrade'
     | 'plot_bought'
+    | 'plot_action'
     | 'stall_unlocked'
     | 'stall_upgraded'
     | 'facility_bought'
     | 'partner_hired'
     | 'decor_changed'
+    | 'life_stage'
     | 'reset';
   targetId?: string;
   label?: string;
@@ -96,6 +106,7 @@ export interface PropertyStageDef {
   shortName: string;
   emoji: string;
   cost: number;
+  /** @deprecated Always 0 (no chapter gate). */
   minChapter: StoryChapter;
   assetValue: number;
   floors: 1 | 2 | 3;
@@ -108,12 +119,19 @@ export interface LandPlotDef {
   id: string;
   name: string;
   buildingName: string;
+  businessType: string;
   emoji: string;
   cost: number;
+  minLifeTier: LifeTier;
+  /** @deprecated Always 0 (no chapter gate). */
   minChapter: StoryChapter;
   minLevel: number;
   activeDividendPerDay: number;
   upkeepPerDay: number;
+  unitPrice: number;
+  unitWholesale: number;
+  staffHireCost: number;
+  staffSalaryPerDay: number;
   trafficBonus: number;
   reputationBonus: number;
   assetValue: number;
@@ -122,6 +140,23 @@ export interface LandPlotDef {
   size: [number, number];
   rotationY?: number;
   visualType: 'gerobak' | 'parkir' | 'pujasera' | 'dermaga' | 'minimarket' | 'plasa' | 'jembatan';
+}
+
+export interface PlotBusinessState {
+  plotId: string;
+  businessType: string;
+  owned: boolean;
+  level: number;
+  stock: number;
+  maxStock: number;
+  priceMultiplier: number;
+  staffCount: number;
+  queueCount: number;
+  dailyRevenue: number;
+  dailyCost: number;
+  mood: number;
+  storyStage: number;
+  activeIssue: string | null;
 }
 
 export interface PartnerDef {
@@ -159,6 +194,9 @@ export interface MarketAssetDef {
   ticker: string;
   name: string;
   emoji: string;
+  category: 'awal' | 'bursa';
+  minTier: LifeTier;
+  dividendRate: number;
   basePrice: number;
   volatility: number;
   drift: number;
@@ -181,6 +219,10 @@ export interface LoanOfferDef {
   principal: number;
   interestRate: number;
   termDays: number;
+  minReputation: number;
+  minTotalSales: number;
+  minNetWorth: number;
+  /** @deprecated Always 0 (no chapter gate). */
   minChapter: StoryChapter;
   riskTag: string;
   description: string;
@@ -227,6 +269,8 @@ export type MissionFocusKind =
 
 export interface MissionDef {
   id: string;
+  minLifeTier: LifeTier;
+  /** @deprecated Transitional UI grouping tag; no longer gates mission claim. */
   chapter: StoryChapter;
   title: string;
   description: string;
@@ -240,6 +284,7 @@ export interface MissionDef {
   ctaLabel: string;
 }
 
+/** @deprecated Transitional dialogue line type. */
 export interface StoryDialogueLine {
   speaker: string;
   role: string;
@@ -248,6 +293,7 @@ export interface StoryDialogueLine {
   text: string;
 }
 
+/** @deprecated Transitional chapter definition type. */
 export interface StoryChapterDef {
   chapter: StoryChapter;
   badge: string;
@@ -273,6 +319,8 @@ export interface DramaChoice {
 
 export interface DramaEventDef {
   id: string;
+  minLifeTier: LifeTier;
+  /** @deprecated Always 0 (no chapter gate). */
   minChapter: StoryChapter;
   title: string;
   sender: string;
@@ -308,10 +356,59 @@ export interface ActiveCustomerOrder {
   unitPrice: number;
   patienceLeft: number;
   maxPatience: number;
-  status: 'waiting' | 'serving';
+  status: 'waiting' | 'bargaining' | 'serving';
   serveProgress: number;
   prepSeconds: number;
   servedByCrew: boolean;
+  offeredPrice: number;
+  bargainRounds: number;
+  bargainMood: number;
+  bargainLine?: string;
+}
+
+export interface KasbonEntry {
+  id: string;
+  customerName: string;
+  productName: string;
+  amount: number;
+  dayCreated: number;
+  dueDay: number;
+  dueAbsDay?: number;
+  status: 'open' | 'paid' | 'defaulted';
+  trustScore: number;
+}
+
+export interface SupplierTempoState {
+  owedAmount: number;
+  dueDay: number;
+  dueAbsDay?: number;
+  creditLimit: number;
+  overdueDays: number;
+}
+
+export interface OperationalCosts {
+  listrik: number;
+  gas: number;
+  kebersihan: number;
+  kulakan: number;
+  cicilan: number;
+  gajiKru: number;
+  sewaLapak: number;
+}
+
+export type DailyBillsBreakdown = OperationalCosts;
+
+export interface ActivePengamenState {
+  id: string;
+  name: string;
+  instrument: string;
+  songTitle: string;
+  patience: number;
+  maxPatience: number;
+  targetPlotId: string | null;
+  x: number;
+  z: number;
+  active: boolean;
 }
 
 export interface SaleLogEntry {
@@ -340,6 +437,7 @@ export interface DailyReport {
   loanCost: number;
   netProfit: number;
   itemsSold: number;
+  bills?: DailyBillsBreakdown;
 }
 
 export interface DecorTheme {
@@ -363,13 +461,23 @@ export interface GameState {
   hour: number; // 7.0 to 22.0, single fair real-time speed (no speed multiplier!)
   weather: WeatherType;
 
-  // Story & Visual Stage Progression
+  // Continuous Organic Life-Stage Progression
+  lifeStage: LifeStage;
+  lifeTier: LifeTier;
+  progressScore: number;
+  netWorth: number;
+  unlockedMilestones: string[];
+  seenBeats: string[];
+
+  /** @deprecated Transitional mirror of `lifeTier`; use `lifeStage` / `lifeTier`. */
   storyChapter: StoryChapter;
   propertyStage: PropertyStage;
+  /** @deprecated Transitional compatibility flag (always true from Home + Warung start). */
   cartOwned: boolean;
+  /** @deprecated Transitional mirror; use `seenBeats`. */
   seenChapters: number[];
 
-  // Fair Zero-Start Economy & Active Serving
+  // Indonesian Micro-Business Economy & Active Serving
   cash: number;
   reputation: number; // 0 to 100
   comboCount: number;
@@ -380,11 +488,19 @@ export interface GameState {
   sessionPaused: boolean;
   totalActiveSeconds: number;
 
+  sembakoIndex: number;
+  gasChiliModifier: number;
+  operationalCosts: OperationalCosts;
+  kasbonLedger: KasbonEntry[];
+  supplierTempo: SupplierTempoState;
+  activePengamen: ActivePengamenState | null;
+
   floorsBuilt: 1 | 2 | 3;
   stalls: Record<string, StallState>;
   products: Record<string, ProductState>;
   activeOrders: ActiveCustomerOrder[];
   unlockedPlots: string[];
+  plotBusinesses: Record<string, PlotBusinessState>;
   hiredPartners: string[];
   ownedFacilities: string[];
 
@@ -408,7 +524,7 @@ export interface GameState {
   missedCustomersCount: number;
   reports: DailyReport[];
 
-  // 3D Visual Customization
+  // Visual Customization
   decorThemeId: string;
   ownedThemes: string[];
   hasMascotCat: boolean;
@@ -431,7 +547,7 @@ export interface WorldSaleBurst {
 }
 
 export interface Interactive3DPick {
-  kind: 'order' | 'stall' | 'plot' | 'ojol' | 'vip' | 'npc' | 'stage-upgrade' | 'drama';
+  kind: 'order' | 'stall' | 'plot' | 'ojol' | 'vip' | 'npc' | 'stage-upgrade' | 'drama' | 'pengamen';
   id: string;
   label: string;
   sublabel?: string;
