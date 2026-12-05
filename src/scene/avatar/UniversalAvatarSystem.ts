@@ -256,11 +256,14 @@ export class UniversalAvatarSystem {
   public triggerInteractOrEmote() {
     if (this.adapter.isInteractionBlocked()) return;
     if (this.nearestTarget) {
-      this.cameraRig.exitPointerLock();
       if (!this.locomotion.isInBed()) {
         this.locomotion.triggerEmote(this.rig, `✨ ${this.nearestTarget.label}`);
       }
       this.nearestTarget.onInteract();
+      // Only release pointer lock (showing the cursor) when the interaction actually opens a modal/dialog/overlay!
+      if (this.adapter.isInteractionBlocked()) {
+        this.cameraRig.exitPointerLock();
+      }
     } else if (!this.locomotion.isInBed()) {
       this.locomotion.triggerEmote(this.rig);
     }
