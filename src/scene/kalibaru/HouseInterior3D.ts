@@ -4,6 +4,10 @@ import { disposeGroupChildren, type MaterialLibrary } from '../materials';
 
 export interface HouseInteriorAnchors {
   bedroomWakeSpawn: THREE.Vector3;
+  bedLiePos: THREE.Vector3;
+  bedStepOffPos: THREE.Vector3;
+  bedCameraPos: THREE.Vector3;
+  bedCameraTarget: THREE.Vector3;
   bedInteractPos: THREE.Vector3;
   prepTablePos: THREE.Vector3;
   frontDoorPos: THREE.Vector3;
@@ -25,6 +29,8 @@ export class HouseInterior3D {
   private readonly morningSpot: THREE.SpotLight;
   private readonly roomFillLight: THREE.PointLight;
   private readonly sunbeamMesh: THREE.Mesh;
+  private readonly blanketTuckGroup: THREE.Group;
+  private readonly alarmGroup: THREE.Group;
   private readonly prepBeacon: THREE.Mesh;
   private readonly bedBeacon: THREE.Mesh;
   private readonly doorBeacon: THREE.Mesh;
@@ -58,8 +64,12 @@ export class HouseInterior3D {
     this.group.visible = false;
 
     this.anchors = {
-      bedroomWakeSpawn: new THREE.Vector3(-1.35, 0.04, 0.35),
-      bedInteractPos: new THREE.Vector3(-2.6, 0.55, -1.45),
+      bedroomWakeSpawn: new THREE.Vector3(-2.95, 0.04, -0.42),
+      bedLiePos: new THREE.Vector3(-3.06, 0.54, -1.72),
+      bedStepOffPos: new THREE.Vector3(-2.95, 0.04, -0.42),
+      bedCameraPos: new THREE.Vector3(-1.05, 2.02, 0.65),
+      bedCameraTarget: new THREE.Vector3(-3.08, 0.78, -1.68),
+      bedInteractPos: new THREE.Vector3(-2.85, 0.75, -1.55),
       prepTablePos: new THREE.Vector3(2.25, 0.95, -1.3),
       frontDoorPos: new THREE.Vector3(2.0, 1.1, 2.48),
       frontDoorEntrySpawn: new THREE.Vector3(2.0, 0.04, 1.85),
@@ -126,23 +136,45 @@ export class HouseInterior3D {
     mattress.position.set(-3.12, 0.48, -1.72);
     mattress.receiveShadow = true;
 
-    const blanket = new THREE.Mesh(mats.box(1.32, 0.14, 1.38), mats.solid('#1F6F54', 0.86));
-    blanket.position.set(-2.78, 0.55, -1.72);
+    const blanket = new THREE.Mesh(mats.box(1.32, 0.09, 1.36), mats.solid('#1F6F54', 0.86));
+    blanket.position.set(-2.74, 0.56, -1.72);
     blanket.castShadow = true;
 
-    const pillow = new THREE.Mesh(mats.box(0.36, 0.12, 0.66), mats.solid('#FEF3C7', 0.82));
-    pillow.position.set(-3.84, 0.62, -1.72);
+    // Soft arched puffy quilt draped organically over the character's waist & legs while sleeping!
+    this.blanketTuckGroup = new THREE.Group();
+    this.blanketTuckGroup.position.set(-2.62, 0.58, -1.72);
+    const archGeo = new THREE.CylinderGeometry(0.46, 0.46, 0.96, 16, 1, false, 0, Math.PI);
+    const hemGeo = new THREE.CylinderGeometry(0.475, 0.475, 0.14, 16, 1, false, 0, Math.PI);
+    this.ownDisposables.push(archGeo, hemGeo);
+    const quiltArch = new THREE.Mesh(archGeo, mats.solid('#247F60', 0.86));
+    quiltArch.rotation.set(0, 0, Math.PI / 2);
+    quiltArch.scale.set(0.92, 1.0, 1.0);
+    quiltArch.castShadow = true;
+    quiltArch.receiveShadow = true;
+    const quiltHem = new THREE.Mesh(hemGeo, mats.solid('#FEF3C7', 0.88));
+    quiltHem.rotation.set(0, 0, Math.PI / 2);
+    quiltHem.scale.set(0.92, 1.0, 1.0);
+    quiltHem.position.x = -0.46;
+    this.blanketTuckGroup.add(quiltArch, quiltHem);
 
-    // Nightstand + Alarm Clock
+    const pillow = new THREE.Mesh(mats.box(0.42, 0.12, 0.74), mats.solid('#FEF3C7', 0.84));
+    pillow.position.set(-3.84, 0.61, -1.72);
+
+    // Nightstand + Animated Alarm Clock
     const stand = new THREE.Mesh(mats.box(0.55, 0.56, 0.52), mats.matWood);
     stand.position.set(-1.68, 0.32, -2.22);
     stand.castShadow = true;
-    const alarmBody = new THREE.Mesh(mats.cyl(0.08, 0.08, 0.06, 12), mats.solid('#DC2626', 0.4));
+    this.alarmGroup = new THREE.Group();
+    this.alarmGroup.position.set(-1.68, 0.68, -2.22);
+    const alarmBody = new THREE.Mesh(mats.cyl(0.085, 0.085, 0.06, 12), mats.solid('#DC2626', 0.4));
     alarmBody.rotation.x = Math.PI / 2;
-    alarmBody.position.set(-1.68, 0.68, -2.22);
-    const alarmFace = new THREE.Mesh(mats.cyl(0.065, 0.065, 0.064, 12), mats.matWhite);
+    const alarmFace = new THREE.Mesh(mats.cyl(0.068, 0.068, 0.064, 12), mats.matWhite);
     alarmFace.rotation.x = Math.PI / 2;
-    alarmFace.position.set(-1.68, 0.68, -2.22);
+    const bellL = new THREE.Mesh(mats.sphere(0.032, 8, 6), mats.matGold);
+    bellL.position.set(-0.062, 0.075, 0);
+    const bellR = new THREE.Mesh(mats.sphere(0.032, 8, 6), mats.matGold);
+    bellR.position.set(0.062, 0.075, 0);
+    this.alarmGroup.add(alarmBody, alarmFace, bellL, bellR);
 
     // Wooden Wardrobe
     const wardrobe = new THREE.Mesh(mats.box(0.66, 1.95, 1.45), mats.matWood);
@@ -162,7 +194,7 @@ export class HouseInterior3D {
     const sunbeamMat = new THREE.MeshBasicMaterial({
       color: '#FDE68A',
       transparent: true,
-      opacity: 0.16,
+      opacity: 0.075,
       side: THREE.DoubleSide,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
@@ -172,15 +204,15 @@ export class HouseInterior3D {
     this.sunbeamMesh.position.set(-2.45, 1.05, -1.2);
     this.sunbeamMesh.rotation.set(0.62, 0, -0.18);
 
-    // Context7 Three.js SpotLight + target + PCFShadowMap
-    this.morningSpot = new THREE.SpotLight('#FFE8A3', 28, 12, Math.PI / 4.2, 0.68, 1.5);
+    // Context7 Three.js SpotLight + target + PCFShadowMap (balanced warm morning exposure!)
+    this.morningSpot = new THREE.SpotLight('#FFE8A3', 11, 12, Math.PI / 4.2, 0.72, 1.5);
     this.morningSpot.position.set(-2.7, 2.7, -2.65);
     this.morningSpot.target.position.set(-2.2, 0.2, -0.2);
     this.morningSpot.castShadow = true;
     this.morningSpot.shadow.mapSize.set(512, 512);
     this.morningSpot.shadow.bias = -0.002;
 
-    this.roomFillLight = new THREE.PointLight('#FFF3D6', 6.5, 14, 1.4);
+    this.roomFillLight = new THREE.PointLight('#FFF3D6', 5.2, 14, 1.4);
     this.roomFillLight.position.set(1.2, 2.6, 0.0);
 
     this.group.add(
@@ -188,10 +220,10 @@ export class HouseInterior3D {
       headboard,
       mattress,
       blanket,
+      this.blanketTuckGroup,
       pillow,
       stand,
-      alarmBody,
-      alarmFace,
+      this.alarmGroup,
       wardrobe,
       winFrame,
       winPane,
@@ -307,11 +339,32 @@ export class HouseInterior3D {
     morningPrepDone: boolean;
     canSleep: boolean;
     isWakeup: boolean;
+    isSleepingOnBed?: boolean;
   }): void {
     if (!this.group.visible) return;
 
     const bob = Math.sin(elapsed * 3.4) * 0.08;
-    this.bedBeacon.visible = opts.isWakeup || opts.canSleep;
+    const sleepingOnBed = Boolean(opts.isSleepingOnBed);
+
+    // Fold arched quilt smoothly back toward the foot of the bed when player wakes up!
+    const targetTuckScaleY = sleepingOnBed ? 1.0 : 0.22;
+    const targetTuckScaleX = sleepingOnBed ? 1.0 : 0.48;
+    const targetTuckX = sleepingOnBed ? -2.62 : -2.36;
+    this.blanketTuckGroup.scale.y += (targetTuckScaleY - this.blanketTuckGroup.scale.y) * 0.14;
+    this.blanketTuckGroup.scale.x += (targetTuckScaleX - this.blanketTuckGroup.scale.x) * 0.14;
+    this.blanketTuckGroup.position.x += (targetTuckX - this.blanketTuckGroup.position.x) * 0.14;
+
+    // Gentle ringing wiggle on bedside alarm clock during 06:00 wake-up!
+    if (opts.isWakeup) {
+      const ringBurst = Math.sin(elapsed * 2.4) > 0.15 ? 1 : 0;
+      this.alarmGroup.rotation.z = ringBurst * Math.sin(elapsed * 42) * 0.16;
+      this.alarmGroup.position.y = 0.68 + ringBurst * Math.abs(Math.sin(elapsed * 32)) * 0.025;
+    } else {
+      this.alarmGroup.rotation.z = 0;
+      this.alarmGroup.position.y = 0.68;
+    }
+
+    this.bedBeacon.visible = opts.canSleep && !sleepingOnBed;
     this.bedBeacon.position.y = 1.35 + bob;
     this.bedBeacon.rotation.y = elapsed * 1.8;
 
@@ -328,16 +381,16 @@ export class HouseInterior3D {
     const mat = this.sunbeamMesh.material as THREE.MeshBasicMaterial;
     if (isGoldenEvening) {
       mat.color.set('#FB923C');
-      mat.opacity = 0.14;
+      mat.opacity = 0.08;
       this.morningSpot.color.set('#FFA959');
-      this.morningSpot.intensity = 18;
-      this.roomFillLight.intensity = 9.0;
+      this.morningSpot.intensity = 10;
+      this.roomFillLight.intensity = 7.0;
     } else {
       mat.color.set('#FDE68A');
-      mat.opacity = 0.18 + Math.sin(elapsed * 0.9) * 0.025;
+      mat.opacity = 0.075 + Math.sin(elapsed * 0.9) * 0.015;
       this.morningSpot.color.set('#FFE8A3');
-      this.morningSpot.intensity = 28;
-      this.roomFillLight.intensity = 6.5;
+      this.morningSpot.intensity = 11;
+      this.roomFillLight.intensity = 5.2;
     }
   }
 

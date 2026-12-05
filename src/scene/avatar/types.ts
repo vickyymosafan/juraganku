@@ -14,6 +14,8 @@ export type AvatarAnimState =
   | 'serve'
   | 'chat'
   | 'startle'
+  | 'sleeping_in_bed'
+  | 'getting_up_from_bed'
   | 'wake_up'
   | 'push_idle'
   | 'push_walk'
@@ -112,6 +114,7 @@ export interface WorldAvatarAdapter {
   isPushingCart?(): boolean;
   isWakeUpLocked?(): boolean;
   isIndoor?(): boolean;
+  getSleepingBedCamera?(): { position: THREE.Vector3; target: THREE.Vector3 } | null;
   onMovementAttemptWhileLocked?(): void;
   onRingBell?(): boolean;
   onToggleCart?(): void;

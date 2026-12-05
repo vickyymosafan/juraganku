@@ -270,6 +270,8 @@ export class StoryUIController {
 
   private activeBeat: LifeStoryBeatDef | null = null;
   private activeLegacyChapter: StoryChapter | null = null;
+  private activeCtaLabel: string | null = null;
+  private activeOnConfirm: (() => void) | null = null;
   private lineIndex = 0;
 
   constructor(store: GameStore, sceneTarget?: StoryCameraTarget | null) {
@@ -308,7 +310,10 @@ export class StoryUIController {
    * Plays a grounded single-beat or multi-line Blueprint Map 1 v1.1 monologue
    * without hijacking the player's TPP camera.
    */
-  public playMonologue(event: StoryMonologueEvent): void {
+  public playMonologue(
+    event: StoryMonologueEvent,
+    opts?: { ctaLabel?: string; onConfirm?: () => void },
+  ): void {
     const def: LifeStoryBeatDef = {
       id: 'rumah_warung_awal',
       badge: event.badge,
@@ -326,6 +331,8 @@ export class StoryUIController {
     };
     this.activeLegacyChapter = null;
     this.activeBeat = def;
+    this.activeCtaLabel = opts?.ctaLabel ?? null;
+    this.activeOnConfirm = opts?.onConfirm ?? null;
     this.lineIndex = 0;
     this.renderLine();
     if (this.overlayEl) {
@@ -343,6 +350,8 @@ export class StoryUIController {
 
     this.activeLegacyChapter = null;
     this.activeBeat = def;
+    this.activeCtaLabel = null;
+    this.activeOnConfirm = null;
     this.lineIndex = 0;
     try {
       this.sceneTarget?.focusChapter(def.cameraFocus);
@@ -375,7 +384,9 @@ export class StoryUIController {
     if (!this.activeBeat) return;
     this.lineIndex += 1;
     if (this.lineIndex >= this.activeBeat.lines.length) {
+      const onConfirm = this.activeOnConfirm;
       this.finish();
+      onConfirm?.();
     } else {
       this.renderLine();
     }
@@ -391,6 +402,8 @@ export class StoryUIController {
     }
     this.activeBeat = null;
     this.activeLegacyChapter = null;
+    this.activeCtaLabel = null;
+    this.activeOnConfirm = null;
     if (this.overlayEl) {
       this.overlayEl.hidden = true;
     }
@@ -416,11 +429,15 @@ export class StoryUIController {
     }
     if (this.textEl) this.textEl.textContent = line.text;
     if (this.stepEl) {
-      this.stepEl.textContent = `${this.lineIndex + 1} / ${this.activeBeat.lines.length}`;
+      const multi = this.activeBeat.lines.length > 1;
+      this.stepEl.hidden = !multi;
+      if (multi) {
+        this.stepEl.textContent = `${this.lineIndex + 1} / ${this.activeBeat.lines.length}`;
+      }
     }
     if (this.nextBtn) {
-      this.nextBtn.textContent =
-        this.lineIndex >= this.activeBeat.lines.length - 1 ? 'Siap! 🚀' : 'Lanjut ▸';
+      const isLast = this.lineIndex >= this.activeBeat.lines.length - 1;
+      this.nextBtn.textContent = isLast ? (this.activeCtaLabel ?? 'Lanjut · Siap! 🚀') : 'Lanjut ▸';
     }
 
     if (this.store.state.soundEnabled) {

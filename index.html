@@ -45,7 +45,7 @@
         <!-- Boot Splash -->
         <div
           id="boot-splash"
-          class="boot-splash fixed inset-0 z-50 grid place-items-center bg-[#143d30]/92 backdrop-blur-md transition-[opacity,visibility] duration-300"
+          class="boot-splash fixed inset-0 z-50 grid place-items-center bg-[#143d30]/95 transition-[opacity,visibility] duration-300"
           role="status"
           aria-live="polite"
         >
@@ -113,39 +113,39 @@
         >
           <!-- Row 1: Single-Row Frosted Topbar -->
           <header id="hud-top" class="hud-top pointer-events-none flex min-w-0 flex-col items-center gap-2">
-            <div class="topbar pointer-events-auto flex w-[min(1040px,100%)] flex-nowrap items-center justify-between gap-x-2.5 gap-y-2 rounded-[18px] border-[1.5px] border-[var(--border-strong)] bg-[var(--paper)] px-3 py-1.5 shadow-[var(--shadow-soft)] contain-layout desktop:w-[min(1140px,100%)] desktop:px-3 desktop:py-[7px] laptop:gap-x-2 laptop:gap-y-1.5 laptop:px-2 laptop:py-[5px] mobile:flex-wrap mobile:gap-1.5 mobile:rounded-[15px] mobile:px-2 mobile:py-1.5 compact:gap-[5px] compact:px-[7px] compact:py-[5px]">
+            <div class="topbar pointer-events-auto flex w-[min(1240px,100%)] flex-nowrap items-center justify-between gap-x-2 gap-y-2 rounded-[18px] border-[1.5px] border-[var(--border-strong)] bg-[var(--paper)] px-3 py-2 shadow-[var(--shadow-soft)] contain-layout desktop:w-[min(1320px,100%)] desktop:px-3.5 desktop:py-2 laptop:gap-x-1.5 laptop:gap-y-1.5 laptop:px-2.5 laptop:py-1.5 mobile:flex-wrap mobile:gap-1.5 mobile:rounded-[16px] mobile:px-2.5 mobile:py-1.5 compact:gap-1.5 compact:px-2 compact:py-1.5">
               <!-- Brand Emblem -->
               <button
                 type="button"
                 id="btn-signboard"
-                class="signboard flex shrink-0 cursor-pointer flex-col justify-center gap-0.5 rounded-[13px] border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-left text-[var(--ink)] shadow-[var(--shadow-card)] transition duration-150 hover:-translate-y-px hover:border-[var(--emerald)] mobile:order-1 mobile:min-h-10 mobile:px-[9px] mobile:py-1 compact:min-h-9 compact:px-[7px] compact:py-1"
+                class="signboard flex shrink-0 cursor-pointer flex-col justify-center gap-0.5 rounded-[13px] border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-left text-[var(--ink)] shadow-[var(--shadow-card)] transition duration-150 hover:-translate-y-px hover:border-[var(--emerald)] mobile:order-1 mobile:min-h-10 mobile:px-2.5 mobile:py-1 compact:min-h-9 compact:px-2 compact:py-1"
                 aria-label="Info usaha dan level"
               >
                 <span class="signboard-row flex items-center gap-1.5">
-                  <span id="hud-biz-name" class="signboard-name font-[var(--font-display)] text-[0.84rem] font-bold leading-tight whitespace-nowrap text-[var(--ink)] max-[860px]:text-[0.78rem] mobile:text-[0.75rem] compact:text-[0.7rem]">Gerobak Kalibaru</span>
-                  <span id="hud-level" class="signboard-lv shrink-0 rounded-md bg-[var(--emerald)] px-1.5 py-0.5 font-mono text-[0.72rem] font-bold text-white compact:px-[5px] compact:py-[1px] compact:text-[0.7rem]">Lv 1</span>
+                  <span id="hud-biz-name" class="signboard-name font-[var(--font-display)] text-[0.9rem] font-bold leading-tight whitespace-nowrap text-[var(--ink)] max-[860px]:text-[0.82rem] mobile:text-[0.8rem] compact:text-[0.76rem]">Gerobak Kalibaru</span>
+                  <span id="hud-level" class="signboard-lv shrink-0 rounded-md bg-[var(--emerald)] px-1.5 py-0.5 font-mono text-[0.74rem] font-bold tabular-nums text-white compact:px-[5px] compact:py-[1px] compact:text-[0.72rem]">Lv 1</span>
                 </span>
-                <span class="xp-bar block h-1 min-w-[78px] overflow-hidden rounded-full bg-[var(--paper-warm)] mobile:min-w-[64px]" aria-hidden="true">
+                <span class="xp-bar block h-1.5 min-w-[86px] overflow-hidden rounded-full bg-[var(--paper-warm)] mobile:min-w-[68px]" aria-hidden="true">
                   <span id="hud-xp-fill" class="xp-bar-fill block h-full rounded-full bg-gradient-to-r from-[var(--emerald)] to-[var(--amber)] transition-[width] duration-300" style="width: 0%"></span>
                 </span>
               </button>
 
-              <!-- Core Vitals (Clean, Scannable) -->
-              <div class="topbar-metrics flex min-w-0 flex-nowrap items-center gap-1.5 mobile:order-3 mobile:w-full mobile:justify-between mobile:border-t mobile:border-[var(--border)] mobile:pt-[5px]">
+              <!-- Core Vitals (Clean, Scannable, Tabular Numbers) -->
+              <div class="topbar-metrics flex min-w-0 flex-nowrap items-center gap-1.5 mobile:order-3 mobile:w-full mobile:justify-between mobile:gap-1 mobile:border-t mobile:border-[var(--border)] mobile:pt-1.5">
                 <button
                   type="button"
                   id="btn-finance-chip"
-                  class="hud-money-btn inline-flex min-h-[34px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--amber)] bg-[var(--amber-soft)] px-2.5 py-1 text-[var(--ink)] shadow-[var(--shadow-card)] transition duration-150 hover:-translate-y-px max-[860px]:px-2 max-[860px]:py-[5px] mobile:min-h-9 mobile:px-[9px] mobile:py-[5px]"
+                  class="hud-money-btn inline-flex min-h-[36px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--amber)] bg-[var(--amber-soft)] px-3 py-1 text-[var(--ink)] shadow-[var(--shadow-card)] transition duration-150 hover:-translate-y-px max-[860px]:px-2.5 max-[860px]:py-1 mobile:min-h-9 mobile:px-2.5 mobile:py-1"
                   aria-label="Kas tunai dan keuangan"
                 >
                   <span class="vital-icon" aria-hidden="true">💰</span>
-                  <span id="hud-cash" class="money-main font-mono text-[0.82rem] font-extrabold whitespace-nowrap text-[var(--ink)] max-[860px]:text-[0.78rem]">Rp 0</span>
+                  <span id="hud-cash" class="money-main font-mono text-[0.86rem] font-extrabold tabular-nums whitespace-nowrap text-[var(--ink)] max-[860px]:text-[0.8rem] mobile:text-[0.78rem]">Rp 0</span>
                 </button>
 
                 <button
                   type="button"
                   id="btn-rep"
-                  class="chip-pill inline-flex min-h-[34px] shrink-0 cursor-pointer items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 font-mono text-[0.78rem] font-bold whitespace-nowrap text-[var(--ink)] shadow-[var(--shadow-card)] transition duration-150 hover:-translate-y-px hover:border-[var(--emerald)] mobile:min-h-9 mobile:px-2 mobile:py-[5px] mobile:text-[0.74rem]"
+                  class="chip-pill inline-flex min-h-[36px] shrink-0 cursor-pointer items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 font-mono text-[0.82rem] font-bold tabular-nums whitespace-nowrap text-[var(--ink)] shadow-[var(--shadow-card)] transition duration-150 hover:-translate-y-px hover:border-[var(--emerald)] max-[920px]:hidden"
                   title="Reputasi &amp; Peringkat"
                   aria-label="Reputasi dan peringkat"
                 >
@@ -156,7 +156,7 @@
                 <div
                   id="hud-stock-pill"
                   role="status"
-                  class="chip-pill inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 font-mono text-[0.76rem] font-bold whitespace-nowrap text-[var(--ink)] shadow-[var(--shadow-card)] mobile:min-h-9 mobile:px-2 mobile:py-[5px] mobile:text-[0.72rem]"
+                  class="chip-pill inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 font-mono text-[0.82rem] font-bold tabular-nums whitespace-nowrap text-[var(--ink)] shadow-[var(--shadow-card)] mobile:min-h-9 mobile:px-2 mobile:py-1 mobile:text-[0.78rem]"
                   title="Sisa stok barang dagangan di gerobak"
                   aria-label="Stok gerobak"
                 >
@@ -170,42 +170,43 @@
                   aria-valuemin="0"
                   aria-valuemax="100"
                   aria-valuenow="100"
-                  class="chip-pill inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[0.74rem] font-bold whitespace-nowrap text-[var(--ink)] shadow-[var(--shadow-card)] max-[520px]:hidden"
+                  class="chip-pill inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[0.78rem] font-bold whitespace-nowrap text-[var(--ink)] shadow-[var(--shadow-card)] mobile:min-h-9 mobile:px-2 mobile:py-1"
                   title="Stamina mendorong gerobak (berhenti sejenak untuk memulihkan)"
                   aria-label="Stamina dorong gerobak"
                 >
                   <span aria-hidden="true">⚡</span>
-                  <span class="block h-1.5 w-11 overflow-hidden rounded-full bg-[var(--paper-warm)]" aria-hidden="true">
+                  <span class="block h-2 w-12 overflow-hidden rounded-full bg-[var(--paper-warm)] max-[960px]:hidden" aria-hidden="true">
                     <span id="hud-stamina-fill" class="block h-full rounded-full bg-emerald-500 transition-[width] duration-150" style="width: 100%"></span>
                   </span>
+                  <span id="hud-stamina-pct" class="font-mono text-[0.76rem] font-extrabold tabular-nums text-[var(--ink)]">100%</span>
                 </div>
 
                 <div
-                  class="day-clock inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 font-mono text-[0.78rem] font-bold whitespace-nowrap text-[var(--ink)] shadow-[var(--shadow-card)] max-[860px]:px-2 max-[860px]:py-[5px] max-[860px]:text-[0.74rem] mobile:min-h-9 mobile:px-2 mobile:py-[5px] mobile:text-[0.74rem]"
+                  class="day-clock inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 font-mono text-[0.82rem] font-bold tabular-nums whitespace-nowrap text-[var(--ink)] shadow-[var(--shadow-card)] max-[860px]:px-2 max-[860px]:py-1 max-[860px]:text-[0.78rem] mobile:min-h-9 mobile:px-2 mobile:py-1 mobile:text-[0.78rem]"
                   id="hud-clock-wrap"
                   title="Waktu Distrik Kalibaru"
                 >
                   <span id="hud-weather-icon" class="weather-icon" aria-hidden="true">☀️</span>
-                  <span id="hud-date" class="hud-date mobile:hidden">H1</span>
-                  <span class="clock-sep mobile:hidden" aria-hidden="true">·</span>
+                  <span id="hud-date" class="hud-date max-[860px]:hidden">H1</span>
+                  <span class="clock-sep max-[860px]:hidden" aria-hidden="true">·</span>
                   <span id="hud-clock" class="day-clock-time">06:00</span>
                 </div>
 
                 <span
                   id="hud-zone-pill"
-                  class="inline-flex min-h-[30px] shrink-0 items-center gap-1 rounded-full border border-[var(--emerald)]/35 bg-[var(--emerald-soft)] px-2.5 py-0.5 text-[0.72rem] font-extrabold whitespace-nowrap text-[var(--emerald-ink)] max-[1024px]:hidden"
+                  class="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-full border border-[var(--emerald)]/35 bg-[var(--emerald-soft)] px-2.5 py-1 text-[0.78rem] font-extrabold whitespace-nowrap text-[var(--emerald-ink)] max-[1200px]:hidden"
                   title="Zona Distrik Kalibaru saat ini"
                 >
                   <span aria-hidden="true">📍</span>
-                  <span id="hud-zone-label">Rumah</span>
+                  <span id="hud-zone-label">Dalam Rumah</span>
                 </span>
 
                 <span
                   id="hud-presence-pill"
-                  class="presence-pill inline-flex min-h-[30px] shrink-0 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[0.72rem] font-bold whitespace-nowrap text-[var(--ink-muted)] max-[860px]:hidden"
+                  class="presence-pill inline-flex min-h-[32px] shrink-0 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[0.74rem] font-bold whitespace-nowrap text-[var(--ink-muted)] max-[1380px]:hidden"
                   title="Auto-save aktif — progres tersimpan otomatis"
                 >
-                  <span class="presence-dot size-2 rounded-full bg-emerald-500" aria-hidden="true"></span>
+                  <span class="presence-dot size-2.5 rounded-full bg-emerald-500" aria-hidden="true"></span>
                   <span id="hud-presence-label">Tersimpan</span>
                 </span>
               </div>
@@ -219,7 +220,7 @@
                   title="Pindah Peta Kota (Kalibaru / Situbondo)"
                   aria-label="Pindah peta kota"
                 >
-                  🗺️ <span class="hide-mobile mobile:hidden">Peta</span>
+                  🗺️ <span class="hide-mobile max-[860px]:hidden">Peta</span>
                 </button>
                 <button
                   type="button"
@@ -232,7 +233,7 @@
                 <button
                   type="button"
                   id="btn-sound"
-                  class="icon-pill hide-mobile relative grid min-h-[var(--target-size)] min-w-[var(--target-size)] cursor-pointer place-items-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-base text-[var(--ink)] shadow-[var(--shadow-card)] transition duration-150 hover:-translate-y-px hover:border-[var(--emerald)] pointer-coarse:min-w-10 pointer-coarse:min-h-10 mobile:hidden"
+                  class="icon-pill hide-mobile relative grid min-h-[var(--target-size)] min-w-[var(--target-size)] cursor-pointer place-items-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-base text-[var(--ink)] shadow-[var(--shadow-card)] transition duration-150 hover:-translate-y-px hover:border-[var(--emerald)] pointer-coarse:min-w-10 pointer-coarse:min-h-10 max-[960px]:hidden"
                   title="Efek Suara"
                   aria-label="Toggle efek suara"
                   aria-pressed="true"
@@ -258,28 +259,28 @@
             </div>
 
             <!-- Mobile-Only Ergonomic Quick Strip (Target & Antrean) -->
-            <div id="mobile-quick-bar" class="mobile-quick-bar pointer-events-auto hidden w-full gap-1.5 mobile:flex" aria-label="Ringkasan target dan antrean">
+            <div id="mobile-quick-bar" class="mobile-quick-bar pointer-events-auto hidden w-full gap-2 mobile:flex" aria-label="Ringkasan target dan antrean">
               <button
                 type="button"
                 id="btn-mobile-quest"
-                class="mobile-quick-pill flex flex-1 min-w-0 min-h-10 cursor-pointer items-center justify-between gap-1.5 rounded-[13px] border border-[var(--border-strong)] bg-[var(--paper)] px-2.5 py-1.5 text-[0.78rem] font-bold text-[var(--ink)] shadow-[var(--shadow-card)]"
+                class="mobile-quick-pill flex flex-1 min-w-0 min-h-[44px] cursor-pointer items-center justify-between gap-2 rounded-[14px] border-[1.5px] border-[var(--border-strong)] bg-[var(--paper)] px-3 py-2 text-[0.84rem] font-bold text-[var(--ink)] shadow-[var(--shadow-card)]"
                 aria-expanded="false"
                 aria-controls="quest-guide"
               >
                 <span aria-hidden="true">🎯</span>
-                <span id="mobile-quest-label" class="mobile-quick-text flex-1 text-left leading-tight">Awal • 0/5</span>
-                <span class="mobile-quick-chev transition-transform duration-150" aria-hidden="true">▾</span>
+                <span id="mobile-quest-label" class="mobile-quick-text flex-1 truncate text-left leading-tight">Hari 1 · 1/6 • Bangun Pagi</span>
+                <span class="mobile-quick-chev shrink-0 transition-transform duration-150" aria-hidden="true">▾</span>
               </button>
               <button
                 type="button"
                 id="btn-mobile-queue"
-                class="mobile-quick-pill flex flex-1 min-w-0 min-h-10 cursor-pointer items-center justify-between gap-1.5 rounded-[13px] border border-[var(--border-strong)] bg-[var(--paper)] px-2.5 py-1.5 text-[0.78rem] font-bold text-[var(--ink)] shadow-[var(--shadow-card)]"
+                class="mobile-quick-pill flex shrink-0 min-h-[44px] cursor-pointer items-center justify-between gap-2 rounded-[14px] border-[1.5px] border-[var(--border-strong)] bg-[var(--paper)] px-3 py-2 text-[0.84rem] font-bold text-[var(--ink)] shadow-[var(--shadow-card)]"
                 aria-expanded="false"
                 aria-controls="queue-strip"
               >
                 <span aria-hidden="true">🧾</span>
-                <span class="mobile-quick-text flex-1 text-left">Antrean</span>
-                <span id="mobile-queue-badge" class="mobile-quick-badge grid min-w-[22px] h-[22px] place-items-center rounded-full bg-[var(--paper-warm)] px-1.5 font-mono text-[0.7rem] font-extrabold text-[var(--ink)]">0</span>
+                <span class="mobile-quick-text text-left">Antrean</span>
+                <span id="mobile-queue-badge" class="mobile-quick-badge grid min-w-[24px] h-[24px] place-items-center rounded-full bg-[var(--paper-warm)] px-1.5 font-mono text-[0.74rem] font-extrabold tabular-nums text-[var(--ink)]">0</span>
               </button>
             </div>
             <!-- Beginner 3-Step Auto-Dismiss Guide Pill -->
@@ -299,22 +300,22 @@
 
           <!-- Row 2: Airy Side Controls (Open Center Viewport!) -->
           <div class="hud-mid pointer-events-none flex min-w-0 min-h-0 items-start justify-between gap-3 mobile:flex-col mobile:items-stretch mobile:justify-start">
-            <!-- Slim Single-Objective Target Card -->
+            <!-- Crisp, Legible Single-Objective Target Card -->
             <aside
               id="quest-guide"
-              class="quest-guide pointer-events-auto w-[214px] max-h-full shrink-0 overflow-y-auto rounded-[var(--radius-lg)] border-[1.5px] border-[var(--border-strong)] bg-[var(--paper)] px-[11px] py-[9px] shadow-[var(--shadow-soft)] contain-layout desktop:w-[244px] desktop:px-3 desktop:py-2.5 laptop:w-[222px] laptop:px-2.5 laptop:py-2 mobile:hidden mobile:w-full mobile:max-w-full mobile:px-3 mobile:py-2.5"
+              class="quest-guide pointer-events-auto w-[268px] max-h-full shrink-0 overflow-y-auto rounded-[var(--radius-lg)] border-[1.5px] border-[var(--border-strong)] bg-[var(--paper)] px-3.5 py-3 shadow-[var(--shadow-soft)] contain-layout desktop:w-[292px] desktop:px-4 desktop:py-3.5 laptop:w-[258px] laptop:px-3 laptop:py-2.5 mobile:hidden mobile:w-full mobile:max-w-full mobile:px-3.5 mobile:py-3"
               aria-label="Target aktif"
             >
-              <div class="quest-head flex items-center justify-between gap-2">
-                <div class="quest-chapter-meta flex min-w-0 items-center gap-1.5">
-                  <span id="quest-chapter-pill" class="quest-chapter-pill shrink-0 rounded-md bg-[var(--emerald)] px-[7px] py-[2px] font-mono text-[0.7rem] font-extrabold text-white">Awal</span>
-                  <strong id="quest-chapter-title" class="quest-chapter-title font-[var(--font-display)] text-[0.85rem] leading-[1.2] text-balance text-[var(--ink)]">Warung Samping Rumah</strong>
+              <div class="quest-head flex items-start justify-between gap-2">
+                <div class="quest-chapter-meta flex min-w-0 flex-col items-start gap-1">
+                  <span id="quest-chapter-pill" class="quest-chapter-pill shrink-0 rounded-md bg-[var(--emerald)] px-2 py-0.5 font-mono text-[0.74rem] font-extrabold tracking-wide text-white">Hari 1 · 1/6</span>
+                  <strong id="quest-chapter-title" class="quest-chapter-title font-[var(--font-display)] text-[1rem] leading-[1.25] text-balance text-[var(--ink)]">Bangun Pagi (06:00)</strong>
                 </div>
-                <div class="flex shrink-0 items-center gap-1">
+                <div class="flex shrink-0 items-center gap-1 pt-0.5">
                   <button
                     type="button"
                     id="btn-quest-hide"
-                    class="quest-toggle grid min-w-[26px] min-h-[26px] shrink-0 cursor-pointer place-items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[0.72rem] font-extrabold text-[var(--ink-muted)] hover:border-[var(--emerald)] hover:text-[var(--ink)] pointer-coarse:min-w-10 pointer-coarse:min-h-10"
+                    class="quest-toggle grid min-w-[28px] min-h-[28px] shrink-0 cursor-pointer place-items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[0.76rem] font-extrabold text-[var(--ink-muted)] hover:border-[var(--emerald)] hover:text-[var(--ink)] pointer-coarse:min-w-10 pointer-coarse:min-h-10"
                     title="Sembunyikan panduan objektif (bisa dibuka lagi dari Menu)"
                     aria-label="Sembunyikan panduan objektif"
                     hidden
@@ -322,27 +323,27 @@
                   <button
                     type="button"
                     id="btn-quest-toggle"
-                    class="quest-toggle grid min-w-[26px] min-h-[26px] shrink-0 cursor-pointer place-items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] font-extrabold text-[var(--ink)] pointer-coarse:min-w-10 pointer-coarse:min-h-10"
+                    class="quest-toggle grid min-w-[28px] min-h-[28px] shrink-0 cursor-pointer place-items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] font-extrabold text-[var(--ink)] pointer-coarse:min-w-10 pointer-coarse:min-h-10"
                     aria-expanded="true"
                     aria-controls="quest-body"
                     aria-label="Perkecil atau tampilkan target"
                   >▾</button>
                 </div>
               </div>
-              <div id="quest-body" class="quest-body mt-2">
-                <div class="quest-next-card flex flex-col gap-1.5 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-2">
-                  <div class="quest-top-row flex items-center justify-between gap-1.5 text-[0.72rem] font-bold">
-                    <span id="quest-next-kicker" class="quest-kicker text-[var(--emerald-ink)]">🎯 Target</span>
-                    <span id="quest-next-stat" class="quest-mini-stat font-mono text-[var(--ink-muted)]">0 / 5</span>
+              <div id="quest-body" class="quest-body mt-2.5">
+                <div class="quest-next-card flex flex-col gap-2 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-3">
+                  <div class="quest-top-row flex items-center justify-between gap-2 text-[0.78rem] font-bold">
+                    <span id="quest-next-kicker" class="quest-kicker text-[var(--emerald-ink)]">🛒 Trafik: Sepi</span>
+                    <span id="quest-next-stat" class="quest-mini-stat font-mono tabular-nums text-[var(--ink-muted)]">0 warga</span>
                   </div>
-                  <div class="quest-mini-bar h-1.5 overflow-hidden rounded-full bg-[var(--paper-warm)]">
-                    <span id="quest-next-fill" class="quest-mini-fill block h-full rounded-full bg-[var(--emerald)] transition-[width] duration-250" style="width: 0%"></span>
+                  <div class="quest-mini-bar h-2 overflow-hidden rounded-full bg-[var(--paper-warm)]">
+                    <span id="quest-next-fill" class="quest-mini-fill block h-full rounded-full bg-gradient-to-r from-[var(--emerald)] to-emerald-400 transition-[width] duration-250" style="width: 16%"></span>
                   </div>
-                  <ul id="quest-points" class="quest-points m-0 list-disc space-y-0.5 pl-4 text-[0.73rem] leading-snug text-[var(--ink-muted)]">
-                    <li>Layani 5 pembeli di antrean</li>
+                  <ul id="quest-points" class="quest-points m-0 list-none space-y-1 pl-0 text-[0.84rem] font-medium leading-[1.48] text-[var(--ink)]">
+                    <li>Tekan [E], klik tombol di bawah, atau gerakkan WASD untuk bangun dari kasur.</li>
                   </ul>
-                  <button type="button" id="btn-quest-cta" class="btn btn-primary btn-xs quest-cta-full w-full">
-                    Lihat Antrean
+                  <button type="button" id="btn-quest-cta" class="btn btn-primary quest-cta-full mt-0.5 min-h-[40px] w-full justify-center rounded-xl px-3 py-2 text-[0.84rem] font-extrabold">
+                    Bangun dari Kasur
                   </button>
                 </div>
               </div>
@@ -375,30 +376,30 @@
             </aside>
           </div>
 
-          <!-- Row 3: Mini NPC Speech Card + Unified 5-Button Floating Command Dock -->
-          <div class="hud-bottom pointer-events-none flex min-w-0 flex-col items-center gap-2">
-            <!-- Ultra-Compact Mini NPC Speech Card -->
+          <!-- Row 3: Crisp Story/NPC Speech Card + Unified 5-Button Floating Command Dock -->
+          <div class="hud-bottom pointer-events-none flex min-w-0 flex-col items-center gap-2.5">
+            <!-- Spacious, High-Contrast Story / Monologue Card -->
             <section
               id="cutscene-overlay"
-              class="cutscene-overlay pointer-events-auto flex w-[min(376px,calc(100vw-24px))] flex-col gap-1.5 rounded-2xl border-[1.5px] border-[var(--emerald)] bg-[var(--paper-strong)] px-3 py-[9px] shadow-[0_14px_34px_rgba(14,28,22,0.28)] contain-layout"
-              aria-label="Dialog NPC"
+              class="cutscene-overlay pointer-events-auto flex w-[min(500px,calc(100dvw-24px))] flex-col gap-2.5 rounded-2xl border-2 border-[var(--emerald)] bg-[var(--paper-strong)] px-4 py-3.5 shadow-[0_18px_42px_rgba(10,22,18,0.34)] contain-layout mobile:px-3.5 mobile:py-3"
+              aria-label="Dialog cerita dan NPC"
               hidden
             >
-              <div class="cutscene-head flex items-center gap-2">
-                <div id="cutscene-avatar" class="cutscene-avatar grid size-[34px] shrink-0 place-items-center rounded-[10px] border-[1.5px] border-[var(--emerald)] bg-[var(--emerald-soft)] text-[1.15rem]" aria-hidden="true">👴</div>
-                <div class="cutscene-meta flex min-w-0 flex-1 flex-col gap-px">
+              <div class="cutscene-head flex items-center gap-2.5">
+                <div id="cutscene-avatar" class="cutscene-avatar grid size-10 shrink-0 place-items-center rounded-xl border-[1.5px] border-[var(--emerald)] bg-[var(--emerald-soft)] text-[1.35rem]" aria-hidden="true">🌅</div>
+                <div class="cutscene-meta flex min-w-0 flex-1 flex-col gap-0.5">
                   <div class="cutscene-title-row flex flex-wrap items-center gap-1.5">
-                    <strong id="cutscene-speaker" class="cutscene-speaker font-[var(--font-display)] text-[0.9rem] text-[var(--ink)]">Pak Harjo</strong>
-                    <span id="cutscene-badge" class="cutscene-badge rounded-full bg-[var(--emerald-soft)] px-1.5 py-px font-mono text-[0.72rem] font-extrabold text-[var(--emerald-ink)] uppercase">Rumah &amp; Warung</span>
+                    <strong id="cutscene-speaker" class="cutscene-speaker font-[var(--font-display)] text-[1rem] leading-tight text-[var(--ink)]">Juragan Muda</strong>
+                    <span id="cutscene-badge" class="cutscene-badge rounded-full bg-[var(--emerald-soft)] px-2 py-0.5 font-mono text-[0.74rem] font-extrabold text-[var(--emerald-ink)] uppercase">Hari 1 · Bangun Pagi</span>
                   </div>
-                  <span id="cutscene-role" class="cutscene-role text-[0.7rem] text-[var(--ink-muted)]" hidden></span>
+                  <span id="cutscene-role" class="cutscene-role text-[0.76rem] font-semibold text-[var(--ink-muted)]" hidden></span>
                 </div>
-                <button type="button" id="btn-cutscene-skip" class="cutscene-close-btn grid min-w-[28px] min-h-[28px] shrink-0 cursor-pointer place-items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[0.78rem] font-extrabold text-[var(--ink)]" aria-label="Tutup dialog">✕</button>
+                <button type="button" id="btn-cutscene-skip" class="cutscene-close-btn grid min-w-9 min-h-9 shrink-0 cursor-pointer place-items-center rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[0.84rem] font-extrabold text-[var(--ink)] hover:border-[var(--emerald)]" aria-label="Tutup dialog">✕</button>
               </div>
-              <p id="cutscene-text" class="cutscene-text m-0 select-text text-[0.8125rem] leading-[1.4] text-[var(--ink)]"></p>
-              <div class="cutscene-footer flex items-center justify-between gap-2">
-                <span id="cutscene-step" class="cutscene-step truncate font-mono text-[0.72rem] text-[var(--ink-muted)]">1 / 1</span>
-                <button type="button" id="btn-cutscene-next" class="btn btn-primary btn-xs">OK 🚀</button>
+              <p id="cutscene-text" class="cutscene-text m-0 select-text text-[0.94rem] font-medium leading-[1.55] text-[var(--ink)] mobile:text-[0.9rem]"></p>
+              <div class="cutscene-footer flex items-center justify-between gap-2 pt-0.5">
+                <span id="cutscene-step" class="cutscene-step truncate font-mono text-[0.76rem] font-semibold text-[var(--ink-muted)]">1 / 1</span>
+                <button type="button" id="btn-cutscene-next" class="btn btn-primary ml-auto min-h-[40px] rounded-xl px-4 py-2 text-[0.86rem] font-extrabold">Bangun dari Kasur 🌅</button>
               </div>
             </section>
 
@@ -406,46 +407,46 @@
             <nav class="dock pointer-events-auto flex items-center justify-center gap-2 rounded-[20px] border-[1.5px] border-[var(--border-strong)] bg-[var(--paper-strong)] p-1.5 shadow-[var(--shadow-soft)] mobile:w-full mobile:gap-[5px] mobile:rounded-2xl mobile:px-1.5 mobile:py-[5px]" aria-label="Navigasi utama">
               <button
                 type="button"
-                class="dock-btn dock-btn-primary relative flex min-w-[78px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-[13px] border border-[var(--emerald)] bg-[var(--emerald)] px-3.5 py-1.5 text-white transition duration-150 hover:-translate-y-0.5 hover:bg-[var(--emerald-hover)] active:scale-95 laptop:min-w-[72px] laptop:px-2.5 laptop:py-1.5 mobile:flex-1 mobile:min-w-0 mobile:min-h-[52px] mobile:rounded-xl mobile:px-0.5 mobile:py-[5px]"
+                class="dock-btn dock-btn-primary relative flex min-w-[82px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-[13px] border border-[var(--emerald)] bg-[var(--emerald)] px-3.5 py-1.5 text-white transition duration-150 hover:-translate-y-0.5 hover:bg-[var(--emerald-hover)] active:scale-95 laptop:min-w-[74px] laptop:px-2.5 laptop:py-1.5 mobile:flex-1 mobile:min-w-0 mobile:min-h-[54px] mobile:rounded-xl mobile:px-0.5 mobile:py-[5px]"
                 data-panel="pos"
               >
-                <span class="dock-icon text-[1.22rem] leading-none mobile:text-[1.1rem]" aria-hidden="true">🧾</span>
-                <span class="dock-label text-[0.75rem] font-extrabold tracking-tight whitespace-nowrap mobile:text-[0.7rem]">Kasir</span>
+                <span class="dock-icon text-[1.24rem] leading-none mobile:text-[1.14rem]" aria-hidden="true">🧾</span>
+                <span class="dock-label text-[0.78rem] font-extrabold tracking-tight whitespace-nowrap mobile:text-[0.74rem]">Kasir</span>
                 <span id="badge-lowstock" class="dock-badge absolute top-1 right-1 grid min-w-[18px] h-[18px] place-items-center rounded-full border-2 border-[var(--paper-solid)] bg-[var(--red)] px-1 font-mono text-[0.65rem] font-extrabold text-white mobile:top-0.5 mobile:right-0.5" hidden>!</span>
               </button>
               <button
                 type="button"
-                class="dock-btn relative flex min-w-[78px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-[13px] border border-transparent bg-transparent px-3.5 py-1.5 text-[var(--ink)] transition duration-150 hover:-translate-y-0.5 hover:border-[var(--emerald)] hover:bg-[var(--emerald-soft)] aria-[pressed=true]:bg-[var(--emerald-soft)] aria-[pressed=true]:border-[var(--emerald)] active:scale-95 laptop:min-w-[72px] laptop:px-2.5 laptop:py-1.5 mobile:flex-1 mobile:min-w-0 mobile:min-h-[52px] mobile:rounded-xl mobile:px-0.5 mobile:py-[5px]"
+                class="dock-btn relative flex min-w-[82px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-[13px] border border-transparent bg-transparent px-3.5 py-1.5 text-[var(--ink)] transition duration-150 hover:-translate-y-0.5 hover:border-[var(--emerald)] hover:bg-[var(--emerald-soft)] aria-[pressed=true]:bg-[var(--emerald-soft)] aria-[pressed=true]:border-[var(--emerald)] active:scale-95 laptop:min-w-[74px] laptop:px-2.5 laptop:py-1.5 mobile:flex-1 mobile:min-w-0 mobile:min-h-[54px] mobile:rounded-xl mobile:px-0.5 mobile:py-[5px]"
                 data-panel="shop"
               >
-                <span class="dock-icon text-[1.22rem] leading-none mobile:text-[1.1rem]" aria-hidden="true">🛒</span>
-                <span class="dock-label text-[0.75rem] font-extrabold tracking-tight whitespace-nowrap mobile:text-[0.7rem]">Grosir</span>
+                <span class="dock-icon text-[1.24rem] leading-none mobile:text-[1.14rem]" aria-hidden="true">🛒</span>
+                <span class="dock-label text-[0.78rem] font-extrabold tracking-tight whitespace-nowrap mobile:text-[0.74rem]">Grosir</span>
               </button>
               <button
                 type="button"
-                class="dock-btn relative flex min-w-[78px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-[13px] border border-transparent bg-transparent px-3.5 py-1.5 text-[var(--ink)] transition duration-150 hover:-translate-y-0.5 hover:border-[var(--emerald)] hover:bg-[var(--emerald-soft)] aria-[pressed=true]:bg-[var(--emerald-soft)] aria-[pressed=true]:border-[var(--emerald)] active:scale-95 laptop:min-w-[72px] laptop:px-2.5 laptop:py-1.5 mobile:flex-1 mobile:min-w-0 mobile:min-h-[52px] mobile:rounded-xl mobile:px-0.5 mobile:py-[5px]"
+                class="dock-btn relative flex min-w-[82px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-[13px] border border-transparent bg-transparent px-3.5 py-1.5 text-[var(--ink)] transition duration-150 hover:-translate-y-0.5 hover:border-[var(--emerald)] hover:bg-[var(--emerald-soft)] aria-[pressed=true]:bg-[var(--emerald-soft)] aria-[pressed=true]:border-[var(--emerald)] active:scale-95 laptop:min-w-[74px] laptop:px-2.5 laptop:py-1.5 mobile:flex-1 mobile:min-w-0 mobile:min-h-[54px] mobile:rounded-xl mobile:px-0.5 mobile:py-[5px]"
                 data-panel="stalls"
               >
-                <span class="dock-icon text-[1.22rem] leading-none mobile:text-[1.1rem]" aria-hidden="true">🏗️</span>
-                <span class="dock-label text-[0.75rem] font-extrabold tracking-tight whitespace-nowrap mobile:text-[0.7rem]">Lapak</span>
+                <span class="dock-icon text-[1.24rem] leading-none mobile:text-[1.14rem]" aria-hidden="true">🏗️</span>
+                <span class="dock-label text-[0.78rem] font-extrabold tracking-tight whitespace-nowrap mobile:text-[0.74rem]">Lapak</span>
               </button>
               <button
                 type="button"
-                class="dock-btn relative flex min-w-[78px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-[13px] border border-transparent bg-transparent px-3.5 py-1.5 text-[var(--ink)] transition duration-150 hover:-translate-y-0.5 hover:border-[var(--emerald)] hover:bg-[var(--emerald-soft)] aria-[pressed=true]:bg-[var(--emerald-soft)] aria-[pressed=true]:border-[var(--emerald)] active:scale-95 laptop:min-w-[72px] laptop:px-2.5 laptop:py-1.5 mobile:flex-1 mobile:min-w-0 mobile:min-h-[52px] mobile:rounded-xl mobile:px-0.5 mobile:py-[5px]"
+                class="dock-btn relative flex min-w-[82px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-[13px] border border-transparent bg-transparent px-3.5 py-1.5 text-[var(--ink)] transition duration-150 hover:-translate-y-0.5 hover:border-[var(--emerald)] hover:bg-[var(--emerald-soft)] aria-[pressed=true]:bg-[var(--emerald-soft)] aria-[pressed=true]:border-[var(--emerald)] active:scale-95 laptop:min-w-[74px] laptop:px-2.5 laptop:py-1.5 mobile:flex-1 mobile:min-w-0 mobile:min-h-[54px] mobile:rounded-xl mobile:px-0.5 mobile:py-[5px]"
                 data-panel="missions"
               >
-                <span class="dock-icon text-[1.22rem] leading-none mobile:text-[1.1rem]" aria-hidden="true">📖</span>
-                <span class="dock-label text-[0.75rem] font-extrabold tracking-tight whitespace-nowrap mobile:text-[0.7rem]">Misi</span>
+                <span class="dock-icon text-[1.24rem] leading-none mobile:text-[1.14rem]" aria-hidden="true">📖</span>
+                <span class="dock-label text-[0.78rem] font-extrabold tracking-tight whitespace-nowrap mobile:text-[0.74rem]">Misi</span>
                 <span id="badge-missions" class="dock-badge absolute top-1 right-1 grid min-w-[18px] h-[18px] place-items-center rounded-full border-2 border-[var(--paper-solid)] bg-[var(--red)] px-1 font-mono text-[0.65rem] font-extrabold text-white mobile:top-0.5 mobile:right-0.5" hidden>0</span>
               </button>
               <button
                 type="button"
                 id="btn-more-menu"
-                class="dock-btn dock-btn-more relative flex min-w-[78px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-[13px] border border-transparent bg-[var(--paper-warm)] px-3.5 py-1.5 text-[var(--ink)] transition duration-150 hover:-translate-y-0.5 hover:border-[var(--emerald)] hover:bg-[var(--emerald-soft)] aria-[pressed=true]:bg-[var(--emerald-soft)] aria-[pressed=true]:border-[var(--emerald)] active:scale-95 laptop:min-w-[72px] laptop:px-2.5 laptop:py-1.5 mobile:flex-1 mobile:min-w-0 mobile:min-h-[52px] mobile:rounded-xl mobile:px-0.5 mobile:py-[5px]"
+                class="dock-btn dock-btn-more relative flex min-w-[82px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-[13px] border border-transparent bg-[var(--paper-warm)] px-3.5 py-1.5 text-[var(--ink)] transition duration-150 hover:-translate-y-0.5 hover:border-[var(--emerald)] hover:bg-[var(--emerald-soft)] aria-[pressed=true]:bg-[var(--emerald-soft)] aria-[pressed=true]:border-[var(--emerald)] active:scale-95 laptop:min-w-[74px] laptop:px-2.5 laptop:py-1.5 mobile:flex-1 mobile:min-w-0 mobile:min-h-[54px] mobile:rounded-xl mobile:px-0.5 mobile:py-[5px]"
                 aria-label="Buka menu kawasan dan aksi cepat"
               >
-                <span class="dock-icon text-[1.22rem] leading-none mobile:text-[1.1rem]" aria-hidden="true">☰</span>
-                <span class="dock-label text-[0.75rem] font-extrabold tracking-tight whitespace-nowrap mobile:text-[0.7rem]">Menu</span>
+                <span class="dock-icon text-[1.24rem] leading-none mobile:text-[1.14rem]" aria-hidden="true">☰</span>
+                <span class="dock-label text-[0.78rem] font-extrabold tracking-tight whitespace-nowrap mobile:text-[0.74rem]">Menu</span>
                 <span id="badge-more-menu" class="dock-badge absolute top-1 right-1 grid min-w-[18px] h-[18px] place-items-center rounded-full border-2 border-[var(--paper-solid)] bg-[var(--red)] px-1 font-mono text-[0.65rem] font-extrabold text-white mobile:top-0.5 mobile:right-0.5" hidden>0</span>
               </button>
             </nav>
@@ -672,7 +673,7 @@
       <!-- Blueprint Map 1 v1.1: Daily Summary Modal (End-of-Day Closing & Rest) -->
       <dialog
         id="day-summary-dialog"
-        class="m-auto w-[min(480px,calc(100dvw-24px))] overflow-hidden rounded-[var(--radius-xl)] border-2 border-[var(--emerald)] bg-[var(--paper-solid)] p-0 text-[var(--ink)] shadow-[0_30px_70px_rgba(10,18,16,0.56)] backdrop:bg-slate-950/75 backdrop:backdrop-blur-xs open:flex open:flex-col"
+        class="m-auto w-[min(480px,calc(100dvw-24px))] overflow-hidden rounded-[var(--radius-xl)] border-2 border-[var(--emerald)] bg-[var(--paper-solid)] p-0 text-[var(--ink)] shadow-[0_30px_70px_rgba(10,18,16,0.56)] backdrop:bg-slate-950/75 open:flex open:flex-col"
         closedby="none"
         aria-labelledby="day-summary-title"
       >
@@ -689,36 +690,36 @@
             class="rounded-full border border-amber-300/60 bg-amber-400/20 px-2.5 py-1 font-mono text-[0.72rem] font-extrabold text-amber-200"
           >Sepi</span>
         </div>
-        <div class="flex flex-col gap-3 p-[18px]">
+        <div class="flex flex-col gap-3.5 p-5">
           <div class="grid grid-cols-2 gap-2.5">
-            <div class="flex flex-col gap-0.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-2.5">
-              <span class="text-[0.72rem] font-semibold text-[var(--ink-muted)]">Total Pelanggan</span>
-              <strong id="day-summary-customers" class="font-mono text-base font-extrabold text-[var(--ink)]">0 warga</strong>
+            <div class="flex flex-col gap-0.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
+              <span class="text-[0.78rem] font-semibold text-[var(--ink-muted)]">Total Pelanggan</span>
+              <strong id="day-summary-customers" class="font-mono text-[1.08rem] font-extrabold tabular-nums text-[var(--ink)]">0 warga</strong>
             </div>
-            <div class="flex flex-col gap-0.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-2.5">
-              <span class="text-[0.72rem] font-semibold text-[var(--ink-muted)]">Pendapatan Kotor</span>
-              <strong id="day-summary-revenue" class="font-mono text-base font-extrabold text-[var(--emerald-ink)]">Rp 0</strong>
+            <div class="flex flex-col gap-0.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
+              <span class="text-[0.78rem] font-semibold text-[var(--ink-muted)]">Pendapatan Kotor</span>
+              <strong id="day-summary-revenue" class="font-mono text-[1.08rem] font-extrabold tabular-nums text-[var(--emerald-ink)]">Rp 0</strong>
             </div>
-            <div class="flex flex-col gap-0.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-2.5">
-              <span class="text-[0.72rem] font-semibold text-[var(--ink-muted)]">Biaya Bahan</span>
-              <strong id="day-summary-cost" class="font-mono text-base font-extrabold text-[var(--amber-ink)]">Rp 0</strong>
+            <div class="flex flex-col gap-0.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
+              <span class="text-[0.78rem] font-semibold text-[var(--ink-muted)]">Biaya Bahan</span>
+              <strong id="day-summary-cost" class="font-mono text-[1.08rem] font-extrabold tabular-nums text-[var(--amber-ink)]">Rp 0</strong>
             </div>
-            <div class="flex flex-col gap-0.5 rounded-xl border border-[var(--emerald)]/40 bg-[var(--emerald-soft)] p-2.5">
-              <span class="text-[0.72rem] font-semibold text-[var(--emerald-ink)]">Laba Bersih</span>
-              <strong id="day-summary-profit" class="font-mono text-base font-extrabold text-[var(--emerald-ink)]">Rp 0</strong>
+            <div class="flex flex-col gap-0.5 rounded-xl border border-[var(--emerald)]/40 bg-[var(--emerald-soft)] p-3">
+              <span class="text-[0.78rem] font-semibold text-[var(--emerald-ink)]">Laba Bersih</span>
+              <strong id="day-summary-profit" class="font-mono text-[1.08rem] font-extrabold tabular-nums text-[var(--emerald-ink)]">Rp 0</strong>
             </div>
           </div>
-          <div class="flex items-center justify-between gap-2 rounded-xl border border-[var(--amber)]/50 bg-[var(--amber-soft)] px-3 py-2.5">
-            <span class="text-xs font-bold text-[var(--amber-ink)]">💰 Kas Akhir Hari Ini</span>
-            <strong id="day-summary-cash" class="font-mono text-base font-extrabold text-[var(--ink)]">Rp 0</strong>
+          <div class="flex items-center justify-between gap-2 rounded-xl border border-[var(--amber)]/50 bg-[var(--amber-soft)] px-3.5 py-3">
+            <span class="text-[0.86rem] font-bold text-[var(--amber-ink)]">💰 Kas Akhir Hari Ini</span>
+            <strong id="day-summary-cash" class="font-mono text-[1.08rem] font-extrabold tabular-nums text-[var(--ink)]">Rp 0</strong>
           </div>
-          <p id="day-summary-note" class="m-0 text-xs leading-relaxed text-[var(--ink-muted)]">
+          <p id="day-summary-note" class="m-0 text-[0.86rem] leading-[1.52] text-[var(--ink-muted)]">
             Hari pertama memang pelan-pelan dulu. Istirahat yang cukup, besok pagi mulai lagi dari jam 06:00!
           </p>
           <button
             type="button"
             id="btn-day-summary-next"
-            class="btn btn-primary w-full justify-center py-2.5 text-sm font-extrabold"
+            class="btn btn-primary min-h-[44px] w-full justify-center rounded-xl py-2.5 text-[0.92rem] font-extrabold"
             autofocus
           >
             Tidur &amp; Mulai Hari Berikutnya 🌅

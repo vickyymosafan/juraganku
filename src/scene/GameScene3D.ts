@@ -500,8 +500,9 @@ export class GameScene3D {
   private ambientChatterCooldown = 6.0;
   private ambientChatterIdx = 0;
 
-  // Projected 3D DOM overlays (Rush Order Pill + Clickable Order Speech Bubbles + Sale Popups)
+  // Projected 3D DOM overlays (Rush Order Pill + Sleep Zzz + Clickable Order Speech Bubbles + Sale Popups)
   private rushLabelEl: HTMLDivElement;
+  private sleepZzzEl: HTMLDivElement;
   private lastRushVisible = false;
   private lastRushKind: 'ojol' | 'vip' | null = null;
   private orderBubbleEls = new Map<string, OrderBubbleNode>();
@@ -680,11 +681,18 @@ export class GameScene3D {
     // 5. Adaptive Post-Processing Pipeline (Single-pass MSAA default; 4x MSAA HDR + GTAO + Bloom on Ultra)
     this.postfx = new PostProcessingPipeline(this.renderer, this.scene, this.camDir.camera);
 
-    // Floating Beacon Pill for Ojol / VIP Rush Order
+    // Floating Beacon Pill for Ojol / VIP Rush Order & Morning Sleep Zzz Indicator
     this.rushLabelEl = document.createElement('div');
     this.rushLabelEl.className = 'world-rush-tag';
     this.rushLabelEl.textContent = '🛵 ORDER KILAT! KLIK';
     this.labelsLayer.appendChild(this.rushLabelEl);
+
+    this.sleepZzzEl = document.createElement('div');
+    this.sleepZzzEl.className =
+      'pointer-events-none absolute top-0 left-0 rounded-full border border-[var(--border-strong)] bg-[var(--paper-strong)] px-2.5 py-1 font-sans text-[0.78rem] font-extrabold whitespace-nowrap text-[var(--ink)] shadow-[var(--shadow-card)] will-change-transform';
+    this.sleepZzzEl.textContent = '💤 Zzz...';
+    this.sleepZzzEl.style.display = 'none';
+    this.labelsLayer.appendChild(this.sleepZzzEl);
 
     this.prevPropertyStage = store.state.propertyStage;
     for (const pid of store.state.unlockedPlots) this.prevOwnedPlots.add(pid);
@@ -706,7 +714,7 @@ export class GameScene3D {
     this.updateAtmosphere(store.state.hour);
     if (this.isMobileCartActive() && !isQaStageBoot) {
       if (this.workFsm.isIndoor()) {
-        this.setIndoorMode(true, this.workFsm.getState() === 'BEDROOM_WAKEUP' ? 'bed' : 'door', true);
+        this.setIndoorMode(true, this.workFsm.getState() === 'BEDROOM_WAKEUP' ? 'bed_sleep' : 'door', true);
       } else {
         this.setIndoorMode(false, 'exterior_door', true);
       }
@@ -768,7 +776,7 @@ export class GameScene3D {
       this.fadeCurtainEl.style.transition = '';
     }
 
-    this.setIndoorMode(true, 'bed', true);
+    this.setIndoorMode(true, 'bed_sleep', true);
     this.avatar?.setCameraMode('tpp-follow', true);
     this.workFsm.startNewDay(s.day, roll.state, roll.morningHint);
     this.store.setWorkState('BEDROOM_WAKEUP');
@@ -853,7 +861,15 @@ export class GameScene3D {
     }, 240);
   }
 
-  private setIndoorMode(indoor: boolean, targetSpawn?: 'bed' | 'door' | 'exterior_door', snapCamera = true): void {
+  public triggerWakeUpFromUi(): void {
+    this.handleWakeUpFromBed();
+  }
+
+  private setIndoorMode(
+    indoor: boolean,
+    targetSpawn?: 'bed_sleep' | 'bed' | 'door' | 'exterior_door',
+    snapCamera = true,
+  ): void {
     this.isIndoorMode = indoor;
     this.houseInterior.setActive(indoor);
 
@@ -882,12 +898,17 @@ export class GameScene3D {
     }
 
     if (this.avatar && targetSpawn) {
-      if (targetSpawn === 'bed') {
-        const sp = this.houseInterior.anchors.bedroomWakeSpawn;
-        // Face North-Northwest diagonally so camera in SE opens up the bed, morning light shaft & prep table!
-        this.avatar.teleport(sp.x, sp.z, Math.PI * 0.85, snapCamera);
+      const a = this.houseInterior.anchors;
+      const shouldLieInBed =
+        targetSpawn === 'bed_sleep' ||
+        (targetSpawn === 'bed' &&
+          (this.workFsm.getState() === 'BEDROOM_WAKEUP' || this.workFsm.getState() === 'DAY_END_SUMMARY'));
+      if (shouldLieInBed) {
+        this.avatar.enterBedSleep(a.bedLiePos, Math.PI * 0.5, a.bedStepOffPos, 0.72, snapCamera);
+      } else if (targetSpawn === 'bed') {
+        this.avatar.teleport(a.bedroomWakeSpawn.x, a.bedroomWakeSpawn.z, 0.72, snapCamera);
       } else if (targetSpawn === 'door') {
-        const sp = this.houseInterior.anchors.frontDoorEntrySpawn;
+        const sp = a.frontDoorEntrySpawn;
         this.avatar.teleport(sp.x, sp.z, Math.PI, snapCamera);
       } else {
         this.avatar.teleport(-2.7, 1.55, 0.35, snapCamera);
@@ -902,9 +923,15 @@ export class GameScene3D {
   private handleWakeUpFromBed(): void {
     if (this.workFsm.getState() !== 'BEDROOM_WAKEUP') return;
     if (this.workFsm.wakeUpFromBed()) {
-      this.avatar?.triggerAction('wake_up', '🌅 Ayo siap-siap jualan!');
       this.storyDirector.notifyExitedBedroom();
-      this.cb.onToast?.('☀️ Bangun pagi! Hampiri Meja Persiapan di ruang tengah untuk muat bahan.', 'good');
+      if (this.avatar?.isLyingInBed()) {
+        this.avatar.startGetUpFromBed(() => {
+          this.avatar?.triggerAction('wake_up', '🌅 Hup! Ayo cek Meja Persiapan!');
+        });
+      } else {
+        this.avatar?.triggerAction('wake_up', '🌅 Ayo siap-siap jualan!');
+      }
+      this.cb.onToast?.('☀️ Bangun dari kasur! Hampiri Meja Persiapan di ruang tengah untuk muat bahan.', 'good');
     }
   }
 
@@ -973,6 +1000,8 @@ export class GameScene3D {
     };
     const res = this.workFsm.sleepAndShowSummary(summary, s.hour, totalStock);
     if (res.allowed) {
+      const a = this.houseInterior.anchors;
+      this.avatar?.enterBedSleep(a.bedLiePos, Math.PI * 0.5, a.bedStepOffPos, 0.72, true);
       this.cb.onDaySummaryReady?.(summary);
     }
   }
@@ -1835,8 +1864,19 @@ export class GameScene3D {
       onDynamicCollision: this.handleDynamicCollision,
       getSpeedMultiplier: () => this.cartCtrl.getWalkSpeedMultiplier(),
       isPushingCart: () => this.workFsm.isPushingCart(),
-      isWakeUpLocked: () => this.isMobileCartActive() && this.workFsm.getState() === 'BEDROOM_WAKEUP',
+      isWakeUpLocked: () =>
+        this.isMobileCartActive() && (this.workFsm.getState() === 'BEDROOM_WAKEUP' || Boolean(this.avatar?.isInBed())),
       isIndoor: () => this.isIndoorMode,
+      getSleepingBedCamera: () => {
+        if (!this.isIndoorMode || !this.avatar) return null;
+        if (this.avatar.isLyingInBed() || (this.avatar.isInBed() && this.avatar.getBedGetUpProgress() < 0.58)) {
+          return {
+            position: this.houseInterior.anchors.bedCameraPos,
+            target: this.houseInterior.anchors.bedCameraTarget,
+          };
+        }
+        return null;
+      },
       onMovementAttemptWhileLocked: () => this.handleWakeUpFromBed(),
       onRingBell: () => this.ringVendorBell(),
       onToggleCart: () => this.toggleCartGrab(),
@@ -1867,6 +1907,9 @@ export class GameScene3D {
               onInteract: () => this.handleWakeUpFromBed(),
             };
           }
+          if (this.avatar?.isInBed()) {
+            return null;
+          }
           const prepPos = this.houseInterior.anchors.prepTablePos;
           const doorPos = this.houseInterior.anchors.frontDoorPos;
           const bedPos = this.houseInterior.anchors.bedInteractPos;
@@ -1893,7 +1936,7 @@ export class GameScene3D {
               onInteract: () => this.handleExitHouseDoor(),
             };
           }
-          if (dBed <= 2.45) {
+          if (dBed <= 2.45 && this.workFsm.canSleep(this.store.state.hour, this.store.getTotalSellableStock()).allowed) {
             return {
               id: 'indoor_bed_sleep',
               label: 'Tidur & Lihat Rekap Harian',
@@ -2630,7 +2673,22 @@ export class GameScene3D {
       }
     }
 
-    // 3b. Projected Living Neighborhood Resident Status Bubbles (💤 Zzz, 📺 Nonton TV, 👋 Bang!)
+    // 3b. Projected Bedroom Sleep Zzz Badge (when player is physically lying asleep on bed)
+    if (this.isIndoorMode && this.avatar?.isLyingInBed() && !this.cinematic.isActive()) {
+      this.scratchVec.set(-3.76, 1.32 + Math.sin(this.elapsed * 2.1) * 0.06, -1.72).project(cam);
+      if (this.scratchVec.z < 1) {
+        const sx = (this.scratchVec.x * 0.5 + 0.5) * w;
+        const sy = (-this.scratchVec.y * 0.5 + 0.5) * h;
+        this.sleepZzzEl.style.display = 'block';
+        this.sleepZzzEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+      } else {
+        this.sleepZzzEl.style.display = 'none';
+      }
+    } else if (this.sleepZzzEl.style.display !== 'none') {
+      this.sleepZzzEl.style.display = 'none';
+    }
+
+    // 3c. Projected Living Neighborhood Resident Status Bubbles (💤 Zzz, 📺 Nonton TV, 👋 Bang!)
     const resBubbles = this.characters.getResidentBubbles();
     this.activeResidentBubblesScratch.clear();
     if (!this.isIndoorMode && !hideBubbles) {
@@ -2710,6 +2768,8 @@ export class GameScene3D {
         morningPrepDone: this.workFsm.getSnapshot().morningPrepDone,
         canSleep: this.workFsm.canSleep(sNow.hour, totalSellableStock).allowed,
         isWakeup: this.workFsm.getState() === 'BEDROOM_WAKEUP',
+        isSleepingOnBed:
+          this.avatar.isLyingInBed() || (this.avatar.isInBed() && this.avatar.getBedGetUpProgress() < 0.35),
       });
     }
 
@@ -3052,6 +3112,10 @@ export class GameScene3D {
         isIndoor: this.isIndoorMode,
         workState: this.workFsm.getState(),
         workSnapshot: this.workFsm.getSnapshot(),
+        avatarAnimState: this.avatar.getSnapshot().animState,
+        isInBed: this.avatar.isInBed(),
+        isLyingInBed: this.avatar.isLyingInBed(),
+        bedGetUpProgress: Number(this.avatar.getBedGetUpProgress().toFixed(2)),
         day: this.store.state.day,
         hour: Number(this.store.state.hour.toFixed(2)),
         trafficState: this.store.state.dailyTrafficState,
@@ -3217,7 +3281,11 @@ export class GameScene3D {
           if (cut) cut.hidden = true;
           if (this.fadeCurtainEl) this.fadeCurtainEl.style.opacity = '0';
 
-          if (qaStory === 'yard') {
+          if (qaStory === 'bed_sleeping') {
+            this.setIndoorMode(true, 'bed_sleep', true);
+          } else if (qaStory === 'bedroom_awake') {
+            this.handleWakeUpFromBed();
+          } else if (qaStory === 'yard') {
             this.handleWakeUpFromBed();
             this.handleMorningPrepInteract();
             this.workFsm.exitHouseToYard();
@@ -3402,6 +3470,7 @@ export class GameScene3D {
     // Clean up DOM overlay nodes
     window.clearTimeout(this.fadeTimerId);
     this.rushLabelEl.remove();
+    this.sleepZzzEl.remove();
     for (const node of this.orderBubbleEls.values()) node.btn.remove();
     this.orderBubbleEls.clear();
     for (const el of this.residentBubbleEls.values()) el.remove();

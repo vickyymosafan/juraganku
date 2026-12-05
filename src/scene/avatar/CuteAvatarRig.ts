@@ -290,6 +290,21 @@ export class CuteAvatarRig {
     this.squashY = sy;
   }
 
+  /** Immediately sets the rig into the flat sleeping pose on frame 1 (zero pop-in on boot). */
+  public snapSleepingPose() {
+    this.pelvisGroup.position.y = 0.24;
+    this.pelvisGroup.rotation.x = -Math.PI * 0.5;
+    this.torsoGroup.rotation.set(0, 0, 0);
+    this.headGroup.rotation.set(0, 0, 0.1);
+    this.leftLegPivot.rotation.set(0.05, 0, 0);
+    this.rightLegPivot.rotation.set(-0.05, 0, 0);
+    this.leftArmPivot.rotation.set(-0.24, 0, 0.16);
+    this.rightArmPivot.rotation.set(-0.34, 0, -0.16);
+    this.leftEyeGroup.scale.y = 0.14;
+    this.rightEyeGroup.scale.y = 0.14;
+    this.contactShadow.visible = false;
+  }
+
   public spawnDustBurst(worldPos: THREE.Vector3, count = 3, speed = 1.2) {
     let spawned = 0;
     for (let i = 0; i < this.dustPool.length && spawned < count; i++) {
@@ -329,6 +344,7 @@ export class CuteAvatarRig {
     camera: THREE.PerspectiveCamera,
     viewportW: number,
     viewportH: number,
+    bedGetUpProgress = 0,
   ) {
     // 1. Recover squash & stretch smoothly
     const rec = 1 - Math.exp(-12 * dt);
@@ -336,20 +352,30 @@ export class CuteAvatarRig {
     this.squashY += (1 - this.squashY) * rec;
     this.squashPivot.scale.set(this.squashX, this.squashY, this.squashX);
 
-    // 2. Eye blink animation (organic 2.6 - 4.8s rhythm)
-    this.blinkTimer -= dt;
-    if (this.blinkTimer <= 0) {
-      this.blinkProgress += dt * 9.5;
-      if (this.blinkProgress >= Math.PI) {
-        this.blinkProgress = 0;
-        this.blinkTimer = 2.6 + Math.random() * 2.2;
+    // 2. Eye blink / sleeping closed eyelids animation
+    if (state === 'sleeping_in_bed') {
+      this.leftEyeGroup.scale.y = 0.14;
+      this.rightEyeGroup.scale.y = 0.14;
+    } else if (state === 'getting_up_from_bed' && bedGetUpProgress < 0.35) {
+      const openT = Math.min(1, bedGetUpProgress / 0.35);
+      const eyeY = 0.14 + 0.86 * openT;
+      this.leftEyeGroup.scale.y = eyeY;
+      this.rightEyeGroup.scale.y = eyeY;
+    } else {
+      this.blinkTimer -= dt;
+      if (this.blinkTimer <= 0) {
+        this.blinkProgress += dt * 9.5;
+        if (this.blinkProgress >= Math.PI) {
+          this.blinkProgress = 0;
+          this.blinkTimer = 2.6 + Math.random() * 2.2;
+        }
+        const eyeScaleY = Math.max(0.12, 1 - Math.sin(this.blinkProgress));
+        this.leftEyeGroup.scale.y = eyeScaleY;
+        this.rightEyeGroup.scale.y = eyeScaleY;
+      } else if (this.leftEyeGroup.scale.y !== 1) {
+        this.leftEyeGroup.scale.y = 1;
+        this.rightEyeGroup.scale.y = 1;
       }
-      const eyeScaleY = Math.max(0.12, 1 - Math.sin(this.blinkProgress));
-      this.leftEyeGroup.scale.y = eyeScaleY;
-      this.rightEyeGroup.scale.y = eyeScaleY;
-    } else if (this.leftEyeGroup.scale.y !== 1) {
-      this.leftEyeGroup.scale.y = 1;
-      this.rightEyeGroup.scale.y = 1;
     }
 
     // 3. Locomotion procedural poses
@@ -493,6 +519,56 @@ export class CuteAvatarRig {
       lArmZ = 0.08;
       rArmX = -2.15 + Math.sin(elapsed * 24.0) * 0.35;
       rArmZ = -0.25 + Math.cos(elapsed * 22.0) * 0.22;
+    } else if (state === 'sleeping_in_bed') {
+      // Lying flat on mattress facing upward, head resting on pillow, gentle breathing!
+      targetPelvisY = 0.24 + Math.sin(elapsed * 1.9) * 0.012;
+      targetPelvisPitch = -Math.PI * 0.5;
+      targetTorsoPitch = Math.sin(elapsed * 1.9) * 0.03;
+      targetHeadYaw = Math.sin(elapsed * 0.7) * 0.08;
+      targetHeadTilt = 0.1;
+      lLeg = 0.05;
+      rLeg = -0.05;
+      lArmX = -0.24;
+      rArmX = -0.34;
+      lArmZ = 0.16;
+      rArmZ = -0.16;
+    } else if (state === 'getting_up_from_bed') {
+      if (bedGetUpProgress < 0.42) {
+        // Phase 1: Sit up smoothly on mattress from lying down
+        const t = bedGetUpProgress / 0.42;
+        const s = t * t * (3 - 2 * t);
+        targetPelvisY = 0.25 + s * 0.14;
+        targetPelvisPitch = -Math.PI * 0.5 * (1 - s);
+        targetTorsoPitch = 0.08 * s;
+        lLeg = -0.82 * s;
+        rLeg = -0.82 * s;
+        lArmX = -0.32 - 1.35 * s;
+        rArmX = -0.45 - 1.25 * s;
+        lArmZ = 0.16 + 0.14 * s;
+        rArmZ = -0.16 - 0.14 * s;
+      } else if (bedGetUpProgress < 0.84) {
+        // Phase 2: Hop gracefully down from mattress onto rug
+        const t = (bedGetUpProgress - 0.42) / 0.42;
+        targetPelvisY = 0.44;
+        targetPelvisPitch = 0;
+        targetTorsoPitch = 0.14;
+        lLeg = -0.35 + t * 0.35;
+        rLeg = 0.22 - t * 0.22;
+        lArmX = -0.65;
+        rArmX = -0.65;
+        lArmZ = 0.3;
+        rArmZ = -0.3;
+      } else {
+        // Phase 3: Big refreshed morning stretch standing beside bed!
+        targetPelvisY = 0.44 + Math.sin(elapsed * 3.0) * 0.015;
+        targetPelvisPitch = 0;
+        targetTorsoPitch = -0.08;
+        targetHeadTilt = Math.sin(elapsed * 2.5) * 0.08;
+        lArmX = -2.1;
+        rArmX = -2.1;
+        lArmZ = 0.36;
+        rArmZ = -0.36;
+      }
     } else if (state === 'wake_up') {
       // Gentle morning stretch beside bed
       targetPelvisY = 0.43 + Math.sin(elapsed * 2.1) * 0.015;
@@ -525,7 +601,14 @@ export class CuteAvatarRig {
 
     const poseBlend = 1 - Math.exp(-16 * dt);
     this.pelvisGroup.position.y += (targetPelvisY - this.pelvisGroup.position.y) * poseBlend;
-    this.pelvisGroup.rotation.x = state === 'roll' ? targetPelvisPitch : this.pelvisGroup.rotation.x * (1 - poseBlend);
+    if (state === 'roll' || state === 'sleeping_in_bed' || state === 'getting_up_from_bed') {
+      this.pelvisGroup.rotation.x =
+        state === 'roll'
+          ? targetPelvisPitch
+          : this.pelvisGroup.rotation.x + (targetPelvisPitch - this.pelvisGroup.rotation.x) * (1 - Math.exp(-12 * dt));
+    } else {
+      this.pelvisGroup.rotation.x *= 1 - poseBlend;
+    }
     this.torsoGroup.rotation.x += (targetTorsoPitch - this.torsoGroup.rotation.x) * poseBlend;
     this.torsoGroup.rotation.y += (targetTorsoTwist - this.torsoGroup.rotation.y) * poseBlend;
     this.headGroup.rotation.y += (targetHeadYaw - this.headGroup.rotation.y) * poseBlend;
@@ -540,7 +623,8 @@ export class CuteAvatarRig {
     this.backpackSway += (targetBagSway - this.backpackSway) * (1 - Math.exp(-10 * dt));
     this.backpackGroup.rotation.x = this.backpackSway;
 
-    // 4. Ground Contact Shadow tracking height above ground
+    // 4. Ground Contact Shadow tracking height above ground (hidden cleanly while lying on mattress!)
+    this.contactShadow.visible = state !== 'sleeping_in_bed';
     const heightAboveGround = Math.max(0, this.root.position.y - groundY);
     this.contactShadow.position.set(this.root.position.x, groundY + 0.025, this.root.position.z);
     const shadowScale = Math.max(0.42, 1 - heightAboveGround * 0.24);

@@ -54,6 +54,16 @@ export class AvatarLocomotion {
   private wakeUpAnimTimer = 0;
   private collisionCooldown = 0;
 
+  // Bed sleeping -> sit up -> step off choreography (zero-alloc)
+  private bedMode: 'none' | 'lying' | 'getting_up' = 'none';
+  private bedGetUpProgress = 0;
+  private bedLandingDustSpawned = false;
+  private readonly bedLiePos = new THREE.Vector3();
+  private bedLieYaw = Math.PI * 0.5;
+  private readonly bedStepOffPos = new THREE.Vector3();
+  private bedStepOffYaw = 0.65;
+  private onBedGetUpComplete: (() => void) | null = null;
+
   // Pre-allocated scratch vectors & hit payload (zero per-frame GC allocations)
   private readonly moveDir = new THREE.Vector3();
   private readonly camForward = new THREE.Vector3();
@@ -79,6 +89,55 @@ export class AvatarLocomotion {
 
   public getRollProgress(): number {
     return this.rollTimer > 0 ? 1 - this.rollTimer / ROLL_DURATION : 0;
+  }
+
+  public isInBed(): boolean {
+    return this.bedMode !== 'none';
+  }
+
+  public isLyingInBed(): boolean {
+    return this.bedMode === 'lying';
+  }
+
+  public getBedGetUpProgress(): number {
+    return this.bedGetUpProgress;
+  }
+
+  public enterBedSleep(
+    liePos: THREE.Vector3,
+    lieYaw: number,
+    stepOffPos: THREE.Vector3,
+    stepOffYaw: number,
+  ) {
+    this.bedMode = 'lying';
+    this.bedGetUpProgress = 0;
+    this.bedLandingDustSpawned = false;
+    this.onBedGetUpComplete = null;
+    this.bedLiePos.copy(liePos);
+    this.bedLieYaw = lieYaw;
+    this.bedStepOffPos.copy(stepOffPos);
+    this.bedStepOffYaw = stepOffYaw;
+    this.position.copy(liePos);
+    this.groundY = liePos.y;
+    this.yaw = lieYaw;
+    this.verticalVelocity = 0;
+    this.grounded = true;
+    this.crouching = false;
+    this.rollTimer = 0;
+    this.speedRatio = 0;
+    this.currentSpeed = 0;
+    this.animState = 'sleeping_in_bed';
+  }
+
+  public startGetUpFromBed(rig: CuteAvatarRig, onComplete?: () => void): boolean {
+    if (this.bedMode !== 'lying') return false;
+    this.bedMode = 'getting_up';
+    this.bedGetUpProgress = 0;
+    this.bedLandingDustSpawned = false;
+    this.onBedGetUpComplete = onComplete ?? null;
+    this.animState = 'getting_up_from_bed';
+    rig.triggerSquash(0.95, 1.07);
+    return true;
   }
 
   public requestJump() {
@@ -141,6 +200,9 @@ export class AvatarLocomotion {
   }
 
   public teleport(x: number, z: number, yaw: number, adapter: WorldAvatarAdapter) {
+    this.bedMode = 'none';
+    this.bedGetUpProgress = 0;
+    this.onBedGetUpComplete = null;
     const b = adapter.getActiveBounds?.() ?? adapter.bounds;
     this.position.x = THREE.MathUtils.clamp(x, b.minX + AVATAR_RADIUS, b.maxX - AVATAR_RADIUS);
     this.position.z = THREE.MathUtils.clamp(z, b.minZ + AVATAR_RADIUS, b.maxZ - AVATAR_RADIUS);
@@ -179,6 +241,79 @@ export class AvatarLocomotion {
     if (this.bellAnimTimer > 0) this.bellAnimTimer = Math.max(0, this.bellAnimTimer - safeDt);
     if (this.wakeUpAnimTimer > 0) this.wakeUpAnimTimer = Math.max(0, this.wakeUpAnimTimer - safeDt);
     if (this.collisionCooldown > 0) this.collisionCooldown = Math.max(0, this.collisionCooldown - safeDt);
+
+    // 0. Bed Sleeping & Smooth Sit-Up / Step-Off Choreography
+    if (this.bedMode === 'lying') {
+      this.position.copy(this.bedLiePos);
+      this.groundY = this.bedLiePos.y;
+      this.yaw = this.bedLieYaw;
+      this.speedRatio = 0;
+      this.currentSpeed = 0;
+      this.animState = 'sleeping_in_bed';
+      if (canControl) {
+        const fwd = (input.forward ? 1 : 0) - (input.backward ? 1 : 0) - input.joyY;
+        const str = (input.right ? 1 : 0) - (input.left ? 1 : 0) + input.joyX;
+        if (Math.hypot(fwd, str) > 0.15) {
+          adapter.onMovementAttemptWhileLocked?.();
+        }
+      }
+      rig.root.position.copy(this.position);
+      rig.root.rotation.y = this.yaw;
+      return;
+    }
+
+    if (this.bedMode === 'getting_up') {
+      this.bedGetUpProgress = Math.min(1, this.bedGetUpProgress + safeDt / 1.35);
+      const p = this.bedGetUpProgress;
+      this.speedRatio = 0;
+      this.currentSpeed = 0;
+      this.animState = 'getting_up_from_bed';
+
+      if (p < 0.42) {
+        // Phase 1: Sitting up on mattress and turning legs toward bed edge (+Z)
+        const t = p / 0.42;
+        const smooth = t * t * (3 - 2 * t);
+        this.position.copy(this.bedLiePos);
+        this.groundY = this.bedLiePos.y;
+        const edgeYaw = 0; // Face South (+Z) off the bed
+        const diff = Math.atan2(Math.sin(edgeYaw - this.bedLieYaw), Math.cos(edgeYaw - this.bedLieYaw));
+        this.yaw = this.bedLieYaw + diff * smooth;
+      } else if (p < 0.84) {
+        // Phase 2: Hopping gently off mattress down onto the emerald bedroom rug
+        const t = (p - 0.42) / 0.42;
+        const smooth = t * t * (3 - 2 * t);
+        this.position.lerpVectors(this.bedLiePos, this.bedStepOffPos, smooth);
+        this.position.y += Math.sin(smooth * Math.PI) * 0.14;
+        this.groundY = this.bedStepOffPos.y;
+        const diff = Math.atan2(Math.sin(this.bedStepOffYaw), Math.cos(this.bedStepOffYaw));
+        this.yaw = diff * smooth;
+      } else {
+        // Phase 3: Landed on rug, standing tall with joyful morning stretch!
+        this.position.copy(this.bedStepOffPos);
+        this.groundY = this.bedStepOffPos.y;
+        this.yaw = this.bedStepOffYaw;
+        if (!this.bedLandingDustSpawned) {
+          this.bedLandingDustSpawned = true;
+          rig.triggerSquash(1.14, 0.86);
+          rig.spawnDustBurst(this.position, 4, 1.1);
+        }
+      }
+
+      rig.root.position.copy(this.position);
+      rig.root.rotation.y = this.yaw;
+
+      if (p >= 1) {
+        const doneCb = this.onBedGetUpComplete;
+        this.bedMode = 'none';
+        this.bedGetUpProgress = 0;
+        this.onBedGetUpComplete = null;
+        this.wakeUpAnimTimer = 0.45;
+        this.grounded = true;
+        this.verticalVelocity = 0;
+        doneCb?.();
+      }
+      return;
+    }
 
     const isWakeUpLocked = adapter.isWakeUpLocked?.() ?? false;
     const isPushingCart = adapter.isPushingCart?.() ?? false;

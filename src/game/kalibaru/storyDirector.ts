@@ -145,7 +145,7 @@ export class KalibaruStoryDirector {
         role: 'Kamar Tidur · 06:00',
         emoji: '🌅',
         badge: 'Hari 1 · Bangun Pagi',
-        text: 'Hoam... udah pagi. Kalau nggak cepet siap-siap dorong gerobak, hari ini mau makan apa? Ayo bangun dulu.',
+        text: 'Hoam... udah pagi ya, jam 6. Badan masih pengen rebahan di kasur, tapi kalau nggak cepat bangun dan dorong gerobak, hari ini mau makan apa?',
         persona: 'player',
       });
       return;
@@ -158,7 +158,7 @@ export class KalibaruStoryDirector {
         role: `Kamar Tidur · 06:00 (${this.traffic.getStatusLabel(state)})`,
         emoji: '🌤️',
         badge: 'Hari 2 · Pagi Baru',
-        text: `Pagi baru di Kalibaru. Kemarin masih sepi, semoga hari ini lebih lumayan deh. (${morningHint})`,
+        text: `Pagi baru di Kalibaru. Masih rebahan sebentar... kemarin masih sepi, semoga hari ini lebih lumayan deh. (${morningHint})`,
         persona: 'player',
       });
       return;
@@ -262,7 +262,7 @@ export class KalibaruStoryDirector {
           phase: 'wake_up',
           badge: `Hari ${this.day} · 1/6`,
           title: 'Bangun Pagi (06:00)',
-          description: 'Bangun dari kasur dengan menekan [E] atau gerakkan karakter (WASD).',
+          description: 'Tekan [E], klik tombol di bawah, atau gerakkan WASD untuk bangun dari kasur.',
           ctaLabel: 'Bangun dari Kasur',
           visibleByDefault,
           canHide,

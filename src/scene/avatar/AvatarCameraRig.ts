@@ -169,6 +169,15 @@ export class AvatarCameraRig {
   }
 
   public snapToTpp(avatarPos: THREE.Vector3) {
+    const bedCam = this.adapter.getSleepingBedCamera?.();
+    if (bedCam) {
+      this.currentCamPos.copy(bedCam.position);
+      this.currentLookAt.copy(bedCam.target);
+      this.tppInitialized = true;
+      this.camera.position.copy(this.currentCamPos);
+      this.camera.lookAt(this.currentLookAt);
+      return;
+    }
     const isIndoor = this.adapter.isIndoor?.() ?? false;
     const targetDist = isIndoor ? 2.75 : DISTANCE_PRESETS[this.distanceIdx];
     this.currentDistance = targetDist;
@@ -209,6 +218,22 @@ export class AvatarCameraRig {
     }
 
     // ==================== TPP FOLLOW MODE ====================
+    const bedCam = this.adapter.getSleepingBedCamera?.();
+    if (bedCam) {
+      if (!this.tppInitialized) {
+        this.currentCamPos.copy(bedCam.position);
+        this.currentLookAt.copy(bedCam.target);
+        this.tppInitialized = true;
+      } else {
+        const a = 1 - Math.exp(-6.5 * dt);
+        this.currentCamPos.lerp(bedCam.position, a);
+        this.currentLookAt.lerp(bedCam.target, a);
+      }
+      this.camera.position.copy(this.currentCamPos);
+      this.camera.lookAt(this.currentLookAt);
+      return;
+    }
+
     const isIndoor = this.adapter.isIndoor?.() ?? false;
     const desiredDist = isIndoor ? 2.75 : DISTANCE_PRESETS[this.distanceIdx];
     this.currentDistance += (desiredDist - this.currentDistance) * (1 - Math.exp(-10 * dt));

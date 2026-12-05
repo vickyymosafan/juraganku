@@ -87,7 +87,17 @@ async function bootstrap() {
       },
       onMonologue: (m) => {
         if (!hud?.isAwayModalOpen()) {
-          storyUI?.playMonologue(m);
+          if (m.id.endsWith('_wakeup')) {
+            storyUI?.playMonologue(m, {
+              ctaLabel: 'Bangun dari Kasur 🌅',
+              onConfirm: () => {
+                scene3d.triggerWakeUpFromUi();
+                hud?.syncHud();
+              },
+            });
+          } else {
+            storyUI?.playMonologue(m);
+          }
         }
       },
       onDaySummaryReady: (summary) => {

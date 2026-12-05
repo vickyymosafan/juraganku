@@ -152,6 +152,50 @@ export class UniversalAvatarSystem {
     return this.locomotion.currentSpeed;
   }
 
+  public enterBedSleep(
+    liePos: THREE.Vector3,
+    lieYaw: number,
+    stepOffPos: THREE.Vector3,
+    stepOffYaw: number,
+    snapCamera = true,
+  ) {
+    this.locomotion.enterBedSleep(liePos, lieYaw, stepOffPos, stepOffYaw);
+    this.rig.root.position.copy(this.locomotion.position);
+    this.rig.root.rotation.y = this.locomotion.yaw;
+    if (snapCamera) {
+      this.rig.snapSleepingPose();
+      this.cameraRig.setYawPitch(stepOffYaw + Math.PI, 0.22);
+      if (this.cameraRig.mode === 'tpp-follow') {
+        this.cameraRig.snapToTpp(this.locomotion.position);
+      }
+    }
+    this.syncOverlayImmediate();
+  }
+
+  public startGetUpFromBed(onComplete?: () => void): boolean {
+    const started = this.locomotion.startGetUpFromBed(this.rig, () => {
+      this.cameraRig.setYawPitch(this.locomotion.yaw + Math.PI, 0.22);
+      this.syncOverlayImmediate();
+      onComplete?.();
+    });
+    if (started) {
+      this.syncOverlayImmediate();
+    }
+    return started;
+  }
+
+  public isInBed(): boolean {
+    return this.locomotion.isInBed();
+  }
+
+  public isLyingInBed(): boolean {
+    return this.locomotion.isLyingInBed();
+  }
+
+  public getBedGetUpProgress(): number {
+    return this.locomotion.getBedGetUpProgress();
+  }
+
   public teleport(x: number, z: number, yaw = 0, snapCamera = true) {
     this.locomotion.teleport(x, z, yaw, this.adapter);
     this.rig.root.position.copy(this.locomotion.position);
@@ -164,6 +208,13 @@ export class UniversalAvatarSystem {
     }
   }
 
+  private resolveOverlayContext(): 'sleeping_in_bed' | 'indoor' | 'pushing_cart' | 'outdoor' {
+    if (this.locomotion.isLyingInBed()) return 'sleeping_in_bed';
+    if (this.adapter.isIndoor?.()) return 'indoor';
+    if (this.adapter.isPushingCart?.()) return 'pushing_cart';
+    return 'outdoor';
+  }
+
   private syncOverlayImmediate() {
     this.overlay.sync(
       this.cameraRig.mode,
@@ -172,6 +223,7 @@ export class UniversalAvatarSystem {
       this.locomotion.crouching,
       false,
       this.adapter.getCartHudState?.() ?? null,
+      this.resolveOverlayContext(),
     );
   }
 
@@ -205,9 +257,11 @@ export class UniversalAvatarSystem {
     if (this.adapter.isInteractionBlocked()) return;
     if (this.nearestTarget) {
       this.cameraRig.exitPointerLock();
-      this.locomotion.triggerEmote(this.rig, `✨ ${this.nearestTarget.label}`);
+      if (!this.locomotion.isInBed()) {
+        this.locomotion.triggerEmote(this.rig, `✨ ${this.nearestTarget.label}`);
+      }
       this.nearestTarget.onInteract();
-    } else {
+    } else if (!this.locomotion.isInBed()) {
       this.locomotion.triggerEmote(this.rig);
     }
   }
@@ -235,6 +289,7 @@ export class UniversalAvatarSystem {
       this.camera,
       viewportW,
       viewportH,
+      this.locomotion.getBedGetUpProgress(),
     );
 
     // Throttle proximity interaction lookup to ~8 Hz (zero frame lag!)
@@ -254,6 +309,7 @@ export class UniversalAvatarSystem {
       this.locomotion.crouching,
       externalCameraActive || blocked,
       this.adapter.getCartHudState?.() ?? null,
+      this.resolveOverlayContext(),
     );
   }
 
@@ -328,10 +384,10 @@ export class UniversalAvatarSystem {
         if (!e.repeat) this.adapter.onToggleCart?.();
         break;
       case 'KeyC':
-        if (!e.repeat) this.locomotion.toggleCrouch();
+        if (!e.repeat && !this.locomotion.isInBed()) this.locomotion.toggleCrouch();
         break;
       case 'KeyQ':
-        if (!e.repeat) this.locomotion.requestRoll(this.rig);
+        if (!e.repeat && !this.locomotion.isInBed()) this.locomotion.requestRoll(this.rig);
         break;
       case 'KeyE':
         if (!e.repeat) this.triggerInteractOrEmote();

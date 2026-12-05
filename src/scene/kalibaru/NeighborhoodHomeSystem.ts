@@ -332,7 +332,7 @@ export class NeighborhoodHomeSystem {
     const anchors: Record<SmartObjectType, SmartObjectAnchor> = {
       FRONT_DOOR: toWorld(-0.55, 0.2, 2.95, 0),
       LIVING_ROOM_SOFA_TV: toWorld(-1.85, 0.24, 1.24, Math.PI), // Seated on sofa facing TV (-Z)
-      BEDROOM_BED: toWorld(1.88, 0.72, -1.62, 0),
+      BEDROOM_BED: toWorld(1.88, 0.78, -1.62, 0),
       PORCH_CHAIR: toWorld(1.75, 0.22, 3.62, 0), // Seated on porch chair facing street (+Z)
       DINING_TABLE: toWorld(-1.82, 0.24, -1.16, Math.PI), // Seated facing dining table
       REST_SPOT: toWorld(1.85, 0.24, 1.18, Math.PI * 0.85),

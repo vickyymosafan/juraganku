@@ -488,6 +488,9 @@ export class HudController {
     document.getElementById('btn-quest-cta')?.addEventListener('click', () => {
       if (window.innerWidth <= 680) setMobileDrawer(null);
       if (this.scene3d.isMobileCartActive()) {
+        if (this.storyUI.isOpen()) {
+          this.storyUI.finish();
+        }
         this.scene3d.executeObjectiveAction();
         this.syncHud();
         return;
@@ -1107,8 +1110,9 @@ export class HudController {
       stamFill.style.width = `${stamPct}%`;
       stamFill.style.backgroundColor = stamPct < 20 ? '#EF4444' : stamPct < 45 ? '#F59E0B' : '#10B981';
     }
+    this.setText('hud-stamina-pct', `${stamPct}%`);
     this.getCachedEl('hud-stamina-wrap')?.setAttribute('aria-valuenow', String(stamPct));
-    this.setText('hud-zone-label', tel.currentZoneName);
+    this.setText('hud-zone-label', this.scene3d.isIndoor() ? 'Dalam Rumah' : tel.currentZoneName);
 
     if (s.activeOrders.length > 0) {
       const now = performance.now();
@@ -1142,8 +1146,9 @@ export class HudController {
       stamFill.style.width = `${stamPct}%`;
       stamFill.style.backgroundColor = stamPct < 20 ? '#EF4444' : stamPct < 45 ? '#F59E0B' : '#10B981';
     }
+    this.setText('hud-stamina-pct', `${stamPct}%`);
     this.getCachedEl('hud-stamina-wrap')?.setAttribute('aria-valuenow', String(stamPct));
-    this.setText('hud-zone-label', tel.currentZoneName);
+    this.setText('hud-zone-label', this.scene3d.isIndoor() ? 'Dalam Rumah' : tel.currentZoneName);
 
     const musicBtn = document.getElementById('btn-music');
     if (musicBtn) {
@@ -1216,6 +1221,21 @@ export class HudController {
 
   public syncQueueStrip() {
     const s = this.store.state;
+    const hideQueueIndoor = this.scene3d.isMobileCartActive() && this.scene3d.isIndoor();
+    const queueAside = this.getCachedEl('queue-strip');
+    const mobileQueueBtn = this.getCachedEl('btn-mobile-queue');
+    if (queueAside) {
+      queueAside.hidden = hideQueueIndoor;
+      if (hideQueueIndoor) queueAside.classList.remove('is-mobile-open');
+    }
+    if (mobileQueueBtn) {
+      mobileQueueBtn.hidden = hideQueueIndoor;
+      if (hideQueueIndoor) {
+        mobileQueueBtn.classList.remove('is-active');
+        mobileQueueBtn.setAttribute('aria-expanded', 'false');
+      }
+    }
+
     const orders = s.activeOrders;
     this.setText('queue-count-pill', String(orders.length));
     const mobQueueBadge = document.getElementById('mobile-queue-badge');
@@ -1359,12 +1379,15 @@ export class HudController {
       this.setText('quest-chapter-pill', obj.badge);
       this.setText('quest-chapter-title', obj.title);
       this.setText('quest-next-kicker', `🛒 Trafik: ${trafficLabel}`);
-      this.setText('quest-next-stat', `${s.todayCustomersServed} warga`);
+      this.setText(
+        'quest-next-stat',
+        this.scene3d.isIndoor() ? '📍 Dalam Rumah' : `${s.todayCustomersServed} warga`,
+      );
       this.setText('mobile-quest-label', `${obj.badge} • ${obj.title}`);
       if (fillEl) fillEl.style.width = `${pct}%`;
       if (ctaBtn) {
         ctaBtn.textContent = obj.ctaLabel;
-        ctaBtn.className = 'btn btn-primary btn-xs quest-cta-full w-full';
+        ctaBtn.className = 'btn btn-primary quest-cta-full mt-0.5 min-h-[40px] w-full justify-center rounded-xl px-3 py-2 text-[0.84rem] font-extrabold';
       }
       const pKey = `kalibaru_obj:${obj.phase}:${obj.description}`;
       if (pointsEl && pKey !== this.lastQuestPointsKey) {

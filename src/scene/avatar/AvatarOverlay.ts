@@ -46,6 +46,7 @@ export class AvatarOverlay {
   // Cached DOM states (zero redundant writes)
   private lastMode: AvatarCameraMode | null = null;
   private lastLocked: boolean | null = null;
+  private lastContextKey = '';
   private lastInteractText = '';
   private lastInteractVisible = false;
   private lastCrouching = false;
@@ -116,22 +117,22 @@ export class AvatarOverlay {
         <button
           type="button"
           id="avatar-interact-btn"
-          class="avatar-interact-pill pointer-events-auto inline-flex min-h-9 max-w-[calc(100dvw-24px)] cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-yellow-300 bg-[#9a4706] px-[13px] py-1.5 font-sans text-[0.78rem] font-extrabold whitespace-nowrap text-white shadow-[0_8px_22px_rgba(15,23,20,0.32)] hover:bg-[#7c3504] pointer-coarse:mb-[4px] pointer-coarse:min-h-[42px]"
+          class="avatar-interact-pill pointer-events-auto inline-flex min-h-[42px] max-w-[calc(100dvw-24px)] cursor-pointer items-center gap-2 rounded-full border-2 border-yellow-300 bg-[#9a4706] px-4 py-2 font-sans text-[0.86rem] font-extrabold whitespace-nowrap text-white shadow-[0_10px_26px_rgba(15,23,20,0.36)] transition hover:bg-[#7c3504] pointer-coarse:mb-[4px] pointer-coarse:min-h-[44px]"
           hidden
         >
-          <span class="avatar-keycap grid min-w-5 min-h-5 place-items-center rounded-md bg-amber-100 px-[5px] font-mono text-[0.72rem] font-black text-amber-900" aria-hidden="true">E</span>
+          <span class="avatar-keycap grid min-w-6 min-h-6 place-items-center rounded-md bg-amber-100 px-1.5 font-mono text-[0.76rem] font-black text-amber-900" aria-hidden="true">E</span>
           <span id="avatar-interact-label" class="avatar-interact-label whitespace-nowrap">Interaksi</span>
         </button>
 
         <div
           id="avatar-cart-row"
-          class="pointer-events-auto inline-flex flex-wrap items-center justify-center gap-1.5"
+          class="pointer-events-auto inline-flex flex-wrap items-center justify-center gap-2"
           hidden
         >
           <button
             type="button"
             id="avatar-cart-bell-btn"
-            class="relative inline-flex min-h-9 cursor-pointer items-center gap-1.5 overflow-hidden rounded-full border-[1.5px] border-amber-300 bg-[var(--emerald)] px-3 py-1.5 font-sans text-[0.78rem] font-extrabold whitespace-nowrap text-white shadow-[0_8px_22px_rgba(15,23,20,0.3)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-75 pointer-coarse:min-h-10"
+            class="relative inline-flex min-h-[40px] cursor-pointer items-center gap-2 overflow-hidden rounded-full border-[1.5px] border-amber-300 bg-[var(--emerald)] px-3.5 py-2 font-sans text-[0.84rem] font-extrabold whitespace-nowrap text-white shadow-[0_8px_22px_rgba(15,23,20,0.3)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-75 pointer-coarse:min-h-11"
             aria-label="Bunyikan lonceng gerobak untuk memanggil warga"
           >
             <span
@@ -142,39 +143,37 @@ export class AvatarOverlay {
             ></span>
             <span class="relative z-[1]" aria-hidden="true">🔔</span>
             <span id="avatar-cart-bell-text" class="relative z-[1]">Bunyikan Penanda</span>
-            <kbd class="relative z-[1] grid min-h-[18px] place-items-center rounded-[5px] bg-white/20 px-1.5 font-mono text-[0.68rem] font-black text-amber-100 pointer-coarse:hidden" aria-hidden="true">Space</kbd>
+            <kbd class="relative z-[1] grid min-h-[20px] place-items-center rounded-[5px] bg-white/20 px-1.5 font-mono text-[0.72rem] font-black text-amber-100 pointer-coarse:hidden" aria-hidden="true">Space</kbd>
           </button>
           <button
             type="button"
             id="avatar-cart-toggle-btn"
-            class="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-[var(--border-strong)] bg-[var(--paper-strong)] px-3 py-1.5 font-sans text-[0.76rem] font-extrabold whitespace-nowrap text-[var(--ink)] shadow-[var(--shadow-card)] transition hover:border-[var(--emerald)] pointer-coarse:min-h-10"
+            class="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-full border-[1.5px] border-[var(--border-strong)] bg-[var(--paper-strong)] px-3.5 py-2 font-sans text-[0.82rem] font-extrabold whitespace-nowrap text-[var(--ink)] shadow-[var(--shadow-card)] transition hover:border-[var(--emerald)] pointer-coarse:min-h-11"
             aria-label="Dorong atau lepaskan pegangan gerobak"
           >
             <span aria-hidden="true">🛒</span>
             <span id="avatar-cart-toggle-text">Lepas Gerobak</span>
-            <kbd class="grid min-w-[18px] min-h-[18px] place-items-center rounded-[5px] bg-[var(--paper-warm)] px-1 font-mono text-[0.68rem] font-black text-[var(--emerald-ink)] pointer-coarse:hidden" aria-hidden="true">F</kbd>
+            <kbd class="grid min-w-[20px] min-h-[20px] place-items-center rounded-[5px] bg-[var(--paper-warm)] px-1 font-mono text-[0.72rem] font-black text-[var(--emerald-ink)] pointer-coarse:hidden" aria-hidden="true">F</kbd>
           </button>
         </div>
 
-        <div class="avatar-status-row pointer-events-none inline-flex max-w-[min(100%,760px)] items-center justify-center gap-1.5">
+        <div class="avatar-status-row pointer-events-none inline-flex max-w-[min(100%,760px)] items-center justify-center gap-2">
           <button
             type="button"
             id="avatar-mode-btn"
-            class="avatar-mode-pill pointer-events-auto inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-[var(--border-strong)] bg-[var(--paper-strong)] px-2.5 py-1 font-sans text-xs font-extrabold leading-[1.15] whitespace-nowrap text-[var(--ink)] shadow-[var(--shadow-card)] transition duration-150 hover:-translate-y-px hover:border-[var(--emerald)] pointer-coarse:min-h-10 pointer-coarse:px-3 pointer-coarse:py-1.5 pointer-coarse:text-[0.78rem] desktop:text-[0.78rem]"
+            class="avatar-mode-pill pointer-events-auto inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-[var(--border-strong)] bg-[var(--paper-strong)] px-3 py-1.5 font-sans text-[0.8rem] font-extrabold leading-[1.15] whitespace-nowrap text-[var(--ink)] shadow-[var(--shadow-card)] transition duration-150 hover:-translate-y-px hover:border-[var(--emerald)] pointer-coarse:min-h-10 pointer-coarse:px-3 pointer-coarse:py-1.5 pointer-coarse:text-[0.82rem]"
             title="Tekan tombol + untuk ganti Kamera Karakter (TPP) dan Kamera Bebas"
             aria-label="Ganti mode kamera dengan tombol plus"
           >
             <span class="avatar-mode-icon" aria-hidden="true">🎮</span>
             <span class="avatar-mode-text">TPP</span>
-            <kbd class="avatar-mode-kbd grid min-w-[18px] min-h-[18px] place-items-center rounded-[5px] bg-[var(--paper-warm)] px-1 font-mono text-[0.72rem] font-extrabold text-[var(--emerald-ink)] pointer-coarse:hidden" aria-hidden="true">+</kbd>
+            <kbd class="avatar-mode-kbd grid min-w-[20px] min-h-[20px] place-items-center rounded-[5px] bg-[var(--paper-warm)] px-1 font-mono text-[0.74rem] font-extrabold text-[var(--emerald-ink)] pointer-coarse:hidden" aria-hidden="true">+</kbd>
           </button>
           <div
             id="avatar-hint-pill"
-            class="avatar-hint-pill pointer-events-none rounded-full border border-[var(--border-strong)] bg-[var(--paper)] px-[11px] py-[5px] font-sans text-[0.72rem] font-semibold leading-tight whitespace-nowrap text-[var(--ink)] shadow-[var(--shadow-card)] max-[960px]:hidden pointer-coarse:hidden desktop:text-[0.78rem]"
+            class="avatar-hint-pill pointer-events-none inline-flex items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--paper)] px-3.5 py-1.5 font-sans text-[0.8rem] font-semibold leading-tight whitespace-nowrap text-[var(--ink)] shadow-[var(--shadow-card)] max-[920px]:hidden pointer-coarse:hidden"
             aria-live="off"
-          >
-            WASD Jalan · Shift Lari · Space Lompat · C Jongkok · Q Dash · Klik kanvas putar kamera
-          </div>
+          ></div>
         </div>
       </div>
     `;
@@ -208,6 +207,7 @@ export class AvatarOverlay {
     crouching: boolean,
     hidden: boolean,
     cartState: AvatarCartHudState | null = null,
+    contextMode: 'sleeping_in_bed' | 'indoor' | 'pushing_cart' | 'outdoor' = 'outdoor',
   ) {
     if (hidden !== this.lastHidden) {
       this.lastHidden = hidden;
@@ -215,10 +215,17 @@ export class AvatarOverlay {
     }
     if (hidden) return;
 
-    const isPushing = Boolean(cartState?.visible && cartState.isPushing);
-    if (mode !== this.lastMode || pointerLocked !== this.lastLocked || isPushing !== this.lastCartPushing) {
+    const effectiveContext =
+      contextMode === 'sleeping_in_bed'
+        ? 'sleeping_in_bed'
+        : cartState?.visible && cartState.isPushing
+          ? 'pushing_cart'
+          : contextMode;
+    const contextKey = `${mode}:${pointerLocked ? 1 : 0}:${effectiveContext}`;
+    if (mode !== this.lastMode || pointerLocked !== this.lastLocked || contextKey !== this.lastContextKey) {
       this.lastMode = mode;
       this.lastLocked = pointerLocked;
+      this.lastContextKey = contextKey;
 
       const isTpp = mode === 'tpp-follow';
       this.modeBtn.classList.toggle('is-tpp', isTpp);
@@ -231,18 +238,25 @@ export class AvatarOverlay {
 
       this.touchLayer.hidden = !isTpp;
 
+      const k = (txt: string) =>
+        `<kbd class="rounded-[5px] bg-[var(--paper-warm)] px-1.5 py-0.5 font-mono text-[0.72rem] font-extrabold text-[var(--emerald-ink)]">${txt}</kbd>`;
+
       if (!isTpp) {
         this.hintEl.hidden = true;
       } else {
         this.hintEl.hidden = false;
-        if (isPushing) {
-          this.hintEl.textContent = pointerLocked
-            ? 'WASD Dorong Gerobak · Space Bunyikan Penanda · F Lepas · E Layani Pembeli · Esc Lepas Mouse'
-            : 'WASD Dorong Gerobak · Space Bunyikan Penanda · F Lepas · E Layani Pembeli · Klik kanvas putar kamera';
+        if (effectiveContext === 'sleeping_in_bed') {
+          this.hintEl.innerHTML = `${k('E')} / ${k('WASD')} <span>Bangun dari Kasur</span>`;
+        } else if (effectiveContext === 'indoor') {
+          this.hintEl.innerHTML = `${k('WASD')} <span>Jalan</span> · ${k('E')} <span>Interaksi</span> · ${k('Klik')} <span>Putar Kamera</span>`;
+        } else if (effectiveContext === 'pushing_cart') {
+          this.hintEl.innerHTML = pointerLocked
+            ? `${k('WASD')} <span>Dorong</span> · ${k('Space')} <span>Penanda 🔔</span> · ${k('F')} <span>Parkir</span> · ${k('E')} <span>Layani</span> · ${k('Esc')} <span>Lepas</span>`
+            : `${k('WASD')} <span>Dorong</span> · ${k('Space')} <span>Penanda 🔔</span> · ${k('F')} <span>Parkir</span> · ${k('E')} <span>Layani</span>`;
         } else {
-          this.hintEl.textContent = pointerLocked
-            ? 'Mouse Putar · Scroll Zoom · WASD · Shift Lari · Space Lompat · E Interaksi · Esc Lepas'
-            : 'WASD Jalan · Shift Lari · Space Lompat · E Interaksi · F Pegang Gerobak · Klik kanvas putar kamera';
+          this.hintEl.innerHTML = pointerLocked
+            ? `${k('WASD')} <span>Jalan</span> · ${k('Shift')} <span>Lari</span> · ${k('E')} <span>Interaksi</span> · ${k('Esc')} <span>Lepas Mouse</span>`
+            : `${k('WASD')} <span>Jalan</span> · ${k('Shift')} <span>Lari</span> · ${k('E')} <span>Interaksi</span> · ${k('F')} <span>Gerobak</span>`;
         }
       }
     }
