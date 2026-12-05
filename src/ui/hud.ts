@@ -1,5 +1,6 @@
 import { bgm, sfx } from '../game/audio';
 import { LAND_PLOTS, MISSIONS } from '../game/catalog';
+import type { DailySummaryData } from '../game/kalibaru/types';
 import { formatAwayDuration } from '../game/presence';
 import type { GameStore } from '../game/store';
 import type {
@@ -53,6 +54,7 @@ export class HudController {
   private eventDialog: HTMLDialogElement;
   private awayDialog: HTMLDialogElement;
   private moreDialog: HTMLDialogElement;
+  private daySummaryDialog: HTMLDialogElement | null;
   private panelBody: HTMLDivElement;
   private panelTitle: HTMLElement;
   private panelSubtitle: HTMLElement;
@@ -104,6 +106,7 @@ export class HudController {
     this.eventDialog = document.getElementById('event-dialog') as HTMLDialogElement;
     this.awayDialog = document.getElementById('away-report-dialog') as HTMLDialogElement;
     this.moreDialog = document.getElementById('more-menu-dialog') as HTMLDialogElement;
+    this.daySummaryDialog = document.getElementById('day-summary-dialog') as HTMLDialogElement | null;
     this.panelBody = document.getElementById('panel-body') as HTMLDivElement;
     this.panelTitle = document.getElementById('panel-title') as HTMLElement;
     this.panelSubtitle = document.getElementById('panel-subtitle') as HTMLElement;
@@ -227,6 +230,46 @@ export class HudController {
     this.awayDialog.addEventListener('close', () => {
       this.awayDialog.returnValue = '';
     });
+
+    this.daySummaryDialog?.addEventListener('cancel', (e) => {
+      e.preventDefault();
+    });
+  }
+
+  public showDaySummaryModal(summary: DailySummaryData) {
+    if (!this.daySummaryDialog) return;
+    if (this.panelDialog.open) this.panelDialog.close();
+    if (this.eventDialog.open) this.eventDialog.close();
+    if (this.moreDialog.open) this.moreDialog.close();
+
+    const trafficLabel =
+      summary.trafficState === 'BUSY'
+        ? '🔥 Ramai'
+        : summary.trafficState === 'MODERATE'
+          ? '🌤️ Lumayan'
+          : '🌥️ Sepi';
+
+    this.setText('day-summary-title', `Rekap Hari ke-${summary.day}`);
+    this.setText('day-summary-subtitle', `Distrik Kalibaru · Bulan ${summary.month}`);
+    this.setText('day-summary-traffic', trafficLabel);
+    this.setText('day-summary-customers', `${summary.customersServed} warga`);
+    this.setText('day-summary-revenue', formatRp(summary.grossRevenue, false));
+    this.setText('day-summary-cost', formatRp(summary.materialCost, false));
+    this.setText('day-summary-profit', formatRp(summary.netProfit, false));
+    this.setText('day-summary-cash', formatRp(summary.endingCash, false));
+
+    const note =
+      summary.day === 1
+        ? 'Hari pertama memang pelan-pelan dulu agar warga mulai kenal gerobakmu. Besok pagi jam 06:00 kita dorong lagi!'
+        : summary.trafficState === 'BUSY'
+          ? 'Alhamdulillah hari ini ramai dan makin banyak pelanggan tetap di kompleks! Istirahat yang nyenyak.'
+          : 'Langkah kecil yang konsisten bikin warga makin akrab. Tidur nyenyak dan mulai hari esok dengan semangat baru!';
+    this.setText('day-summary-note', note);
+
+    if (this.store.state.soundEnabled) sfx.levelUp();
+    if (!this.daySummaryDialog.open) {
+      this.daySummaryDialog.showModal();
+    }
   }
 
   public isAwayModalOpen(): boolean {
@@ -288,6 +331,20 @@ export class HudController {
   }
 
   private bindStaticButtons() {
+    document.getElementById('btn-day-summary-next')?.addEventListener('click', () => {
+      sfx.click();
+      this.daySummaryDialog?.close('next-day');
+      this.scene3d.advanceToNextDay();
+      this.syncHud();
+    });
+
+    document.getElementById('btn-quest-hide')?.addEventListener('click', () => {
+      sfx.click();
+      this.scene3d.setObjectiveTrackerHidden(true);
+      this.syncHud();
+      this.showToast('📌 Panduan objektif disembunyikan (bisa dilihat lagi lewat tombol Misi).', 'info');
+    });
+
     document.getElementById('btn-away-resume')?.addEventListener('click', () => {
       sfx.click();
       if (this.onConfirmAwayReturn()) {
@@ -430,6 +487,11 @@ export class HudController {
 
     document.getElementById('btn-quest-cta')?.addEventListener('click', () => {
       if (window.innerWidth <= 680) setMobileDrawer(null);
+      if (this.scene3d.isMobileCartActive()) {
+        this.scene3d.executeObjectiveAction();
+        this.syncHud();
+        return;
+      }
       this.executeMissionFocus(this.questCtaFocus);
     });
 
@@ -440,7 +502,12 @@ export class HudController {
         const ord = this.store.state.activeOrders.find((o) => o.id === talkBtn.dataset.talkOrder);
         if (ord) {
           sfx.click();
-          dialogueController.openOrderDialogue(this.store, ord);
+          const resMeta = this.scene3d.getResidentMetaForOrder(ord.id);
+          dialogueController.openOrderDialogue(this.store, ord, {
+            isRegular: resMeta?.isRegular,
+            wasWatchingTv: resMeta?.wasWatchingTv,
+            onServed: (servedOrd, paid) => this.scene3d.notifyOrderServedFromUi(servedOrd, paid),
+          });
         }
         return;
       }
@@ -448,9 +515,16 @@ export class HudController {
       if (!btn?.dataset.serveOrder) return;
       const ord = this.store.state.activeOrders.find((o) => o.id === btn.dataset.serveOrder);
       if (ord && ord.status === 'bargaining') {
-        dialogueController.openOrderDialogue(this.store, ord);
-      } else {
-        this.store.serveOrder(btn.dataset.serveOrder);
+        const resMeta = this.scene3d.getResidentMetaForOrder(ord.id);
+        dialogueController.openOrderDialogue(this.store, ord, {
+          isRegular: resMeta?.isRegular,
+          wasWatchingTv: resMeta?.wasWatchingTv,
+          onServed: (servedOrd, paid) => this.scene3d.notifyOrderServedFromUi(servedOrd, paid),
+        });
+      } else if (ord) {
+        if (this.store.serveOrder(ord.id)) {
+          this.scene3d.notifyOrderServedFromUi(ord, ord.unitPrice * ord.qty);
+        }
       }
       this.syncHud();
     });
@@ -771,17 +845,21 @@ export class HudController {
           this.renderActivePanel(true);
           break;
         case 'reset-game':
-          if (window.confirm('Yakin ulang merintis dari awal (Rumah & Warung — Rp 0)?')) {
+          if (window.confirm('Yakin ulang merintis dari awal (Hari 1 · 06:00 di Rumah & Gerobak)?')) {
             this.panelDialog.close();
             dialogueController.close();
             this.store.resetGame();
             this.onboarding.resetForNewGame();
             this.scene3d.syncWorld(false);
-            this.scene3d.resetCamera();
-            this.scene3d.playIntroTrailer(() => {
-              this.onboarding.markIntroSeen();
-              this.onboarding.sync(this.store.state, false);
-            });
+            if (this.scene3d.isMobileCartActive()) {
+              this.scene3d.beginFreshMorningWakeUp(false);
+            } else {
+              this.scene3d.resetCamera();
+              this.scene3d.playIntroTrailer(() => {
+                this.onboarding.markIntroSeen();
+                this.onboarding.sync(this.store.state, false);
+              });
+            }
           }
           break;
       }
@@ -1011,7 +1089,7 @@ export class HudController {
     });
   }
 
-  /** Lightweight 60Hz tick handler updating ONLY changed clock/cash/queue bars (0 DOM rebuild!). */
+  /** Lightweight 60Hz tick handler updating ONLY changed clock/cash/stock/stamina/zone (0 DOM rebuild!). */
   public syncFastHud() {
     const s = this.store.state;
     const clockStr = formatHour(s.hour);
@@ -1020,6 +1098,17 @@ export class HudController {
       this.setText('hud-clock', clockStr);
     }
     this.setText('hud-cash', formatRp(s.cash, true));
+    this.setText('hud-stock-count', String(this.store.getTotalSellableStock()));
+
+    const tel = this.scene3d.getCartTelemetry();
+    const stamPct = Math.max(0, Math.min(100, Math.round(tel.stamina)));
+    const stamFill = this.getCachedEl('hud-stamina-fill');
+    if (stamFill) {
+      stamFill.style.width = `${stamPct}%`;
+      stamFill.style.backgroundColor = stamPct < 20 ? '#EF4444' : stamPct < 45 ? '#F59E0B' : '#10B981';
+    }
+    this.getCachedEl('hud-stamina-wrap')?.setAttribute('aria-valuenow', String(stamPct));
+    this.setText('hud-zone-label', tel.currentZoneName);
 
     if (s.activeOrders.length > 0) {
       const now = performance.now();
@@ -1045,6 +1134,16 @@ export class HudController {
     this.setText('hud-weather-icon', WEATHER_ICON[s.weather]);
     this.setText('hud-rep', String(Math.round(s.reputation)));
     this.setText('hud-cash', formatRp(s.cash, true));
+    this.setText('hud-stock-count', String(this.store.getTotalSellableStock()));
+    const tel = this.scene3d.getCartTelemetry();
+    const stamPct = Math.max(0, Math.min(100, Math.round(tel.stamina)));
+    const stamFill = this.getCachedEl('hud-stamina-fill');
+    if (stamFill) {
+      stamFill.style.width = `${stamPct}%`;
+      stamFill.style.backgroundColor = stamPct < 20 ? '#EF4444' : stamPct < 45 ? '#F59E0B' : '#10B981';
+    }
+    this.getCachedEl('hud-stamina-wrap')?.setAttribute('aria-valuenow', String(stamPct));
+    this.setText('hud-zone-label', tel.currentZoneName);
 
     const musicBtn = document.getElementById('btn-music');
     if (musicBtn) {
@@ -1237,6 +1336,47 @@ export class HudController {
 
   private updateQuestGuide() {
     const s = this.store.state;
+    const questAside = this.getCachedEl('quest-guide');
+    const hideBtn = this.getCachedEl('btn-quest-hide');
+
+    // Blueprint Map 1 v1.1: Stage 0 Mobile Cart Objective Tracker (auto Day 1-2, hideable Day 3+)
+    if (this.scene3d.isMobileCartActive()) {
+      const obj = this.scene3d.getKalibaruObjective();
+      if (hideBtn) hideBtn.hidden = !obj.canHide;
+      if (questAside) {
+        questAside.hidden = !obj.visibleByDefault;
+      }
+      const nextCard = document.querySelector('.quest-next-card');
+      const ctaBtn = document.getElementById('btn-quest-cta');
+      const fillEl = document.getElementById('quest-next-fill');
+      const pointsEl = document.getElementById('quest-points');
+      const phaseOrder = ['wake_up', 'morning_prep', 'cart_dispatch', 'first_route', 'slow_burn_shift', 'closing_rest'];
+      const phaseIdx = Math.max(0, phaseOrder.indexOf(obj.phase));
+      const pct = Math.round(((phaseIdx + 1) / phaseOrder.length) * 100);
+      const trafficLabel = this.scene3d.getTrafficStatusLabel();
+
+      nextCard?.classList.toggle('is-urgent', obj.phase === 'wake_up' || obj.phase === 'closing_rest');
+      this.setText('quest-chapter-pill', obj.badge);
+      this.setText('quest-chapter-title', obj.title);
+      this.setText('quest-next-kicker', `🛒 Trafik: ${trafficLabel}`);
+      this.setText('quest-next-stat', `${s.todayCustomersServed} warga`);
+      this.setText('mobile-quest-label', `${obj.badge} • ${obj.title}`);
+      if (fillEl) fillEl.style.width = `${pct}%`;
+      if (ctaBtn) {
+        ctaBtn.textContent = obj.ctaLabel;
+        ctaBtn.className = 'btn btn-primary btn-xs quest-cta-full w-full';
+      }
+      const pKey = `kalibaru_obj:${obj.phase}:${obj.description}`;
+      if (pointsEl && pKey !== this.lastQuestPointsKey) {
+        this.lastQuestPointsKey = pKey;
+        pointsEl.innerHTML = `<li>${escapeHtml(obj.description)}</li>`;
+      }
+      return;
+    }
+
+    if (hideBtn) hideBtn.hidden = true;
+    if (questAside) questAside.hidden = false;
+
     const stageShort = LIFE_STAGE_SHORT[s.lifeStage] ?? 'Awal';
     this.setText('quest-chapter-pill', stageShort);
 

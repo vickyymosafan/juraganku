@@ -1,4 +1,4 @@
-import type { AvatarCameraMode, AvatarInputState, AvatarInteractionTarget } from './types';
+import type { AvatarCameraMode, AvatarCartHudState, AvatarInputState, AvatarInteractionTarget } from './types';
 
 export interface AvatarOverlayCallbacks {
   onToggleCamera: () => void;
@@ -6,6 +6,8 @@ export interface AvatarOverlayCallbacks {
   onToggleCrouch: () => void;
   onRoll: () => void;
   onInteractOrEmote: () => void;
+  onRingBell: () => void;
+  onToggleCart: () => void;
 }
 
 /**
@@ -22,6 +24,12 @@ export class AvatarOverlay {
   private readonly hintEl: HTMLDivElement;
   private readonly interactBtn: HTMLButtonElement;
   private readonly interactLabel: HTMLSpanElement;
+  private readonly cartRow: HTMLDivElement;
+  private readonly cartBellBtn: HTMLButtonElement;
+  private readonly cartBellFill: HTMLSpanElement;
+  private readonly cartBellText: HTMLSpanElement;
+  private readonly cartToggleBtn: HTMLButtonElement;
+  private readonly cartToggleText: HTMLSpanElement;
   private readonly touchLayer: HTMLDivElement;
   private readonly joyBase: HTMLDivElement;
   private readonly joyKnob: HTMLDivElement;
@@ -42,6 +50,11 @@ export class AvatarOverlay {
   private lastInteractVisible = false;
   private lastCrouching = false;
   private lastHidden = false;
+  private lastCartVisible = false;
+  private lastCartPushing = false;
+  private lastCartCanGrab = false;
+  private lastBellReady = true;
+  private lastBellFillPct = -1;
 
   constructor(hostParent: HTMLElement, input: AvatarInputState, cb: AvatarOverlayCallbacks) {
     this.input = input;
@@ -103,12 +116,45 @@ export class AvatarOverlay {
         <button
           type="button"
           id="avatar-interact-btn"
-          class="avatar-interact-pill pointer-events-auto inline-flex min-h-9 max-w-[calc(100dvw-24px)] cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-yellow-300 bg-[#9a4706] px-[13px] py-1.5 font-sans text-[0.78rem] font-extrabold whitespace-nowrap text-white shadow-[0_8px_22px_rgba(15,23,20,0.32)] hover:bg-[#7c3504] pointer-coarse:mb-[58px] pointer-coarse:min-h-[42px]"
+          class="avatar-interact-pill pointer-events-auto inline-flex min-h-9 max-w-[calc(100dvw-24px)] cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-yellow-300 bg-[#9a4706] px-[13px] py-1.5 font-sans text-[0.78rem] font-extrabold whitespace-nowrap text-white shadow-[0_8px_22px_rgba(15,23,20,0.32)] hover:bg-[#7c3504] pointer-coarse:mb-[4px] pointer-coarse:min-h-[42px]"
           hidden
         >
           <span class="avatar-keycap grid min-w-5 min-h-5 place-items-center rounded-md bg-amber-100 px-[5px] font-mono text-[0.72rem] font-black text-amber-900" aria-hidden="true">E</span>
           <span id="avatar-interact-label" class="avatar-interact-label whitespace-nowrap">Interaksi</span>
         </button>
+
+        <div
+          id="avatar-cart-row"
+          class="pointer-events-auto inline-flex flex-wrap items-center justify-center gap-1.5"
+          hidden
+        >
+          <button
+            type="button"
+            id="avatar-cart-bell-btn"
+            class="relative inline-flex min-h-9 cursor-pointer items-center gap-1.5 overflow-hidden rounded-full border-[1.5px] border-amber-300 bg-[var(--emerald)] px-3 py-1.5 font-sans text-[0.78rem] font-extrabold whitespace-nowrap text-white shadow-[0_8px_22px_rgba(15,23,20,0.3)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-75 pointer-coarse:min-h-10"
+            aria-label="Bunyikan lonceng gerobak untuk memanggil warga"
+          >
+            <span
+              id="avatar-cart-bell-fill"
+              class="pointer-events-none absolute inset-y-0 left-0 bg-amber-400/25 transition-[width] duration-100"
+              style="width: 100%"
+              aria-hidden="true"
+            ></span>
+            <span class="relative z-[1]" aria-hidden="true">🔔</span>
+            <span id="avatar-cart-bell-text" class="relative z-[1]">Bunyikan Penanda</span>
+            <kbd class="relative z-[1] grid min-h-[18px] place-items-center rounded-[5px] bg-white/20 px-1.5 font-mono text-[0.68rem] font-black text-amber-100 pointer-coarse:hidden" aria-hidden="true">Space</kbd>
+          </button>
+          <button
+            type="button"
+            id="avatar-cart-toggle-btn"
+            class="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-[var(--border-strong)] bg-[var(--paper-strong)] px-3 py-1.5 font-sans text-[0.76rem] font-extrabold whitespace-nowrap text-[var(--ink)] shadow-[var(--shadow-card)] transition hover:border-[var(--emerald)] pointer-coarse:min-h-10"
+            aria-label="Dorong atau lepaskan pegangan gerobak"
+          >
+            <span aria-hidden="true">🛒</span>
+            <span id="avatar-cart-toggle-text">Lepas Gerobak</span>
+            <kbd class="grid min-w-[18px] min-h-[18px] place-items-center rounded-[5px] bg-[var(--paper-warm)] px-1 font-mono text-[0.68rem] font-black text-[var(--emerald-ink)] pointer-coarse:hidden" aria-hidden="true">F</kbd>
+          </button>
+        </div>
 
         <div class="avatar-status-row pointer-events-none inline-flex max-w-[min(100%,760px)] items-center justify-center gap-1.5">
           <button
@@ -141,6 +187,12 @@ export class AvatarOverlay {
     this.hintEl = this.root.querySelector('#avatar-hint-pill') as HTMLDivElement;
     this.interactBtn = this.root.querySelector('#avatar-interact-btn') as HTMLButtonElement;
     this.interactLabel = this.root.querySelector('#avatar-interact-label') as HTMLSpanElement;
+    this.cartRow = this.root.querySelector('#avatar-cart-row') as HTMLDivElement;
+    this.cartBellBtn = this.root.querySelector('#avatar-cart-bell-btn') as HTMLButtonElement;
+    this.cartBellFill = this.root.querySelector('#avatar-cart-bell-fill') as HTMLSpanElement;
+    this.cartBellText = this.root.querySelector('#avatar-cart-bell-text') as HTMLSpanElement;
+    this.cartToggleBtn = this.root.querySelector('#avatar-cart-toggle-btn') as HTMLButtonElement;
+    this.cartToggleText = this.root.querySelector('#avatar-cart-toggle-text') as HTMLSpanElement;
     this.touchLayer = this.root.querySelector('.avatar-touch-layer') as HTMLDivElement;
     this.joyBase = this.root.querySelector('.avatar-joy-base') as HTMLDivElement;
     this.joyKnob = this.root.querySelector('.avatar-joy-knob') as HTMLDivElement;
@@ -155,6 +207,7 @@ export class AvatarOverlay {
     nearest: AvatarInteractionTarget | null,
     crouching: boolean,
     hidden: boolean,
+    cartState: AvatarCartHudState | null = null,
   ) {
     if (hidden !== this.lastHidden) {
       this.lastHidden = hidden;
@@ -162,7 +215,8 @@ export class AvatarOverlay {
     }
     if (hidden) return;
 
-    if (mode !== this.lastMode || pointerLocked !== this.lastLocked) {
+    const isPushing = Boolean(cartState?.visible && cartState.isPushing);
+    if (mode !== this.lastMode || pointerLocked !== this.lastLocked || isPushing !== this.lastCartPushing) {
       this.lastMode = mode;
       this.lastLocked = pointerLocked;
 
@@ -181,9 +235,15 @@ export class AvatarOverlay {
         this.hintEl.hidden = true;
       } else {
         this.hintEl.hidden = false;
-        this.hintEl.textContent = pointerLocked
-          ? 'Mouse Putar · Scroll Zoom · WASD · Shift Lari · Space Lompat · C Jongkok · Q Dash · Esc Lepas'
-          : 'WASD Jalan · Shift Lari · Space Lompat · C Jongkok · Q Dash · Klik kanvas putar kamera';
+        if (isPushing) {
+          this.hintEl.textContent = pointerLocked
+            ? 'WASD Dorong Gerobak · Space Bunyikan Penanda · F Lepas · E Layani Pembeli · Esc Lepas Mouse'
+            : 'WASD Dorong Gerobak · Space Bunyikan Penanda · F Lepas · E Layani Pembeli · Klik kanvas putar kamera';
+        } else {
+          this.hintEl.textContent = pointerLocked
+            ? 'Mouse Putar · Scroll Zoom · WASD · Shift Lari · Space Lompat · E Interaksi · Esc Lepas'
+            : 'WASD Jalan · Shift Lari · Space Lompat · E Interaksi · F Pegang Gerobak · Klik kanvas putar kamera';
+        }
       }
     }
 
@@ -197,12 +257,54 @@ export class AvatarOverlay {
       this.interactLabel.textContent = nearest.label;
     }
 
+    const showCartRow = mode === 'tpp-follow' && Boolean(cartState?.visible && (cartState.isPushing || cartState.canGrab));
+    if (showCartRow !== this.lastCartVisible) {
+      this.lastCartVisible = showCartRow;
+      this.cartRow.hidden = !showCartRow;
+    }
+    if (showCartRow && cartState) {
+      if (cartState.isPushing !== this.lastCartPushing || cartState.canGrab !== this.lastCartCanGrab) {
+        this.lastCartPushing = cartState.isPushing;
+        this.lastCartCanGrab = cartState.canGrab;
+        this.cartBellBtn.hidden = !cartState.isPushing;
+        this.cartToggleText.textContent = cartState.isPushing
+          ? cartState.isParkedAtHome
+            ? 'Parkir Gerobak'
+            : 'Lepas Gerobak'
+          : 'Dorong Gerobak';
+      }
+      if (cartState.isPushing) {
+        const readyPct = Math.round((1 - Math.max(0, Math.min(1, cartState.bellCooldownRatio))) * 100);
+        if (readyPct !== this.lastBellFillPct) {
+          this.lastBellFillPct = readyPct;
+          this.cartBellFill.style.width = `${readyPct}%`;
+        }
+        if (cartState.bellReady !== this.lastBellReady) {
+          this.lastBellReady = cartState.bellReady;
+          this.cartBellBtn.disabled = !cartState.bellReady;
+          this.cartBellText.textContent = cartState.bellReady ? 'Bunyikan Penanda' : 'Tunggu Sebentar...';
+        }
+      }
+    } else if (!showCartRow) {
+      this.lastCartPushing = false;
+    }
+
     if (crouching !== this.lastCrouching) {
       this.lastCrouching = crouching;
       this.crouchTouchBtn.classList.toggle('is-active', crouching);
       this.crouchTouchBtn.setAttribute('aria-pressed', String(crouching));
     }
   }
+
+  private onCartBellClick = (e: Event) => {
+    e.stopPropagation();
+    this.cb.onRingBell();
+  };
+
+  private onCartToggleClick = (e: Event) => {
+    e.stopPropagation();
+    this.cb.onToggleCart();
+  };
 
   private onModeClick = (e: Event) => {
     e.stopPropagation();
@@ -270,6 +372,8 @@ export class AvatarOverlay {
   private bindEvents() {
     this.modeBtn.addEventListener('click', this.onModeClick);
     this.interactBtn.addEventListener('click', this.onInteractClick);
+    this.cartBellBtn.addEventListener('click', this.onCartBellClick);
+    this.cartToggleBtn.addEventListener('click', this.onCartToggleClick);
     this.touchLayer.addEventListener('click', this.onTouchActionClick);
     this.joyBase.addEventListener('pointerdown', this.onJoyDown);
     window.addEventListener('pointermove', this.onJoyMove);
@@ -280,6 +384,8 @@ export class AvatarOverlay {
   public dispose() {
     this.modeBtn.removeEventListener('click', this.onModeClick);
     this.interactBtn.removeEventListener('click', this.onInteractClick);
+    this.cartBellBtn.removeEventListener('click', this.onCartBellClick);
+    this.cartToggleBtn.removeEventListener('click', this.onCartToggleClick);
     this.touchLayer.removeEventListener('click', this.onTouchActionClick);
     this.joyBase.removeEventListener('pointerdown', this.onJoyDown);
     window.removeEventListener('pointermove', this.onJoyMove);

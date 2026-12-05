@@ -5,7 +5,7 @@ use crate::catalog::{
 };
 use crate::types::{
     ActiveCustomerOrder, ActiveDramaEvent, ActiveLoan, ActivePengamenState, BargainAction,
-    Category, CustomerType, DailyReport, DecorFeature, DemandTone, GameState,
+    Category, CustomerType, DailyReport, DailySummaryPayload, DecorFeature, DemandTone, GameState,
     GraphicsQuality, KasbonEntry, KasbonStatus, LeaderboardRow, LifeStage, MarketAssetState,
     MissionMetric, OperationalCosts, OrderStatus, OutboxEvent, PengamenResponse,
     PlotBusinessState, PriceDemandFactor, ProductDef, ProductState, QuickOrderOutcome,
@@ -209,7 +209,10 @@ impl GameStore {
             orders_dirty: true,
         };
         store.sync_derived_state();
-        if store.state.active_orders.is_empty() && store.has_any_sellable_stock() {
+        if !store.state.mobile_cart_mode
+            && store.state.active_orders.is_empty()
+            && store.has_any_sellable_stock()
+        {
             store.spawn_customer_order();
             store.spawn_customer_order();
         }
@@ -270,6 +273,24 @@ impl GameStore {
             }
         }
 
+        if parsed.property_stage >= 1 {
+            parsed.mobile_cart_mode = false;
+        }
+        if parsed.work_state.trim().is_empty() {
+            parsed.work_state = if parsed.mobile_cart_mode {
+                "BEDROOM_WAKEUP".to_string()
+            } else {
+                "OUTSIDE_FREE".to_string()
+            };
+        }
+        if parsed.daily_traffic_state.trim().is_empty() {
+            parsed.daily_traffic_state = "SLOW".to_string();
+        }
+        if !parsed.stamina.is_finite() {
+            parsed.stamina = 100.0;
+        }
+        parsed.stamina = parsed.stamina.clamp(0.0, 100.0);
+
         // Migrate legacy v2 story_chapter -> continuous life_tier & life_stage
         if parsed.story_chapter > parsed.life_tier {
             parsed.life_tier = parsed.story_chapter.min(3);
@@ -277,13 +298,6 @@ impl GameStore {
         }
         parsed.story_chapter = parsed.life_tier;
         parsed.cart_owned = true;
-
-        if parsed.business_name == "Gerobak Kalibaru" && parsed.property_stage == 0 {
-            parsed.business_name = "Warung Rumah Kalibaru".to_string();
-        }
-        if parsed.owner_title == "Perintis Gerobak" {
-            parsed.owner_title = LEVEL_TITLES[0].to_string();
-        }
 
         if parsed.sembako_index < 0.5 || !parsed.sembako_index.is_finite() {
             parsed.sembako_index = 1.0;
@@ -449,15 +463,24 @@ impl GameStore {
         }
 
         GameState {
-            business_name: "Warung Rumah Kalibaru".to_string(),
+            business_name: "Gerobak Kalibaru".to_string(),
             owner_title: LEVEL_TITLES[0].to_string(),
             level: 1,
             xp: 0,
             xp_to_next: 80,
             day: 1,
             month: 1,
-            hour: 7.0,
+            hour: 6.0,
             weather: WeatherType::Sunny,
+
+            mobile_cart_mode: true,
+            work_state: "BEDROOM_WAKEUP".to_string(),
+            daily_traffic_state: "SLOW".to_string(),
+            consecutive_slow_days: 1,
+            morning_prep_done: false,
+            stamina: 100.0,
+            today_customers_served: 0,
+            today_customers_missed: 0,
 
             life_stage: LifeStage::RumahWarungAwal,
             life_tier: 0,
@@ -543,13 +566,15 @@ impl GameStore {
         self.plot_accumulator = 0.0;
         self.save_accumulator = 0.0;
         self.unlimited_cash = false;
-        self.spawn_customer_order();
-        self.spawn_customer_order();
+        if !self.state.mobile_cart_mode {
+            self.spawn_customer_order();
+            self.spawn_customer_order();
+        }
         self.sync_derived_state();
         self.outbox
             .push(OutboxEvent::WorldMutated(WorldMutationReason::Reset));
         self.push_toast(
-            "Kisah baru dimulai dari Rp 0 di Rumah & Warung Samping Rumah Kalibaru!",
+            "Hari 1 dimulai pukul 06:00 di kamar tidur Distrik Kalibaru!",
             ToastTone::Info,
         );
         self.emit();
@@ -1245,10 +1270,20 @@ impl GameStore {
             self.emit();
         }
 
-        // Real-time 1x day clock: 30 real seconds per in-game hour (07:00 -> 22:00 = 7.5 min active)
-        self.state.hour += clamped_dt / REAL_SECONDS_PER_GAME_HOUR;
-        if self.state.hour >= 22.0 {
-            self.finish_day();
+        // Real-time 1x day clock: 30 real seconds per in-game hour (06:00 -> 18:00 = 6.0 min active)
+        let clock_frozen_for_bedroom = self.state.mobile_cart_mode
+            && (self.state.work_state == "BEDROOM_WAKEUP"
+                || self.state.work_state == "DAY_END_SUMMARY");
+
+        if !clock_frozen_for_bedroom {
+            self.state.hour += clamped_dt / REAL_SECONDS_PER_GAME_HOUR;
+            if self.state.mobile_cart_mode {
+                if self.state.hour > 18.0 {
+                    self.state.hour = 18.0;
+                }
+            } else if self.state.hour >= 22.0 {
+                self.finish_day();
+            }
         }
 
         // Advance serving progress & customer patience
@@ -1280,6 +1315,7 @@ impl GameStore {
             });
             let missed = expired_names.len() as u64;
             self.state.missed_customers_count += missed;
+            self.state.today_customers_missed += expired_names.len() as u32;
             self.state.reputation = (self.state.reputation - 0.35 * (missed as f64)).max(15.0);
             if self.state.life_tier <= 1 {
                 self.push_toast(
@@ -1297,15 +1333,18 @@ impl GameStore {
             self.finalize_served_order(&oid);
         }
 
-        // Spawn new customers into open queue slots if stock is available
-        let max_slots = property_stage_def(self.state.property_stage).max_queue_slots;
-        if self.state.active_orders.len() < max_slots && self.has_any_sellable_stock() {
-            let traffic = self.get_traffic_multiplier();
-            let spawn_interval = (3.6 / traffic).clamp(1.05, 4.5);
-            self.order_spawn_accumulator += clamped_dt;
-            if self.order_spawn_accumulator >= spawn_interval {
-                self.order_spawn_accumulator = 0.0;
-                self.spawn_customer_order();
+        // Spawn new customers automatically ONLY when NOT in Stage 0 Mobile Cart mode
+        // (In Mobile Cart mode, customers respond organically to OnBellRung & neighborhood routines!)
+        if !self.state.mobile_cart_mode {
+            let max_slots = property_stage_def(self.state.property_stage).max_queue_slots;
+            if self.state.active_orders.len() < max_slots && self.has_any_sellable_stock() {
+                let traffic = self.get_traffic_multiplier();
+                let spawn_interval = (3.6 / traffic).clamp(1.05, 4.5);
+                self.order_spawn_accumulator += clamped_dt;
+                if self.order_spawn_accumulator >= spawn_interval {
+                    self.order_spawn_accumulator = 0.0;
+                    self.spawn_customer_order();
+                }
             }
         }
 
@@ -1334,22 +1373,24 @@ impl GameStore {
             self.tick_market_prices();
         }
 
-        // Everyday social dramas (active from Stage 0!)
-        self.event_accumulator += clamped_dt;
-        if self.event_accumulator >= 42.0 {
-            self.event_accumulator = 0.0;
-            if self.get_unresolved_events_count() < 2 && self.rng.next_f64() < 0.78 {
-                self.spawn_random_drama_event();
+        // Everyday social dramas & pengamen pause during Day 1 scripted slow burn in mobile cart mode
+        let allow_ambient_events = !self.state.mobile_cart_mode || self.state.day >= 2;
+        if allow_ambient_events {
+            self.event_accumulator += clamped_dt;
+            if self.event_accumulator >= 42.0 {
+                self.event_accumulator = 0.0;
+                if self.get_unresolved_events_count() < 2 && self.rng.next_f64() < 0.78 {
+                    self.spawn_random_drama_event();
+                }
             }
-        }
 
-        // Pengamen street visits
-        if self.state.active_pengamen.is_none() {
-            self.pengamen_accumulator += clamped_dt;
-            if self.pengamen_accumulator >= 55.0 {
-                self.pengamen_accumulator = 0.0;
-                if self.rng.next_f64() < 0.65 {
-                    self.spawn_pengamen();
+            if self.state.active_pengamen.is_none() {
+                self.pengamen_accumulator += clamped_dt;
+                if self.pengamen_accumulator >= 55.0 {
+                    self.pengamen_accumulator = 0.0;
+                    if self.rng.next_f64() < 0.65 {
+                        self.spawn_pengamen();
+                    }
                 }
             }
         }
@@ -1953,6 +1994,7 @@ impl GameStore {
         self.state.cash += cash_gain;
         self.state.today_sales_revenue += cash_gain;
         self.state.today_items_sold += ord.qty;
+        self.state.today_customers_served += 1;
         self.state.total_sales_count += 1;
         self.state.total_revenue_all_time += cash_gain;
         if self.state.today_sales_revenue > self.state.daily_revenue_peak {
@@ -2310,12 +2352,20 @@ impl GameStore {
             self.state.reports.pop();
         }
 
-        self.state.hour = 7.0;
+        self.state.hour = 6.0;
         self.state.day += 1;
         if self.state.day > 30 {
             self.state.day = 1;
             self.state.month += 1;
         }
+        if self.state.mobile_cart_mode {
+            self.state.work_state = "BEDROOM_WAKEUP".to_string();
+            self.state.morning_prep_done = false;
+            self.state.stamina = 100.0;
+            self.state.active_orders.clear();
+        }
+        self.state.today_customers_served = 0;
+        self.state.today_customers_missed = 0;
 
         // Organic Indonesian commodity price shifts on day rollover
         let sembako_delta = (self.rng.next_f64() - 0.48) * 0.08;
@@ -2793,9 +2843,15 @@ impl GameStore {
 
         self.state.cash -= def.cost;
         self.state.property_stage = next_stage;
+        if next_stage >= 1 {
+            self.state.mobile_cart_mode = false;
+        }
         self.state.floors_built = def.floors;
         self.state.reputation = (self.state.reputation + 6.0).min(100.0);
-        if next_stage == 2 && self.state.business_name == "Warung Rumah Kalibaru" {
+        if next_stage == 2
+            && (self.state.business_name == "Warung Rumah Kalibaru"
+                || self.state.business_name == "Gerobak Kalibaru")
+        {
             self.state.business_name = "Ruko Kalibaru".to_string();
         }
         self.add_xp(90 + u32::from(next_stage) * 45);
@@ -3597,6 +3653,239 @@ impl GameStore {
         true
     }
 
+    // ==================== BLUEPRINT v1.1 MOBILE CART & MORNING ROUTINE ====================
+
+    pub fn set_work_state(&mut self, next_state: &str) {
+        let clean = next_state.trim();
+        if clean.is_empty() || self.state.work_state == clean {
+            return;
+        }
+        self.state.work_state = clean.to_string();
+        self.emit();
+    }
+
+    pub fn set_stamina(&mut self, val: f64) {
+        if !val.is_finite() {
+            return;
+        }
+        self.state.stamina = val.clamp(0.0, 100.0);
+    }
+
+    /// Morning Prep at Ruang Tengah/Dapur: ensures the cart box has sellable starter items
+    /// (anti soft-lock on slow days) and marks morning prep complete.
+    pub fn complete_morning_prep(&mut self) -> u32 {
+        let current_total: u32 = PRODUCTS
+            .iter()
+            .filter(|p| self.is_product_available(p))
+            .map(|p| self.product_total_stock(p.id))
+            .sum();
+
+        if current_total < 8 {
+            for (pid, min_qty) in [
+                ("es_teh_jumbo", 4u32),
+                ("gorengan_mix", 4u32),
+                ("kopi_tubruk", 4u32),
+                ("mie_rebus", 3u32),
+                ("sembako_eceran", 3u32),
+            ] {
+                if let Some(ps) = self.state.products.get_mut(pid) {
+                    let have = ps.stock + ps.consigned_stock;
+                    if have < min_qty {
+                        ps.consigned_stock += min_qty - have;
+                    }
+                }
+            }
+        }
+
+        self.state.morning_prep_done = true;
+        let final_total: u32 = PRODUCTS
+            .iter()
+            .filter(|p| self.is_product_available(p))
+            .map(|p| self.product_total_stock(p.id))
+            .sum();
+
+        self.push_sfx(SfxKind::Coin);
+        self.push_toast(
+            format!("Persiapan pagi beres! {final_total} porsi siap dimuat ke kotak gerobak."),
+            ToastTone::Good,
+        );
+        self.outbox.push(OutboxEvent::RequestSave);
+        self.emit();
+        final_total
+    }
+
+    /// Spawns a customer order triggered organically by OnBellRung (street pedestrian or house resident).
+    pub fn spawn_cart_customer(
+        &mut self,
+        customer_name: &str,
+        customer_type: CustomerType,
+        max_concurrent: usize,
+        is_regular: bool,
+    ) -> Option<ActiveCustomerOrder> {
+        let cap = max_concurrent.clamp(1, 6);
+        if self.state.active_orders.len() >= cap {
+            return None;
+        }
+        let free_slot = (0..cap).find(|slot| {
+            !self
+                .state
+                .active_orders
+                .iter()
+                .any(|o| o.slot_index == *slot)
+        })?;
+
+        let candidates: Vec<&'static ProductDef> = PRODUCTS
+            .iter()
+            .filter(|p| self.is_product_available(p) && self.product_total_stock(p.id) > 0)
+            .collect();
+        if candidates.is_empty() {
+            return None;
+        }
+
+        let chosen = candidates[self.rng.next_usize(candidates.len())];
+        let avail = self.product_total_stock(chosen.id);
+        let sell_price = self.state.products[chosen.id].sell_price;
+        let max_qty = if is_regular { 2 } else { 1 };
+        let qty = (1 + (self.rng.next_f64() * f64::from(max_qty)).floor() as u32)
+            .min(avail)
+            .max(1);
+
+        let clean_name = if customer_name.trim().is_empty() {
+            CUSTOMER_NAMES[self.rng.next_usize(CUSTOMER_NAMES.len())].to_string()
+        } else {
+            customer_name.trim().to_string()
+        };
+
+        let max_patience = if is_regular { 52.0 } else { 44.0 };
+        let should_bargain =
+            self.state.day >= 2 && self.state.total_sales_count >= 2 && self.rng.next_f64() < 0.18;
+        let (status, offered_price, bargain_line) = if should_bargain {
+            let offer = round_500(sell_price * 0.85).max(chosen.min_price * 0.85);
+            (
+                OrderStatus::Bargaining,
+                offer,
+                Some(format!(
+                    "Bang, {} boleh {} aja ya? Langganan kompleks nih!",
+                    chosen.name,
+                    rp_compact(offer)
+                )),
+            )
+        } else {
+            (OrderStatus::Waiting, sell_price, None)
+        };
+
+        let order = ActiveCustomerOrder {
+            id: self.next_uid("cart_ord"),
+            slot_index: free_slot,
+            customer_name: clean_name,
+            customer_type,
+            stall_id: chosen.stall_id.to_string(),
+            product_id: chosen.id.to_string(),
+            product_name: chosen.name.to_string(),
+            emoji: chosen.emoji.to_string(),
+            qty,
+            unit_price: sell_price,
+            patience_left: max_patience,
+            max_patience,
+            status,
+            serve_progress: 0.0,
+            prep_seconds: chosen.prep_seconds,
+            served_by_crew: false,
+            reserved_owned_qty: 0,
+            reserved_consigned_qty: 0,
+            offered_price,
+            bargain_rounds: 0,
+            bargain_mood: if is_regular { 0.9 } else { 0.78 },
+            bargain_line,
+        };
+        self.state.active_orders.push(order.clone());
+        self.emit();
+        Some(order)
+    }
+
+    /// Cancels an active cart order when the player keeps pushing > 10m away (Lost Customer).
+    pub fn cancel_order_lost(&mut self, order_id: &str) -> bool {
+        let Some(idx) = self
+            .state
+            .active_orders
+            .iter()
+            .position(|o| o.id == order_id)
+        else {
+            return false;
+        };
+        let ord = self.state.active_orders.remove(idx);
+        // Restore any reserved stock if it was mid-serve
+        if ord.status == OrderStatus::Serving
+            && let Some(ps) = self.state.products.get_mut(&ord.product_id)
+        {
+            ps.stock += ord.reserved_owned_qty;
+            ps.consigned_stock += ord.reserved_consigned_qty;
+        }
+        self.state.missed_customers_count += 1;
+        self.state.today_customers_missed += 1;
+        self.state.reputation = (self.state.reputation - 0.25).max(15.0);
+        self.push_toast(
+            format!(
+                "{} batal beli karena gerobak terus jalan menjauh (> 10 m).",
+                ord.customer_name
+            ),
+            ToastTone::Warn,
+        );
+        self.emit();
+        true
+    }
+
+    /// Finishes the current day from Bedroom sleep, captures DailySummaryPayload,
+    /// and rolls over cleanly to the next day at 06:00 with the next DailyTrafficState.
+    pub fn finish_day_with_traffic(
+        &mut self,
+        next_traffic_state: &str,
+        next_consecutive_slow: u8,
+    ) -> DailySummaryPayload {
+        let summary_day = self.state.day;
+        let summary_month = self.state.month;
+        let traffic_state = self.state.daily_traffic_state.clone();
+        let customers_served = self.state.today_customers_served;
+        let customers_missed = self.state.today_customers_missed;
+        let gross_revenue = self.state.today_sales_revenue;
+        let material_cost = self.state.today_wholesale_spend;
+        let upkeep_cost = self.get_daily_upkeep();
+
+        self.finish_day();
+
+        let net_profit = self
+            .state
+            .reports
+            .first()
+            .map(|r| r.net_profit)
+            .unwrap_or(gross_revenue - material_cost - upkeep_cost);
+        let ending_cash = self.state.cash;
+
+        if !next_traffic_state.trim().is_empty() {
+            self.state.daily_traffic_state = next_traffic_state.trim().to_string();
+        }
+        self.state.consecutive_slow_days = next_consecutive_slow;
+        self.state.work_state = "BEDROOM_WAKEUP".to_string();
+        self.state.hour = 6.0;
+        self.state.morning_prep_done = false;
+        self.state.stamina = 100.0;
+        self.outbox.push(OutboxEvent::RequestSave);
+        self.emit();
+
+        DailySummaryPayload {
+            day: summary_day,
+            month: summary_month,
+            traffic_state,
+            customers_served,
+            customers_missed,
+            gross_revenue,
+            material_cost,
+            upkeep_cost,
+            net_profit,
+            ending_cash,
+        }
+    }
+
     pub fn format_full_rp(amount: f64) -> String {
         rp_full(amount)
     }
@@ -3630,7 +3919,11 @@ mod tests {
         assert_eq!(store.state.life_tier, 0);
         assert_eq!(store.state.property_stage, 0);
         assert!(store.state.cart_owned);
-        assert_eq!(store.state.business_name, "Warung Rumah Kalibaru");
+        assert!(store.state.mobile_cart_mode);
+        assert_eq!(store.state.work_state, "BEDROOM_WAKEUP");
+        assert_eq!(store.state.daily_traffic_state, "SLOW");
+        assert_eq!(store.state.hour, 6.0);
+        assert_eq!(store.state.business_name, "Gerobak Kalibaru");
         assert!(store.state.stalls["warkop"].unlocked);
         assert!(!store.state.stalls["sembako"].unlocked);
         assert!(!store.state.stalls["bakso"].unlocked);
@@ -3642,13 +3935,16 @@ mod tests {
         assert_eq!(store.state.products["sembako_eceran"].consigned_stock, 3);
         assert_eq!(store.state.plot_businesses.len(), 7);
         assert!(store.state.plot_businesses.values().all(|pb| !pb.owned));
-        assert_eq!(store.state.active_orders.len(), 2);
+        // Blueprint v1.1: zero auto-spawned stationary warung customers at 06:00 wakeup
+        assert!(store.state.active_orders.is_empty());
         assert_eq!(store.get_daily_upkeep(), 0.0);
     }
 
     #[test]
     fn idle_without_serving_earns_zero_cash() {
         let mut store = GameStore::new_deterministic(7);
+        store.set_work_state("PUSHING_CART");
+        store.spawn_cart_customer("Ibu Ningsih", CustomerType::Warga, 2, false);
         for _ in 0..500 {
             store.update(0.1);
         }
@@ -3661,13 +3957,17 @@ mod tests {
     fn active_serving_earns_profit_and_consignment_prevents_softlock() {
         let mut store = GameStore::new_deterministic(11);
         assert_eq!(store.state.cash, 0.0);
-        let first_id = store.state.active_orders[0].id.clone();
-        assert!(store.serve_order(&first_id));
+        store.set_work_state("PUSHING_CART");
+        let ord = store
+            .spawn_cart_customer("Ibu Ningsih", CustomerType::Warga, 2, false)
+            .expect("cart order spawned");
+        assert!(store.serve_order(&ord.id));
         for _ in 0..20 {
             store.update(0.1);
         }
         assert!(store.state.cash > 0.0);
         assert_eq!(store.state.total_sales_count, 1);
+        assert_eq!(store.state.today_customers_served, 1);
 
         store.state.cash = 0.0;
         for ps in store.state.products.values_mut() {
@@ -3685,6 +3985,8 @@ mod tests {
     #[test]
     fn session_paused_anti_afk_gate_freezes_completely() {
         let mut store = GameStore::new_deterministic(99);
+        store.set_work_state("PUSHING_CART");
+        store.spawn_cart_customer("Pak Bambang", CustomerType::Warga, 2, false);
         store.set_session_paused(true);
         let hour_before = store.state.hour;
         let cash_before = store.state.cash;
@@ -3736,6 +4038,7 @@ mod tests {
     #[test]
     fn continuous_ticks_do_not_trigger_full_json_ui_sync_until_discrete_event() {
         let mut store = GameStore::new_deterministic(2026);
+        store.set_work_state("HOUSE_ROAM");
         store.needs_ui_sync = false;
         store.orders_dirty = false;
         store.outbox.clear();
@@ -3747,7 +4050,7 @@ mod tests {
             !store.needs_ui_sync,
             "Continuous clock/patience ticks should stay zero-copy without full JSON sync"
         );
-        assert!(store.state.hour > 7.0);
+        assert!(store.state.hour > 6.0);
     }
 
     #[test]
@@ -3818,6 +4121,8 @@ mod tests {
     #[test]
     fn bargaining_accept_counter_and_decline_adjusts_price_and_rep() {
         let mut store = GameStore::new_deterministic(202);
+        store.spawn_cart_customer("Pembeli 1", CustomerType::Warga, 3, false);
+        store.spawn_cart_customer("Pembeli 2", CustomerType::Warga, 3, false);
         store.state.active_orders[0].status = OrderStatus::Bargaining;
         store.state.active_orders[0].offered_price = 4_000.0;
         let id_accept = store.state.active_orders[0].id.clone();
@@ -3852,6 +4157,7 @@ mod tests {
     #[test]
     fn kasbon_approve_and_collect_lifecycle() {
         let mut store = GameStore::new_deterministic(303);
+        store.spawn_cart_customer("Tetangga", CustomerType::Warga, 2, false);
         let ord = store.state.active_orders[0].clone();
         let stock_before = store.product_total_stock(&ord.product_id);
         assert!(store.approve_kasbon(&ord.id));
@@ -3975,6 +4281,7 @@ mod tests {
         store.state.day = 29;
         store.state.month = 1;
         store.state.reputation = 50.0; // trust_score = 0.68 (< 0.75)
+        store.spawn_cart_customer("Tetangga 29", CustomerType::Warga, 2, false);
 
         let ord_29 = store.state.active_orders[0].clone();
         assert!(store.approve_kasbon(&ord_29.id));
@@ -4093,6 +4400,7 @@ mod tests {
     #[test]
     fn respond_to_bargain_rejects_waiting_and_zero_stock_accept_without_rep_gain() {
         let mut store = GameStore::new_deterministic(909);
+        store.spawn_cart_customer("Pembeli Nego", CustomerType::Warga, 2, false);
         store.state.active_orders[0].status = OrderStatus::Waiting;
         let waiting_id = store.state.active_orders[0].id.clone();
         let rep_before = store.state.reputation;
@@ -4181,5 +4489,65 @@ mod tests {
         });
         assert!(!store.resolve_drama_event("ev_costly", 0));
         assert!(!store.state.events[0].resolved);
+    }
+
+    #[test]
+    fn blueprint_v1_1_morning_prep_lost_customer_and_daily_summary_rollover() {
+        let mut store = GameStore::new_deterministic(202612);
+        // Clock freezes while still sleeping in BEDROOM_WAKEUP
+        for _ in 0..50 {
+            store.update(0.1);
+        }
+        assert_eq!(store.state.hour, 6.0);
+
+        // Wake up & complete morning prep
+        store.set_work_state("HOUSE_ROAM");
+        let total = store.complete_morning_prep();
+        assert!(total >= 18);
+        assert!(store.state.morning_prep_done);
+
+        // Push cart -> spawn 2 cart customers, cancel 1 as Lost Customer, serve 1
+        store.set_work_state("PUSHING_CART");
+        let o1 = store
+            .spawn_cart_customer("Ibu Ningsih", CustomerType::Warga, 2, false)
+            .expect("order 1");
+        let o2 = store
+            .spawn_cart_customer("Mas Dimas", CustomerType::Warga, 2, true)
+            .expect("order 2");
+        // 3rd blocked by max_concurrent = 2
+        assert!(
+            store
+                .spawn_cart_customer("Pak Bambang", CustomerType::Warga, 2, false)
+                .is_none()
+        );
+
+        assert!(store.cancel_order_lost(&o2.id));
+        assert_eq!(store.state.today_customers_missed, 1);
+
+        assert!(store.serve_order(&o1.id));
+        for _ in 0..25 {
+            store.update(0.1);
+        }
+        assert_eq!(store.state.today_customers_served, 1);
+
+        // Clock clamps gently at 18:00 in mobile_cart_mode
+        store.state.hour = 17.99;
+        for _ in 0..30 {
+            store.update(0.1);
+        }
+        assert_eq!(store.state.hour, 18.0);
+        assert_eq!(store.state.day, 1);
+
+        // Sleep -> Daily Summary & Day 2 at 06:00 BEDROOM_WAKEUP
+        let summary = store.finish_day_with_traffic("MODERATE", 0);
+        assert_eq!(summary.day, 1);
+        assert_eq!(summary.customers_served, 1);
+        assert_eq!(summary.customers_missed, 1);
+        assert!(summary.gross_revenue > 0.0);
+        assert_eq!(store.state.day, 2);
+        assert_eq!(store.state.hour, 6.0);
+        assert_eq!(store.state.work_state, "BEDROOM_WAKEUP");
+        assert_eq!(store.state.daily_traffic_state, "MODERATE");
+        assert!(!store.state.morning_prep_done);
     }
 }

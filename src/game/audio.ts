@@ -325,6 +325,57 @@ class SoundEngine {
     this.playTone(659.25, 0.08, 'triangle', 0.045, 0.03);
     this.playTone(880, 0.13, 'sine', 0.048, 0.095);
   }
+
+  /** Blueprint Map 1 v1.1: Grounded 06:00 morning wake-up ambience (alarm + rooster + passing motorbike) */
+  public playMorningWakeupAmbience() {
+    // Soft bedside alarm beep-beep
+    this.playTone(880, 0.09, 'sine', 0.036, 0.0);
+    this.playTone(880, 0.09, 'sine', 0.036, 0.15);
+    // Distant village rooster crow contour
+    this.playTone(540, 0.14, 'triangle', 0.026, 0.55, 760);
+    this.playTone(780, 0.24, 'triangle', 0.028, 0.72, 620);
+    // Faint passing morning motorbike outside window
+    this.playNoiseBurst(0.45, 260, 1.8, 0.018, 0.95, 'bandpass');
+  }
+
+  /** Blueprint Map 1 v1.1: Signature mobile vendor attention bell ("Ting! Ting!") */
+  public playVendorBell() {
+    this.playTone(1640, 0.24, 'sine', 0.065, 0);
+    this.playTone(2460, 0.18, 'triangle', 0.042, 0);
+    this.playTone(1640, 0.28, 'sine', 0.06, 0.15);
+    this.playTone(2460, 0.2, 'triangle', 0.038, 0.15);
+  }
+
+  /** Blueprint Map 1 v1.1: Cart wheel cadence SFX varying subtly by road surface */
+  public playCartWheelStep(surface: 'asphalt' | 'paving') {
+    if (surface === 'paving') {
+      // Crisper rhythmic paving-block click
+      this.playNoiseBurst(0.045, 720, 2.2, 0.022, 0, 'bandpass');
+      this.playTone(145, 0.04, 'triangle', 0.018, 0, 108);
+    } else {
+      // Smooth rubber tire hum on asphalt
+      this.playNoiseBurst(0.055, 360, 1.4, 0.014, 0, 'lowpass');
+    }
+  }
+
+  /** Blueprint Map 1 v1.1: Wooden FrontDoor latch + gentle creak */
+  public playDoorTransition(opening: boolean) {
+    this.playNoiseBurst(0.04, 1300, 2.2, 0.028, 0, 'bandpass');
+    this.playTone(opening ? 240 : 320, 0.14, 'triangle', 0.03, 0.03, opening ? 330 : 210);
+  }
+
+  /** Blueprint Map 1 v1.1: Friendly resident hail ("Bang! / Mas!") */
+  public playCustomerCall() {
+    this.playTone(587.33, 0.08, 'sine', 0.045, 0, 740);
+    this.playTone(783.99, 0.12, 'triangle', 0.042, 0.085, 880);
+  }
+
+  /** Blueprint Map 1 v1.1: Subtle spatial indoor TV murmur when pushing past a WATCHING_TV home */
+  public playAmbientTvHum(proximity01: number) {
+    const p = Math.max(0, Math.min(1, proximity01));
+    if (p <= 0.08) return;
+    this.playNoiseBurst(0.16, 620 + p * 260, 2.4, 0.01 * p, 0, 'bandpass');
+  }
 }
 
 /**

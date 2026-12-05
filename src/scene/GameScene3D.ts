@@ -1,6 +1,19 @@
 import * as THREE from 'three';
 import { sfx } from '../game/audio';
 import { FACILITIES, LAND_PLOTS, PARTNERS, PRODUCTS, PROPERTY_STAGES, STALLS } from '../game/catalog';
+import { DailyTrafficController } from '../game/kalibaru/dailyTrafficController';
+import { KalibaruEventBus } from '../game/kalibaru/eventBus';
+import { MobileCartController, type CartTelemetrySnapshot } from '../game/kalibaru/MobileCartController';
+import { NpcHomeLifeController } from '../game/kalibaru/npcHomeLifeController';
+import { KalibaruStoryDirector } from '../game/kalibaru/storyDirector';
+import type {
+  DailySummaryData,
+  ObjectiveSnapshot,
+  PlayerWorkState,
+  ResidentNpcAgent,
+  StoryMonologueEvent,
+} from '../game/kalibaru/types';
+import { KALIBARU_CONFIG, PlayerWorkStateMachine } from '../game/kalibaru/workStateMachine';
 import type { GameStore } from '../game/store';
 import type {
   ActiveCustomerOrder,
@@ -16,11 +29,13 @@ import type {
 import { formatRp } from '../ui/format';
 import { UniversalAvatarSystem } from './avatar/UniversalAvatarSystem';
 import type {
+  AvatarCartHudState,
   AvatarDynamicCollisionHit,
   AvatarDynamicObstacleBox,
   AvatarInteractionTarget,
   AvatarObstacleBox,
   AvatarObstacleCircle,
+  AvatarWorldBounds,
   WorldAvatarAdapter,
 } from './avatar/types';
 import { CameraDirector, type ChapterCameraFocus } from './cameraDirector';
@@ -34,6 +49,9 @@ import { ProceduralHDRI } from './engine/ProceduralHDRI';
 import { disposeStaticBatchCache } from './engine/StaticBatcher';
 import type { ArticulatedHumanRig } from './humanRig';
 import { buildDistrictEnvironment, type EnvironmentHandles } from './environment';
+import { HouseInterior3D } from './kalibaru/HouseInterior3D';
+import { MobileCart3D } from './kalibaru/MobileCart3D';
+import { NeighborhoodHomeSystem } from './kalibaru/NeighborhoodHomeSystem';
 import { disposeGroupChildren, MaterialLibrary } from './materials';
 import { buildDecorExtras, getPlayerPropertyObstacleBox, rebuildPlayerProperty } from './playerProperty';
 import { rebuildPlots3D } from './plots3d';
@@ -70,6 +88,10 @@ export interface SceneCallbacks {
   onCinematicUi?: (snap: CinematicUiSnapshot) => void;
   onVehicleCollision?: (hit: SceneVehicleCollisionHit) => void;
   onDialogueCue?: (cue: SceneDialogueCue) => void;
+  onMonologue?: (m: StoryMonologueEvent) => void;
+  onDaySummaryReady?: (summary: DailySummaryData) => void;
+  onKalibaruObjective?: (obj: ObjectiveSnapshot) => void;
+  onToast?: (msg: string, tone?: 'info' | 'good' | 'warn' | 'bad') => void;
 }
 
 /**
@@ -388,6 +410,30 @@ export class GameScene3D {
   private buildVfx: ConstructionVfx;
   private cinematic: CinematicDirector;
   private avatar: UniversalAvatarSystem;
+  private readonly exteriorBounds: AvatarWorldBounds = { minX: -42, maxX: 42, minZ: -30.5, maxZ: 29.5 };
+  private readonly exteriorFog: THREE.FogExp2;
+
+  // Blueprint Map 1 v1.1 Living Neighborhood & Mobile Cart Subsystems
+  private readonly kalibaruBus = new KalibaruEventBus();
+  private readonly workFsm: PlayerWorkStateMachine;
+  private readonly trafficCtrl: DailyTrafficController;
+  private readonly cartCtrl: MobileCartController;
+  private readonly npcHomeLife: NpcHomeLifeController;
+  private readonly storyDirector: KalibaruStoryDirector;
+  private readonly houseInterior: HouseInterior3D;
+  private readonly mobileCart3D: MobileCart3D;
+  private readonly neighborhoodHomes: NeighborhoodHomeSystem;
+  private isIndoorMode = false;
+  private readonly cartPosVec3 = new THREE.Vector3(2.1, 0.14, 1.8);
+  private readonly residentOrderIdsScratch = new Set<string>();
+  private readonly residentBubbleEls = new Map<string, HTMLDivElement>();
+  private readonly activeResidentBubblesScratch = new Set<string>();
+  private ambientTvTimer = 0;
+  private streetCustomerSeq = 1;
+  private fadeCurtainEl: HTMLDivElement | null = null;
+  private fadeTimerId = 0;
+  private lastSyncedStamina = 100;
+
   private avatarObstacleBoxes: AvatarObstacleBox[] = [];
   private avatarObstacleCircles: AvatarObstacleCircle[] = [];
   private plotObstacleBoxes: AvatarObstacleBox[] = [];
@@ -509,7 +555,9 @@ export class GameScene3D {
     // 2. Scene, Volumetric Sky Dome & Atmospheric Horizon Fog
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#C9EAFA');
-    this.scene.fog = new THREE.FogExp2('#C9EAFA', 0.0056);
+    this.exteriorFog = new THREE.FogExp2('#C9EAFA', 0.0056);
+    this.scene.fog = this.exteriorFog;
+    this.fadeCurtainEl = document.getElementById('scene-fade-curtain') as HTMLDivElement | null;
 
     this.skyDome = createSkyDome();
     this.scene.add(this.skyDome.mesh);
@@ -560,6 +608,66 @@ export class GameScene3D {
     this.humanPool = new InstancedHumanPool(this.scene, this.characters.getHumanLib(), 56);
     this.humanPool.setPedestrianPalettes(this.characters.getPedestrianPalettes());
 
+    // 4b. Blueprint Map 1 v1.1 Subsystems (House_Interior, MobileCart3D, Living Neighborhood Homes)
+    this.houseInterior = new HouseInterior3D(this.scene, this.mats);
+    this.mobileCart3D = new MobileCart3D(this.scene, this.mats);
+    this.neighborhoodHomes = new NeighborhoodHomeSystem(this.scene, this.mats);
+
+    const initialWorkState = (store.state.workState || 'BEDROOM_WAKEUP') as PlayerWorkState;
+    this.workFsm = new PlayerWorkStateMachine(this.kalibaruBus, initialWorkState, (next) => {
+      this.store.setWorkState(next);
+    });
+    this.trafficCtrl = new DailyTrafficController();
+    this.trafficCtrl.hydrate(store.state.day, store.state.dailyTrafficState, store.state.consecutiveSlowDays);
+    this.cartCtrl = new MobileCartController({
+      bus: this.kalibaruBus,
+      fsm: this.workFsm,
+      onWheelStep: (surface) => {
+        if (this.store.state.soundEnabled && (surface === 'asphalt' || surface === 'paving')) {
+          sfx.playCartWheelStep(surface);
+        }
+      },
+      onLostCustomer: (customer) => {
+        if (customer.orderId) {
+          this.store.cancelOrderLost(customer.orderId);
+        }
+        const agent = this.npcHomeLife.getAgentById(customer.id);
+        if (agent) {
+          this.npcHomeLife.handleLostCustomer(agent.id);
+        }
+        this.cb.onToast?.(`😕 ${customer.name} batal beli karena gerobak terlalu jauh (>10m)!`, 'warn');
+      },
+    });
+    this.cartCtrl.setStamina(store.state.stamina);
+
+    this.npcHomeLife = new NpcHomeLifeController({
+      bus: this.kalibaruBus,
+      traffic: this.trafficCtrl,
+    });
+    this.npcHomeLife.resetForNewDay(store.state.day);
+
+    this.storyDirector = new KalibaruStoryDirector({
+      bus: this.kalibaruBus,
+      fsm: this.workFsm,
+      traffic: this.trafficCtrl,
+      onMonologue: (m) => this.cb.onMonologue?.(m),
+      onObjectiveChanged: (obj) => this.cb.onKalibaruObjective?.(obj),
+    });
+
+    const isQaStageBoot = new URLSearchParams(window.location.search).has('qaStage');
+    if (this.isMobileCartActive() && !isQaStageBoot) {
+      this.workFsm.hydrate({
+        state: initialWorkState,
+        morningPrepDone: store.state.morningPrepDone,
+        cartParkedAtHome: initialWorkState !== 'PUSHING_CART',
+      });
+      this.storyDirector.hydrate(store.state.day);
+      this.characters.setRushOrdersEnabled(store.state.day >= 3);
+    } else {
+      this.workFsm.hydrate({ state: 'OUTSIDE_FREE', morningPrepDone: true, cartParkedAtHome: true });
+      this.characters.setRushOrdersEnabled(true);
+    }
+
     this.glowHalos = new GlowHaloSystem();
     this.glowHalos.addMany(this.env.lampGlowHalos);
     this.scene.add(this.glowHalos.points);
@@ -596,12 +704,428 @@ export class GameScene3D {
     });
     this.applyGraphicsQuality(store.state.graphicsQuality);
     this.updateAtmosphere(store.state.hour);
+    if (this.isMobileCartActive() && !isQaStageBoot) {
+      if (this.workFsm.isIndoor()) {
+        this.setIndoorMode(true, this.workFsm.getState() === 'BEDROOM_WAKEUP' ? 'bed' : 'door', true);
+      } else {
+        this.setIndoorMode(false, 'exterior_door', true);
+      }
+    } else {
+      this.mobileCart3D.setVisible(false);
+    }
     this.handleResize();
     this.bindEvents();
     this.exposeDiagnostics();
 
     this.lastTime = performance.now();
     this.rafId = requestAnimationFrame(this.loop);
+  }
+
+  public isMobileCartActive(): boolean {
+    return Boolean(this.store.state.mobileCartMode && this.store.state.propertyStage === 0);
+  }
+
+  public isIndoor(): boolean {
+    return this.isIndoorMode;
+  }
+
+  public getKalibaruObjective(): ObjectiveSnapshot {
+    return this.storyDirector.getCurrentObjective();
+  }
+
+  public getCartTelemetry(): CartTelemetrySnapshot {
+    return this.cartCtrl.getTelemetry();
+  }
+
+  public getTrafficStatusLabel(): string {
+    return this.trafficCtrl.getStatusLabel();
+  }
+
+  public setObjectiveTrackerHidden(hidden: boolean): void {
+    this.storyDirector.setTrackerHidden(hidden);
+  }
+
+  public isObjectiveTrackerVisible(): boolean {
+    return this.storyDirector.isTrackerVisible();
+  }
+
+  /**
+   * Starts a grounded 06:00 Bedroom Wake-Up inside `House_Interior` with fade-in from black,
+   * morning light shaft, alarm/rooster/motorbike ambience, and authentic Day monologue.
+   */
+  public beginFreshMorningWakeUp(isNewDay = false): void {
+    if (!this.isMobileCartActive()) return;
+    const s = this.store.state;
+    const roll = this.trafficCtrl.rollForDay(s.day, s.consecutiveSlowDays);
+    this.cartCtrl.resetToHomeParking();
+    this.npcHomeLife.resetForNewDay(s.day);
+    this.characters.setRushOrdersEnabled(s.day >= 3);
+
+    if (this.fadeCurtainEl) {
+      this.fadeCurtainEl.style.transition = 'none';
+      this.fadeCurtainEl.style.opacity = '1';
+      void this.fadeCurtainEl.offsetHeight;
+      this.fadeCurtainEl.style.transition = '';
+    }
+
+    this.setIndoorMode(true, 'bed', true);
+    this.avatar?.setCameraMode('tpp-follow', true);
+    this.workFsm.startNewDay(s.day, roll.state, roll.morningHint);
+    this.store.setWorkState('BEDROOM_WAKEUP');
+    this.storyDirector.hydrate(s.day, 'wake_up');
+
+    if (this.store.state.soundEnabled) {
+      sfx.playMorningWakeupAmbience();
+    }
+
+    window.clearTimeout(this.fadeTimerId);
+    this.fadeTimerId = window.setTimeout(() => {
+      if (this.fadeCurtainEl) this.fadeCurtainEl.style.opacity = '0';
+    }, isNewDay ? 120 : 16);
+  }
+
+  /**
+   * Called when user confirms "Tidur & Mulai Hari Berikutnya" in the Daily Summary modal.
+   */
+  public advanceToNextDay(): void {
+    const s = this.store.state;
+    const nextDay = s.day + 1;
+    const nextSlowStreak = s.dailyTrafficState === 'SLOW' ? s.consecutiveSlowDays + 1 : 0;
+    const roll = this.trafficCtrl.rollForDay(nextDay, nextSlowStreak);
+    this.store.finishDayWithTraffic(roll.state, roll.consecutiveSlowDays);
+    this.syncWorld(false);
+    this.beginFreshMorningWakeUp(true);
+  }
+
+  public executeObjectiveAction(): void {
+    if (!this.isMobileCartActive()) return;
+    const phase = this.storyDirector.getPhase();
+    if (phase === 'wake_up') {
+      this.handleWakeUpFromBed();
+    } else if (phase === 'morning_prep') {
+      if (this.isIndoorMode) {
+        const p = this.houseInterior.anchors.prepTablePos;
+        const av = this.avatar.getPosition();
+        if (Math.hypot(av.x - p.x, av.z - p.z) <= 2.9) {
+          this.handleMorningPrepInteract();
+        } else {
+          this.cb.onToast?.('Jalan ke Meja Persiapan (penanda emas) di ruang tengah lalu tekan [E]!', 'info');
+        }
+      }
+    } else if (phase === 'cart_dispatch') {
+      if (this.isIndoorMode) {
+        this.handleExitHouseDoor();
+      } else {
+        const av = this.avatar.getPosition();
+        if (this.cartCtrl.canGrabFrom({ x: av.x, y: av.y, z: av.z })) {
+          this.toggleCartGrab();
+        } else {
+          this.cb.onToast?.('Dekati gerobak di halaman lalu tekan [F] atau [E] untuk mendorong!', 'info');
+        }
+      }
+    } else if (phase === 'first_route' || phase === 'slow_burn_shift') {
+      if (this.workFsm.isPushingCart()) {
+        this.ringVendorBell();
+      } else {
+        this.cb.onToast?.('Dorong gerobak ke Kompleks A (utara) lalu tekan [Space] untuk bunyikan penanda!', 'info');
+      }
+    } else if (phase === 'closing_rest') {
+      if (this.isIndoorMode) {
+        this.handleSleepInBed();
+      } else {
+        this.cb.onToast?.('Dorong gerobak pulang ke halaman, parkir [F], lalu masuk rumah untuk tidur!', 'info');
+      }
+    }
+  }
+
+  private runFadeTransition(midAction: () => void): void {
+    if (!this.fadeCurtainEl) {
+      midAction();
+      return;
+    }
+    window.clearTimeout(this.fadeTimerId);
+    this.fadeCurtainEl.style.opacity = '1';
+    this.fadeTimerId = window.setTimeout(() => {
+      midAction();
+      this.fadeTimerId = window.setTimeout(() => {
+        if (this.fadeCurtainEl) this.fadeCurtainEl.style.opacity = '0';
+      }, 90);
+    }, 240);
+  }
+
+  private setIndoorMode(indoor: boolean, targetSpawn?: 'bed' | 'door' | 'exterior_door', snapCamera = true): void {
+    this.isIndoorMode = indoor;
+    this.houseInterior.setActive(indoor);
+
+    const extVis = !indoor;
+    this.env.group.visible = extVis;
+    this.propertyGroup.visible = extVis;
+    this.plotsGroup.visible = extVis;
+    this.characters.group.visible = extVis;
+    this.dramaStaging.group.visible = extVis;
+    this.humanPool.group.visible = extVis;
+    this.skyDome.mesh.visible = extVis;
+    this.rain.points.visible = extVis;
+    this.steam.points.visible = extVis;
+    this.glowHalos.points.visible = extVis;
+    this.neighborhoodHomes.group.visible = extVis;
+    this.fairyLightsGroup.visible = extVis && this.store.state.hasFairyLights;
+    this.mascotCat.visible = extVis && this.store.state.hasMascotCat;
+    this.mobileCart3D.setVisible(extVis && this.isMobileCartActive());
+
+    if (indoor) {
+      this.scene.fog = null;
+      this.scene.background = new THREE.Color('#141821');
+    } else {
+      this.scene.fog = this.exteriorFog;
+      this.updateAtmosphere(this.store.state.hour);
+    }
+
+    if (this.avatar && targetSpawn) {
+      if (targetSpawn === 'bed') {
+        const sp = this.houseInterior.anchors.bedroomWakeSpawn;
+        // Face North-Northwest diagonally so camera in SE opens up the bed, morning light shaft & prep table!
+        this.avatar.teleport(sp.x, sp.z, Math.PI * 0.85, snapCamera);
+      } else if (targetSpawn === 'door') {
+        const sp = this.houseInterior.anchors.frontDoorEntrySpawn;
+        this.avatar.teleport(sp.x, sp.z, Math.PI, snapCamera);
+      } else {
+        this.avatar.teleport(-2.7, 1.55, 0.35, snapCamera);
+      }
+    }
+
+    if (this.renderer.shadowMap.enabled) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+  }
+
+  private handleWakeUpFromBed(): void {
+    if (this.workFsm.getState() !== 'BEDROOM_WAKEUP') return;
+    if (this.workFsm.wakeUpFromBed()) {
+      this.avatar?.triggerAction('wake_up', '🌅 Ayo siap-siap jualan!');
+      this.storyDirector.notifyExitedBedroom();
+      this.cb.onToast?.('☀️ Bangun pagi! Hampiri Meja Persiapan di ruang tengah untuk muat bahan.', 'good');
+    }
+  }
+
+  private handleMorningPrepInteract(): void {
+    if (!this.isIndoorMode || this.workFsm.getState() !== 'HOUSE_ROAM') return;
+    const loaded = this.store.completeMorningPrep();
+    this.workFsm.completeMorningPrep(loaded, this.store.state.cash);
+    this.mobileCart3D.syncStockVisual(loaded);
+    if (this.store.state.soundEnabled) sfx.build();
+    this.avatar?.triggerAction('serve', `📦 ${loaded} stok siap dimuat!`);
+    this.spawnFloatingText(this.houseInterior.anchors.prepTablePos, `📦 ${loaded} STOK SIAP!`, 'is-sale');
+    this.cb.onToast?.(`📦 Persiapan pagi beres (${loaded} stok di gerobak). Keluar lewat Pintu Depan!`, 'good');
+  }
+
+  private handleExitHouseDoor(): void {
+    if (!this.isIndoorMode) return;
+    if (!this.workFsm.getSnapshot().morningPrepDone) {
+      this.cb.onToast?.('📦 Siapkan bahan di Meja Persiapan dulu sebelum keluar ke halaman!', 'warn');
+      if (this.store.state.soundEnabled) sfx.error();
+      return;
+    }
+    if (this.store.state.soundEnabled) sfx.playDoorTransition(true);
+    this.runFadeTransition(() => {
+      this.workFsm.exitHouseToYard();
+      this.setIndoorMode(false, 'exterior_door', true);
+      this.storyDirector.notifyExitedFrontDoor();
+    });
+  }
+
+  private handleEnterHouseDoor(): void {
+    if (this.isIndoorMode) return;
+    if (this.workFsm.isPushingCart() || this.workFsm.isServingCustomer()) {
+      this.cb.onToast?.('🛒 Parkir dan lepaskan pegangan gerobak [F] dulu sebelum masuk rumah!', 'warn');
+      return;
+    }
+    if (this.store.state.soundEnabled) sfx.playDoorTransition(false);
+    this.runFadeTransition(() => {
+      this.workFsm.enterHouseFromYard();
+      this.setIndoorMode(true, 'door', true);
+    });
+  }
+
+  private handleSleepInBed(): void {
+    const s = this.store.state;
+    const totalStock = this.store.getTotalSellableStock();
+    const check = this.workFsm.canSleep(s.hour, totalStock);
+    if (!check.allowed) {
+      this.cb.onToast?.(check.reason ?? 'Belum waktunya tidur.', 'warn');
+      if (this.store.state.soundEnabled) sfx.error();
+      return;
+    }
+    const grossRevenue = Math.round(s.todaySalesRevenue + s.todayDividendRevenue);
+    const materialCost = Math.round(s.todayWholesaleSpend);
+    const upkeepCost = Math.round(this.store.getDailyUpkeep());
+    const summary: DailySummaryData = {
+      day: s.day,
+      month: s.month,
+      trafficState: s.dailyTrafficState,
+      customersServed: s.todayCustomersServed,
+      customersMissed: s.todayCustomersMissed,
+      grossRevenue,
+      materialCost,
+      upkeepCost,
+      netProfit: grossRevenue - materialCost,
+      endingCash: Math.round(s.cash),
+    };
+    const res = this.workFsm.sleepAndShowSummary(summary, s.hour, totalStock);
+    if (res.allowed) {
+      this.cb.onDaySummaryReady?.(summary);
+    }
+  }
+
+  public toggleCartGrab(): void {
+    if (!this.isMobileCartActive() || this.isIndoorMode) return;
+    const st = this.workFsm.getState();
+    if (st === 'PUSHING_CART' || st === 'SERVING_CUSTOMER') {
+      const wasAtHome = this.cartCtrl.isParkedAtHome();
+      if (this.cartCtrl.releaseCart()) {
+        if (this.store.state.soundEnabled) sfx.click();
+        this.cb.onToast?.(
+          wasAtHome
+            ? '🏡 Gerobak diparkir rapi di halaman rumah!'
+            : '🛒 Gerobak dilepas sementara. Tekan [F] lagi untuk mendorong.',
+          wasAtHome ? 'good' : 'info',
+        );
+      }
+      return;
+    }
+    const av = this.avatar.getPosition();
+    if (this.cartCtrl.grabCart({ x: av.x, y: av.y, z: av.z })) {
+      if (this.store.state.soundEnabled) sfx.click();
+      this.cb.onToast?.('🛒 Gerobak dipegang! Dorong ke Kompleks A & tekan [Space] bunyikan penanda.', 'good');
+    } else {
+      this.cb.onToast?.('Dekati gerobak dulu untuk memegang gagangnya!', 'info');
+    }
+  }
+
+  public ringVendorBell(): boolean {
+    if (!this.isMobileCartActive() || this.isIndoorMode) return false;
+    const ok = this.cartCtrl.ringBell(Date.now());
+    if (!ok) return false;
+
+    const cPos = this.cartCtrl.getPosition();
+    const radius = KALIBARU_CONFIG.cart_config.bell_sound_radius;
+    this.mobileCart3D.triggerSoundWave(cPos, radius);
+    if (this.store.state.soundEnabled) {
+      sfx.playVendorBell();
+    }
+
+    const s = this.store.state;
+    const totalStock = this.store.getTotalSellableStock();
+    if (totalStock <= 0) {
+      this.cb.onToast?.('📦 Stok gerobak habis! Pulang ke rumah untuk rekap harian atau kulakan.', 'warn');
+      return true;
+    }
+
+    const dayRule = this.trafficCtrl.getRuleForDay(s.day);
+    const maxQueue = dayRule.max_concurrent_queue;
+    const maxDaily = dayRule.max_daily_customers;
+    const bellOutcome = this.npcHomeLife.handleBellRung({
+      bellPos: cPos,
+      radius,
+      hour: s.hour,
+      day: s.day,
+      reputation: s.reputation,
+      currentQueueCount: s.activeOrders.length,
+      todayCustomersTotal: s.todayCustomersServed + s.activeOrders.length,
+      maxConcurrentQueue: maxQueue,
+      maxDailyCustomers: maxDaily,
+    });
+
+    let totalResponders = 0;
+    for (const agent of bellOutcome.triggeredAgents) {
+      totalResponders += 1;
+      if (agent.state === 'EXITING_HOUSE') {
+        this.neighborhoodHomes.triggerDoorOpen(agent.homeId, 2.2);
+      } else {
+        // Porch or outdoor resident immediately spawns order & approaches cart
+        const ord = this.store.spawnCartCustomer(agent.name, 'warga', maxQueue, agent.isRegular);
+        if (ord) {
+          agent.activeOrderId = ord.id;
+          this.cartCtrl.registerCaller(
+            {
+              id: agent.id,
+              name: agent.name,
+              source: 'porch',
+              homeId: agent.homeId,
+              orderId: ord.id,
+              isRegular: agent.isRegular,
+            },
+            agent.position,
+          );
+        }
+      }
+    }
+
+    // Street pedestrian check when near Jalan Utama, Pos Ronda, Kampus, or Taman
+    const currentCount = s.activeOrders.length + bellOutcome.triggeredAgents.length;
+    if (
+      totalResponders === 0 &&
+      currentCount < maxQueue &&
+      s.todayCustomersServed + currentCount < maxDaily
+    ) {
+      const tel = this.cartCtrl.getTelemetry();
+      const streetChance = this.trafficCtrl.computeEffectiveBuyChance({
+        source: 'street',
+        zoneId: tel.currentZoneId,
+        hour: s.hour,
+        activityModifier: 1.0,
+        isRegular: false,
+        reputation: s.reputation,
+      });
+      if (Math.random() <= streetChance) {
+        const names = ['Mas Hendra', 'Mbak Sari', 'Pak Yanto', 'Dek Riko', 'Ibu Tuti', 'Mas Bima'];
+        const custName = names[this.streetCustomerSeq++ % names.length];
+        const custType = tel.currentZoneId === 'zona_4_ruko_sekolah' ? 'mahasiswa' : 'warga';
+        const ord = this.store.spawnCartCustomer(custName, custType, maxQueue, false);
+        if (ord) {
+          totalResponders += 1;
+          this.cartCtrl.registerCaller(
+            { id: ord.id, name: ord.customerName, source: 'street', orderId: ord.id, isRegular: false },
+            cPos,
+          );
+          this.spawnFloatingText(this.cartPosVec3, `👋 ${ord.customerName} memanggil!`, 'is-sale');
+        }
+      }
+    }
+
+    if (totalResponders > 0) {
+      if (this.store.state.soundEnabled) sfx.playCustomerCall();
+    } else {
+      if (bellOutcome.ignoredSleepingCount > 0) {
+        this.cb.onToast?.('💤 Warga di rumah sekitar lagi tidur/istirahat siang, tidak merespons.', 'info');
+      }
+      this.storyDirector.notifyPedestrianPassedWithoutBuying();
+    }
+    return true;
+  }
+
+  public notifyOrderServedFromUi(order: ActiveCustomerOrder, totalPaid: number): void {
+    this.characters.notifyOrderServed(order.stallId, order.id);
+    const agent = this.npcHomeLife.getAgentByOrderId(order.id);
+    if (agent) {
+      this.npcHomeLife.handlePurchaseCompleted(agent.id, totalPaid, this.store.state.day);
+      this.cartCtrl.clearCaller(agent.id);
+    } else {
+      this.cartCtrl.clearCaller(order.id);
+      this.kalibaruBus.emit('OnCustomerServed', {
+        customer: { id: order.id, name: order.customerName, source: 'street', orderId: order.id, isRegular: false },
+        payment: totalPaid,
+      });
+    }
+  }
+
+  public getResidentMetaForOrder(orderId: string): { isRegular: boolean; wasWatchingTv: boolean } | null {
+    const agent = this.npcHomeLife.getAgentByOrderId(orderId);
+    if (!agent) return null;
+    return {
+      isRegular: agent.isRegular,
+      wasWatchingTv: agent.previousActivity === 'WATCHING_TV',
+    };
   }
 
   public setRenderPaused(paused: boolean) {
@@ -702,8 +1226,13 @@ export class GameScene3D {
     const activeDramaIds = this.dramaStaging.getActiveDramaDefIds();
     this.prevActiveDramaKey = activeDramaIds.join(',');
     this.characters.syncCrewAndNpcs(s, this.crewSlots, this.juraganSlot, this.dinerSeats, activeDramaIds);
-    this.characters.syncActiveOrders(s.activeOrders, this.queueAnchors);
+    this.characters.syncActiveOrders(s.activeOrders, this.queueAnchors, {
+      mobileCartPos: this.isMobileCartActive() ? this.cartPosVec3 : null,
+      residentOrderIds: this.residentOrderIdsScratch,
+    });
     this.characters.syncPengamen(s.activePengamen, s.propertyStage);
+    this.mobileCart3D.setVisible(!this.isIndoorMode && this.isMobileCartActive());
+    this.mobileCart3D.syncStockVisual(this.store.getTotalSellableStock());
 
     this.fairyLightsGroup.visible = s.hasFairyLights;
     this.mascotCat.visible = s.hasMascotCat;
@@ -1141,7 +1670,9 @@ export class GameScene3D {
   private rebuildAvatarObstacles() {
     const stage = this.store.state.propertyStage;
     const bridgeUnlocked = this.store.state.unlockedPlots.includes('plot_jembatan');
-    const boxes: AvatarObstacleBox[] = [getPlayerPropertyObstacleBox(stage)];
+    const boxes: AvatarObstacleBox[] = [
+      getPlayerPropertyObstacleBox(stage, this.isMobileCartActive()),
+    ];
 
     // Sungai Kalibaru water barriers (open corridor strictly at plot_jembatan x in [8.65, 14.35] when owned!)
     if (bridgeUnlocked) {
@@ -1153,6 +1684,12 @@ export class GameScene3D {
 
     for (let i = 0; i < this.plotObstacleBoxes.length; i++) {
       boxes.push(this.plotObstacleBoxes[i]);
+    }
+    if (this.neighborhoodHomes) {
+      const homeBoxes = this.neighborhoodHomes.getObstacleBoxes();
+      for (let i = 0; i < homeBoxes.length; i++) {
+        boxes.push(homeBoxes[i]);
+      }
     }
 
     this.avatarObstacleBoxes = boxes;
@@ -1281,19 +1818,93 @@ export class GameScene3D {
       spawnPosition: new THREE.Vector3(-0.8, 0.16, 5.2),
       // Face North (-Z) toward the home warung so camera-relative WASD aligns directly with N/W/S/E.
       spawnYaw: Math.PI,
-      bounds: { minX: -30, maxX: 30, minZ: -22, maxZ: 29.5 },
+      bounds: this.exteriorBounds,
+      getActiveBounds: () => (this.isIndoorMode ? this.houseInterior.getBounds() : this.exteriorBounds),
       getGroundY: (x, z) =>
-        getKalibaruGroundHeight(
-          x,
-          z,
-          this.store.state.propertyStage,
-          this.store.state.unlockedPlots.includes('plot_jembatan'),
-        ),
-      getObstacleBoxes: () => this.avatarObstacleBoxes,
-      getObstacleCircles: () => this.avatarObstacleCircles,
-      getDynamicObstacleBoxes: () => this.activeDynamicObstacles,
+        this.isIndoorMode
+          ? 0.04
+          : getKalibaruGroundHeight(
+              x,
+              z,
+              this.store.state.propertyStage,
+              this.store.state.unlockedPlots.includes('plot_jembatan'),
+            ),
+      getObstacleBoxes: () => (this.isIndoorMode ? this.houseInterior.getObstacleBoxes() : this.avatarObstacleBoxes),
+      getObstacleCircles: () => (this.isIndoorMode ? [] : this.avatarObstacleCircles),
+      getDynamicObstacleBoxes: () => (this.isIndoorMode ? [] : this.activeDynamicObstacles),
       onDynamicCollision: this.handleDynamicCollision,
+      getSpeedMultiplier: () => this.cartCtrl.getWalkSpeedMultiplier(),
+      isPushingCart: () => this.workFsm.isPushingCart(),
+      isWakeUpLocked: () => this.isMobileCartActive() && this.workFsm.getState() === 'BEDROOM_WAKEUP',
+      isIndoor: () => this.isIndoorMode,
+      onMovementAttemptWhileLocked: () => this.handleWakeUpFromBed(),
+      onRingBell: () => this.ringVendorBell(),
+      onToggleCart: () => this.toggleCartGrab(),
+      getCartHudState: (): AvatarCartHudState | null => {
+        if (!this.isMobileCartActive() || this.isIndoorMode) return null;
+        const tel = this.cartCtrl.getTelemetry();
+        const avPos = this.avatar?.getPosition();
+        const canGrab = avPos ? this.cartCtrl.canGrabFrom({ x: avPos.x, y: avPos.y, z: avPos.z }) : false;
+        const isPushing = this.workFsm.isPushingCart() || this.workFsm.isServingCustomer();
+        return {
+          visible: isPushing || canGrab,
+          isPushing,
+          canGrab,
+          bellCooldownRatio: tel.bellCooldownTotal > 0 ? tel.bellCooldownLeft / tel.bellCooldownTotal : 0,
+          bellReady: tel.canRingBell,
+          isParkedAtHome: tel.isParkedAtHome,
+        };
+      },
       findNearestInteraction: (pos, maxRadius): AvatarInteractionTarget | null => {
+        // A. House_Interior interactions (Bedroom Wake-Up, Morning Prep Table, FrontDoor, Bed Sleep)
+        if (this.isIndoorMode) {
+          if (this.workFsm.getState() === 'BEDROOM_WAKEUP') {
+            return {
+              id: 'indoor_wakeup',
+              label: 'Bangun dari Kasur',
+              position: this.houseInterior.anchors.bedInteractPos,
+              kind: 'generic',
+              onInteract: () => this.handleWakeUpFromBed(),
+            };
+          }
+          const prepPos = this.houseInterior.anchors.prepTablePos;
+          const doorPos = this.houseInterior.anchors.frontDoorPos;
+          const bedPos = this.houseInterior.anchors.bedInteractPos;
+          const dPrep = Math.hypot(pos.x - prepPos.x, pos.z - prepPos.z);
+          const dDoor = Math.hypot(pos.x - doorPos.x, pos.z - doorPos.z);
+          const dBed = Math.hypot(pos.x - bedPos.x, pos.z - bedPos.z);
+          if (dPrep <= 2.45 && dPrep <= dDoor && dPrep <= dBed) {
+            return {
+              id: 'indoor_prep_table',
+              label: this.workFsm.getSnapshot().morningPrepDone
+                ? 'Cek & Muat Ulang Bahan Gerobak'
+                : 'Siapkan Bahan ke Gerobak',
+              position: prepPos,
+              kind: 'stall',
+              onInteract: () => this.handleMorningPrepInteract(),
+            };
+          }
+          if (dDoor <= 2.35 && dDoor <= dBed) {
+            return {
+              id: 'indoor_front_door',
+              label: 'Keluar ke Halaman Rumah',
+              position: doorPos,
+              kind: 'building',
+              onInteract: () => this.handleExitHouseDoor(),
+            };
+          }
+          if (dBed <= 2.45) {
+            return {
+              id: 'indoor_bed_sleep',
+              label: 'Tidur & Lihat Rekap Harian',
+              position: bedPos,
+              kind: 'generic',
+              onInteract: () => this.handleSleepInBed(),
+            };
+          }
+          return null;
+        }
+
         const s = this.store.state;
         const ro = this.characters.rushOrder;
         const match = selectNearestInteraction({
@@ -1301,7 +1912,9 @@ export class GameScene3D {
           maxRadius,
           propertyStage: s.propertyStage,
           orders: s.activeOrders,
-          getOrderPos: (id, out) => this.characters.getOrderPosition(id, out),
+          getOrderPos: (id, out) =>
+            this.characters.getOrderPosition(id, out) ??
+            this.characters.getResidentPositionByOrderId(id, this.npcHomeLife.getAgents(), out),
           rushOrder: ro.active ? { active: true, kind: ro.kind, position: ro.position } : null,
           pengamen: this.characters.getPengamenTarget(),
           drama: this.dramaStaging.getNearestActiveDrama(pos, maxRadius),
@@ -1311,6 +1924,40 @@ export class GameScene3D {
           scratchPos: this.nearestPosScratch,
           targetPosOut: this.nearestTargetPosScratch,
         });
+
+        // B. In Stage 0 Mobile Cart Mode, prioritize Cart Grab & Exterior FrontDoor over legacy warung counter
+        if (this.isMobileCartActive()) {
+          if (match && (match.kind === 'order' || match.kind === 'npc' || match.kind === 'pengamen' || match.kind === 'drama')) {
+            // Fall through to standard actor interaction below
+          } else {
+            const cPos = this.cartCtrl.getPosition();
+            const dCart = Math.hypot(pos.x - cPos.x, pos.z - cPos.z);
+            if (!this.workFsm.isPushingCart() && !this.workFsm.isServingCustomer() && dCart <= 2.75) {
+              this.nearestTargetPosScratch.set(cPos.x, cPos.y + 1.1, cPos.z);
+              return {
+                id: 'mobile_cart_grab',
+                label: 'Dorong Gerobak Keliling',
+                position: this.nearestTargetPosScratch,
+                kind: 'stall',
+                onInteract: () => this.toggleCartGrab(),
+              };
+            }
+            const dExtDoor = Math.hypot(pos.x - -2.7, pos.z - 0.85);
+            if (dExtDoor <= 2.65) {
+              this.nearestTargetPosScratch.set(-2.7, 1.2, 0.7);
+              return {
+                id: 'exterior_front_door',
+                label: 'Masuk ke Dalam Rumah',
+                position: this.nearestTargetPosScratch,
+                kind: 'building',
+                onInteract: () => this.handleEnterHouseDoor(),
+              };
+            }
+            if (match?.kind === 'stall') {
+              return null;
+            }
+          }
+        }
         if (!match) return null;
 
         return {
@@ -1329,7 +1976,7 @@ export class GameScene3D {
                   'is-sale',
                 );
                 this.avatar?.triggerAction('serve', `✨ Pesanan ${ord.customerName} siap!`);
-                this.characters.notifyOrderServed(ord.stallId, ord.id);
+                this.notifyOrderServedFromUi(ord, ord.unitPrice * ord.qty);
                 this.cb.onDialogueCue?.({
                   speakerId: ord.id,
                   speakerName: ord.customerName,
@@ -1649,7 +2296,7 @@ export class GameScene3D {
     if (res.pick.kind === 'order') {
       const ord = this.store.state.activeOrders.find((o) => o.id === res.pick.id);
       if (this.store.serveOrder(res.pick.id) && ord) {
-        this.characters.notifyOrderServed(ord.stallId, ord.id);
+        this.notifyOrderServedFromUi(ord, ord.unitPrice * ord.qty);
         this.cb.onDialogueCue?.({
           speakerId: ord.id,
           speakerName: ord.customerName,
@@ -1874,7 +2521,16 @@ export class GameScene3D {
         continue;
       }
 
-      const headPos = this.characters.getOrderHeadPosition(ord.id, this.scratchHeadPos);
+      const headPos =
+        this.characters.getOrderHeadPosition(ord.id, this.scratchHeadPos) ??
+        (() => {
+          const rp = this.characters.getResidentPositionByOrderId(ord.id, this.npcHomeLife.getAgents(), this.scratchHeadPos);
+          if (rp) {
+            rp.y += 1.98;
+            return rp;
+          }
+          return null;
+        })();
       if (!headPos) {
         if (node.lastVisible) {
           node.btn.style.display = 'none';
@@ -1974,6 +2630,38 @@ export class GameScene3D {
       }
     }
 
+    // 3b. Projected Living Neighborhood Resident Status Bubbles (💤 Zzz, 📺 Nonton TV, 👋 Bang!)
+    const resBubbles = this.characters.getResidentBubbles();
+    this.activeResidentBubblesScratch.clear();
+    if (!this.isIndoorMode && !hideBubbles) {
+      for (let i = 0; i < resBubbles.length; i++) {
+        const rb = resBubbles[i];
+        this.scratchVec.copy(rb.worldPos).project(cam);
+        if (this.scratchVec.z >= 1) continue;
+        const sx = (this.scratchVec.x * 0.5 + 0.5) * w;
+        const sy = (-this.scratchVec.y * 0.5 + 0.5) * h;
+        if (sx < 48 || sx > w - 48 || sy < 90 || sy > h - 108) continue;
+
+        this.activeResidentBubblesScratch.add(rb.agentId);
+        let el = this.residentBubbleEls.get(rb.agentId);
+        if (!el) {
+          el = document.createElement('div');
+          el.className =
+            'pointer-events-none absolute top-0 left-0 rounded-full border border-[var(--border-strong)] bg-[var(--paper-solid)]/92 px-2 py-0.5 font-sans text-[0.7rem] font-extrabold whitespace-nowrap text-[var(--ink)] shadow-[var(--shadow-card)] will-change-transform';
+          this.labelsLayer.appendChild(el);
+          this.residentBubbleEls.set(rb.agentId, el);
+        }
+        if (el.textContent !== rb.text) el.textContent = rb.text;
+        el.style.display = 'block';
+        el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+      }
+    }
+    for (const [aid, el] of this.residentBubbleEls.entries()) {
+      if (!this.activeResidentBubblesScratch.has(aid)) {
+        el.style.display = 'none';
+      }
+    }
+
     // 3. Floating Sale Popups
     for (let i = this.floatingFx.length - 1; i >= 0; i--) {
       const fx = this.floatingFx[i];
@@ -2009,8 +2697,121 @@ export class GameScene3D {
     // 1. Advance Fair 1x Game Simulation (automatically frozen in Rust when sessionPaused === true!)
     this.store.update(dt);
 
+    // 1b. Update Blueprint Map 1 v1.1 Living Neighborhood, Mobile Cart & House_Interior
+    const sNow = this.store.state;
+    const totalSellableStock = this.store.getTotalSellableStock();
+    if (this.isIndoorMode) {
+      const avPos = this.avatar.getPosition();
+      if (this.workFsm.getState() === 'HOUSE_ROAM' && !this.houseInterior.isInBedroomZone(avPos.x, avPos.z)) {
+        this.workFsm.markExitedBedroom();
+        this.storyDirector.notifyExitedBedroom();
+      }
+      this.houseInterior.update(this.elapsed, sNow.hour, {
+        morningPrepDone: this.workFsm.getSnapshot().morningPrepDone,
+        canSleep: this.workFsm.canSleep(sNow.hour, totalSellableStock).allowed,
+        isWakeup: this.workFsm.getState() === 'BEDROOM_WAKEUP',
+      });
+    }
+
+    if (!sNow.sessionPaused) {
+      const avPos = this.avatar.getPosition();
+      const cartStep = this.cartCtrl.update({
+        dt,
+        avatarPos: avPos,
+        avatarYaw: this.avatar.getYaw(),
+        avatarSpeed: this.avatar.getCurrentSpeed(),
+        groundYAtCart: (cx, cz) =>
+          getKalibaruGroundHeight(cx, cz, sNow.propertyStage, sNow.unlockedPlots.includes('plot_jembatan')),
+      });
+      if (cartStep.zoneChanged && this.isMobileCartActive()) {
+        this.storyDirector.notifyZoneEntered(cartStep.zoneChanged.id);
+      }
+
+      const stVal = Math.round(this.cartCtrl.getStamina());
+      if (Math.abs(stVal - this.lastSyncedStamina) >= 2) {
+        this.lastSyncedStamina = stVal;
+        this.store.setStamina(stVal);
+      }
+
+      if (this.isMobileCartActive()) {
+        const cPos = this.cartCtrl.getPosition();
+        this.cartPosVec3.set(cPos.x, cPos.y, cPos.z);
+        const tel = this.cartCtrl.getTelemetry();
+        this.mobileCart3D.syncTransform(
+          cPos,
+          tel.yaw,
+          tel.wheelRotationRad,
+          !this.isIndoorMode && !tel.isGrabbed && this.workFsm.getSnapshot().morningPrepDone,
+          this.elapsed,
+        );
+        this.mobileCart3D.syncStockVisual(totalSellableStock);
+        this.mobileCart3D.updateEffects(dt);
+        this.storyDirector.checkClosingCondition(sNow.hour, totalSellableStock);
+      }
+
+      // Tick Living Neighborhood resident schedules & distance-based culling (always runs even indoors!)
+      const cullFocus = this.isIndoorMode ? this.cartPosVec3 : avPos;
+      this.npcHomeLife.updateCullingDistances(cullFocus);
+      this.npcHomeLife.tick(dt, sNow.hour);
+
+      const agents = this.npcHomeLife.getAgents();
+      this.residentOrderIdsScratch.clear();
+      for (let i = 0; i < agents.length; i++) {
+        const oid = agents[i].activeOrderId;
+        if (oid) {
+          this.residentOrderIdsScratch.add(oid);
+          this.cartCtrl.updateCallerPosition(agents[i].id, agents[i].position);
+        }
+      }
+
+      if (!this.isIndoorMode) {
+        const homeRes = this.neighborhoodHomes.update(dt, this.elapsed, sNow.hour, cullFocus, agents);
+        if (homeRes.activeTvProximity01 > 0.1 && sNow.soundEnabled) {
+          this.ambientTvTimer -= dt;
+          if (this.ambientTvTimer <= 0) {
+            this.ambientTvTimer = 1.65;
+            sfx.playAmbientTvHum(homeRes.activeTvProximity01);
+          }
+        }
+
+        const maxQ = this.trafficCtrl.getRuleForDay(sNow.day).max_concurrent_queue;
+        this.characters.syncNeighborhoodResidents(agents, this.neighborhoodHomes, this.cartPosVec3, dt, this.elapsed, {
+          onResidentExitedDoor: (agent: ResidentNpcAgent) => {
+            const ord = this.store.spawnCartCustomer(agent.name, 'warga', maxQ, agent.isRegular);
+            if (ord) {
+              this.npcHomeLife.markExitedDoorToCart(agent.id, ord.id);
+              this.cartCtrl.registerCaller(
+                {
+                  id: agent.id,
+                  name: agent.name,
+                  source: 'house',
+                  homeId: agent.homeId,
+                  orderId: ord.id,
+                  isRegular: agent.isRegular,
+                },
+                agent.position,
+              );
+              this.spawnFloatingText(this.cartPosVec3, `🚪 ${agent.name} keluar rumah!`, 'is-sale');
+            } else {
+              this.npcHomeLife.handleLostCustomer(agent.id);
+            }
+          },
+          onResidentArrivedAtCart: (agent: ResidentNpcAgent) => {
+            this.npcHomeLife.markArrivedAtCart(agent.id);
+          },
+          onResidentReachedDoor: (agent: ResidentNpcAgent, boughtFood: boolean) => {
+            this.neighborhoodHomes.triggerDoorOpen(agent.homeId, 1.5);
+            this.npcHomeLife.handleReachedHomeDoor(agent.id, boughtFood);
+          },
+        });
+      }
+    }
+
     // 2. Sync Live Customer Queue, Pengamen & Drama Warga Staging
-    this.characters.syncActiveOrders(this.store.state.activeOrders, this.queueAnchors);
+    this.characters.syncActiveOrders(this.store.state.activeOrders, this.queueAnchors, {
+      mobileCartPos: this.isMobileCartActive() ? this.cartPosVec3 : null,
+      residentOrderIds: this.residentOrderIdsScratch,
+    });
     const pengamenEvent = this.characters.syncPengamen(
       this.store.state.activePengamen,
       this.store.state.propertyStage,
@@ -2041,7 +2842,9 @@ export class GameScene3D {
     }
 
     // 3. Atmosphere, Characters, Dynamic Vehicle/NPC Obstacles & Universal Chibi Avatar
-    this.updateAtmosphere(this.store.state.hour);
+    if (!this.isIndoorMode) {
+      this.updateAtmosphere(this.store.state.hour);
+    }
     let hasStock = false;
     const products = this.store.state.products;
     for (const k in products) {
@@ -2243,6 +3046,75 @@ export class GameScene3D {
     win.__PLAY_INTRO__ = () => {
       this.playIntroTrailer();
     };
+    win.__KALIBARU_STORY_QA__ = {
+      snapshot: () => ({
+        mobileCartActive: this.isMobileCartActive(),
+        isIndoor: this.isIndoorMode,
+        workState: this.workFsm.getState(),
+        workSnapshot: this.workFsm.getSnapshot(),
+        day: this.store.state.day,
+        hour: Number(this.store.state.hour.toFixed(2)),
+        trafficState: this.store.state.dailyTrafficState,
+        stamina: Math.round(this.cartCtrl.getStamina()),
+        totalStock: this.store.getTotalSellableStock(),
+        cash: Math.round(this.store.state.cash),
+        todayServed: this.store.state.todayCustomersServed,
+        cart: this.cartCtrl.getTelemetry(),
+        objective: this.storyDirector.getCurrentObjective(),
+        homes: this.neighborhoodHomes.getQaSummary(),
+        residents: this.npcHomeLife.getAgents().map((a) => ({
+          id: a.id,
+          name: a.name,
+          homeId: a.homeId,
+          state: a.state,
+          isInsideHouse: a.isInsideHouse,
+          isRendered: a.isRendered,
+          activeOrderId: a.activeOrderId,
+        })),
+      }),
+      wakeUp: () => {
+        this.handleWakeUpFromBed();
+        return this.workFsm.getState();
+      },
+      completePrep: () => {
+        this.handleMorningPrepInteract();
+        return this.workFsm.getSnapshot();
+      },
+      exitHouse: () => {
+        this.workFsm.exitHouseToYard();
+        this.setIndoorMode(false, 'exterior_door', true);
+        this.storyDirector.notifyExitedFrontDoor();
+        return this.workFsm.getState();
+      },
+      grabCart: () => {
+        const cPos = this.cartCtrl.getPosition();
+        this.avatar.teleport(cPos.x, cPos.z + 1.2, Math.PI, true);
+        this.toggleCartGrab();
+        return this.workFsm.getState();
+      },
+      moveToKompleksA: () => {
+        this.avatar.teleport(-17.0, -24.8, Math.PI, true);
+        return this.cartCtrl.getTelemetry();
+      },
+      ringBell: () => this.ringVendorBell(),
+      forceClosingAndSleep: () => {
+        this.store.state.hour = 17.2;
+        if (this.workFsm.isPushingCart() || this.workFsm.isServingCustomer()) {
+          this.cartCtrl.resetToHomeParking();
+          this.workFsm.releaseCart(this.cartCtrl.getPosition(), true);
+        }
+        if (!this.isIndoorMode) {
+          this.workFsm.enterHouseFromYard();
+          this.setIndoorMode(true, 'bed', true);
+        }
+        this.handleSleepInBed();
+        return this.workFsm.getState();
+      },
+      nextDay: () => {
+        this.advanceToNextDay();
+        return { day: this.store.state.day, workState: this.workFsm.getState() };
+      },
+    };
     win.__SKIP_CINEMATIC__ = () => {
       this.skipCinematic();
     };
@@ -2336,6 +3208,53 @@ export class GameScene3D {
     const isDev = Boolean((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV);
     if (isDev) {
       const params = new URLSearchParams(window.location.search);
+      const qaStory = params.get('qaStory');
+      if (qaStory) {
+        window.setTimeout(() => {
+          const skipBtn = document.getElementById('btn-cutscene-skip');
+          if (skipBtn) skipBtn.click();
+          const cut = document.getElementById('cutscene-overlay');
+          if (cut) cut.hidden = true;
+          if (this.fadeCurtainEl) this.fadeCurtainEl.style.opacity = '0';
+
+          if (qaStory === 'yard') {
+            this.handleWakeUpFromBed();
+            this.handleMorningPrepInteract();
+            this.workFsm.exitHouseToYard();
+            this.setIndoorMode(false, 'exterior_door', true);
+            this.avatar.teleport(-1.2, 4.4, Math.PI * 0.85, true);
+          } else if (qaStory === 'kompleks_bell') {
+            this.handleWakeUpFromBed();
+            this.handleMorningPrepInteract();
+            this.workFsm.exitHouseToYard();
+            this.setIndoorMode(false, 'exterior_door', true);
+            const cPos = this.cartCtrl.getPosition();
+            this.avatar.teleport(cPos.x, cPos.z + 1.2, Math.PI, true);
+            this.toggleCartGrab();
+            this.store.state.hour = 10.2;
+            const agents = this.npcHomeLife.getAgents();
+            if (agents[1]) this.npcHomeLife.setAgentState(agents[1], 'WATCHING_TV', '📺 Nonton TV');
+            if (agents[2]) this.npcHomeLife.setAgentState(agents[2], 'LOUNGING_PORCH', '👋 Bang! Sini!');
+            this.avatar.teleport(-16.5, -24.2, Math.PI, true);
+            this.cartCtrl.update({
+              dt: 0.05,
+              avatarPos: this.avatar.getPosition(),
+              avatarYaw: this.avatar.getYaw(),
+              avatarSpeed: 2.0,
+              groundYAtCart: () => 0.14,
+            });
+            this.ringVendorBell();
+            this.avatar.setCameraMode('free-orbit', true);
+            this.camDir.snapTo(new THREE.Vector3(-16.5, 1.4, -30.5), new THREE.Vector3(-8.0, 12.0, -17.0));
+            this.cb.onKalibaruObjective?.(this.storyDirector.getCurrentObjective());
+          } else if (qaStory === 'daily_summary') {
+            this.handleWakeUpFromBed();
+            this.handleMorningPrepInteract();
+            this.store.state.hour = 17.5;
+            this.handleSleepInBed();
+          }
+        }, 450);
+      }
       const qaStageRaw = params.get('qaStage');
       if (qaStageRaw !== null) {
         const stNum = Number(qaStageRaw);
@@ -2481,13 +3400,23 @@ export class GameScene3D {
     this.canvas.removeEventListener('click', this.onCanvasClick);
 
     // Clean up DOM overlay nodes
+    window.clearTimeout(this.fadeTimerId);
     this.rushLabelEl.remove();
     for (const node of this.orderBubbleEls.values()) node.btn.remove();
     this.orderBubbleEls.clear();
+    for (const el of this.residentBubbleEls.values()) el.remove();
+    this.residentBubbleEls.clear();
     for (const fx of this.floatingFx) fx.el.remove();
     this.floatingFx.length = 0;
 
     // Complete GPU memory disposal across every subsystem!
+    this.storyDirector.dispose();
+    this.kalibaruBus.clear();
+    this.houseInterior.dispose(this.scene);
+    this.mobileCart3D.dispose(this.scene);
+    this.neighborhoodHomes.dispose(this.scene);
+    const win = window as unknown as Record<string, unknown>;
+    delete win.__KALIBARU_STORY_QA__;
     this.avatar.dispose();
     this.postfx.dispose();
     this.buildVfx.dispose();

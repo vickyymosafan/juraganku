@@ -110,6 +110,16 @@ export class WasmGameStore {
         return ret !== 0;
     }
     /**
+     * @param {string} order_id
+     * @returns {boolean}
+     */
+    cancel_order_lost(order_id) {
+        const ptr0 = passStringToWasm0(order_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.wasmgamestore_cancel_order_lost(this.__wbg_ptr, ptr0, len0);
+        return ret !== 0;
+    }
+    /**
      * @param {string} mission_id
      * @returns {boolean}
      */
@@ -128,6 +138,13 @@ export class WasmGameStore {
         const len0 = WASM_VECTOR_LEN;
         const ret = wasm.wasmgamestore_collect_kasbon(this.__wbg_ptr, ptr0, len0);
         return ret !== 0;
+    }
+    /**
+     * @returns {number}
+     */
+    complete_morning_prep() {
+        const ret = wasm.wasmgamestore_complete_morning_prep(this.__wbg_ptr);
+        return ret >>> 0;
     }
     /**
      * @param {number} amount
@@ -158,6 +175,26 @@ export class WasmGameStore {
     }
     finish_day() {
         wasm.wasmgamestore_finish_day(this.__wbg_ptr);
+    }
+    /**
+     * @param {string} next_traffic_state
+     * @param {number} next_consecutive_slow
+     * @returns {string}
+     */
+    finish_day_with_traffic_json(next_traffic_state, next_consecutive_slow) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            const val2 = +next_consecutive_slow;
+            const ptr0 = passStringToWasm0(next_traffic_state, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.wasmgamestore_finish_day_with_traffic_json(this.__wbg_ptr, ptr0, len0, val2);
+            deferred3_0 = ret[0];
+            deferred3_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+        }
     }
     /**
      * @returns {number}
@@ -595,6 +632,52 @@ export class WasmGameStore {
      */
     set_session_paused(paused) {
         wasm.wasmgamestore_set_session_paused(this.__wbg_ptr, paused);
+    }
+    /**
+     * @param {number} val
+     */
+    set_stamina(val) {
+        wasm.wasmgamestore_set_stamina(this.__wbg_ptr, val);
+    }
+    /**
+     * @param {string} next_state
+     */
+    set_work_state(next_state) {
+        const ptr0 = passStringToWasm0(next_state, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.wasmgamestore_set_work_state(this.__wbg_ptr, ptr0, len0);
+    }
+    /**
+     * @param {string} customer_name
+     * @param {string} customer_type
+     * @param {number} max_concurrent
+     * @param {boolean} is_regular
+     * @returns {string}
+     */
+    spawn_cart_customer_json(customer_name, customer_type, max_concurrent, is_regular) {
+        let deferred5_0;
+        let deferred5_1;
+        try {
+            const val3 = +max_concurrent;
+            const val4 = +is_regular;
+            let ptr0, len0, ptr1, len1;
+            try {
+                ptr0 = passStringToWasm0(customer_name, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+                len0 = WASM_VECTOR_LEN;
+                ptr1 = passStringToWasm0(customer_type, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+                len1 = WASM_VECTOR_LEN;
+            } catch (e) {
+                if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+                if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+                throw e;
+            }
+            const ret = wasm.wasmgamestore_spawn_cart_customer_json(this.__wbg_ptr, ptr0, len0, ptr1, len1, val3, val4);
+            deferred5_0 = ret[0];
+            deferred5_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred5_0, deferred5_1, 1);
+        }
     }
     spawn_pengamen() {
         wasm.wasmgamestore_spawn_pengamen(this.__wbg_ptr);

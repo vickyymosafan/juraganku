@@ -100,6 +100,14 @@ export class OnboardingGuideController {
   }
 
   public shouldPlayIntro(state: GameState, restoredFromSave: boolean): boolean {
+    // Blueprint Map 1 v1.1 starts grounded inside House_Interior (06:00 Wake Up), never aerial flyover!
+    if (state.mobileCartMode && state.propertyStage === 0) {
+      if (!this.prefs.introSeen) {
+        this.prefs.introSeen = true;
+        savePrefs(this.prefs);
+      }
+      return false;
+    }
     const hasProgress =
       state.totalSalesCount > 0 ||
       state.cash > 0 ||
@@ -165,7 +173,14 @@ export class OnboardingGuideController {
     }
 
     if (!this.rootEl) return;
-    if (cinematicActive || !this.prefs.introSeen || this.prefs.dismissed || this.prefs.step >= 3) {
+    // In Stage 0 Mobile Cart mode, the Blueprint v1.1 Objective Tracker guides the player cleanly
+    if (
+      (state.mobileCartMode && state.propertyStage === 0) ||
+      cinematicActive ||
+      !this.prefs.introSeen ||
+      this.prefs.dismissed ||
+      this.prefs.step >= 3
+    ) {
       this.hide();
       return;
     }

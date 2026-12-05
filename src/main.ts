@@ -75,6 +75,7 @@ async function bootstrap() {
     const store = new GameStore(wasmMem);
     let hud: HudController | null = null;
     let presence: PresenceGuard | null = null;
+    let storyUI: StoryUIController | null = null;
 
     const scene3d = new GameScene3D(canvas, labelsLayer, fxLayer, store, {
       onPick: (pick) => hud?.handle3DPick(pick),
@@ -84,13 +85,27 @@ async function bootstrap() {
       onDialogueCue: (cue) => {
         hud?.showWorldDialogueCue(cue);
       },
+      onMonologue: (m) => {
+        if (!hud?.isAwayModalOpen()) {
+          storyUI?.playMonologue(m);
+        }
+      },
+      onDaySummaryReady: (summary) => {
+        hud?.showDaySummaryModal(summary);
+      },
+      onKalibaruObjective: () => {
+        hud?.syncHud();
+      },
+      onToast: (msg, tone) => {
+        hud?.showToast(msg, tone);
+      },
     });
 
-    const storyUI = new StoryUIController(store, scene3d);
+    storyUI = new StoryUIController(store, scene3d);
     if (Boolean((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV)) {
       const win = window as unknown as Record<string, unknown>;
       win.__PLAY_CHAPTER__ = (ch: number) => {
-        storyUI.playChapter(ch as 0 | 1 | 2 | 3 | 4 | 5, true);
+        storyUI?.playChapter(ch as 0 | 1 | 2 | 3 | 4 | 5, true);
       };
       win.__DEV__ = {
         unlimitedCash: (on = true) => {
@@ -143,7 +158,7 @@ async function bootstrap() {
         }
         hud?.syncHud();
         if (!hud?.isAwayModalOpen() && !scene3d.isCinematicActive()) {
-          storyUI.playBeat(stage, false);
+          storyUI?.playBeat(stage, false);
         }
       },
       onDramaSpawned: (ev) => {
@@ -166,9 +181,16 @@ async function bootstrap() {
     });
 
     presence.start();
-    dialogueController.startAmbientLoop(() => store.state, 11_000);
+    dialogueController.startAmbientLoop(() => {
+      const st = store.state;
+      if (scene3d.isIndoor() || (st.mobileCartMode && st.day === 1 && st.totalSalesCount === 0)) {
+        return { ...st, sessionPaused: true };
+      }
+      return st;
+    }, 11_000);
 
-    const isQaPreviewUrl = new URLSearchParams(window.location.search).has('qaStage');
+    const urlParams = new URLSearchParams(window.location.search);
+    const isQaPreviewUrl = urlParams.has('qaStage') || urlParams.has('qaStory');
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         splash?.classList.add('is-hidden');
@@ -180,6 +202,11 @@ async function bootstrap() {
             `💾 Melanjutkan progres • Bln ${s.month} Hari ${s.day} • Kas ${formatRp(s.cash, true)}`,
             'good',
           );
+        } else if (!isQaPreviewUrl && !hud?.isAwayModalOpen() && scene3d.isMobileCartActive()) {
+          // Blueprint Map 1 v1.1: Grounded 06:00 Bedroom Wake-Up inside House_Interior!
+          hud?.onboarding.markIntroSeen();
+          scene3d.beginFreshMorningWakeUp(false);
+          hud?.syncHud();
         } else if (
           !isQaPreviewUrl &&
           !hud?.isAwayModalOpen() &&
@@ -188,12 +215,12 @@ async function bootstrap() {
           scene3d.playIntroTrailer(() => {
             hud?.onboarding.markIntroSeen();
             hud?.onboarding.sync(store.state, false);
-            if (!storyUI.hasSeenBeat('rumah_warung_awal')) {
-              storyUI.playBeat('rumah_warung_awal', false);
+            if (!storyUI?.hasSeenBeat('rumah_warung_awal')) {
+              storyUI?.playBeat('rumah_warung_awal', false);
             }
           });
-        } else if (!isQaPreviewUrl && !hud?.isAwayModalOpen() && !storyUI.hasSeenBeat(s.lifeStage)) {
-          storyUI.playBeat(s.lifeStage, false);
+        } else if (!isQaPreviewUrl && !hud?.isAwayModalOpen() && !storyUI?.hasSeenBeat(s.lifeStage)) {
+          storyUI?.playBeat(s.lifeStage, false);
         }
       });
     });

@@ -459,6 +459,50 @@ export class CuteAvatarRig {
       lArmX = -0.45 + Math.cos(elapsed * 7.0) * 0.22;
       lArmZ = 0.18;
       rArmZ = -0.18;
+    } else if (state === 'push_walk' || state === 'push_idle') {
+      const moving = state === 'push_walk';
+      if (moving) {
+        this.walkPhase += dt * 7.4 * Math.max(0.45, speedRatio);
+        const s = Math.sin(this.walkPhase);
+        const c = Math.abs(Math.cos(this.walkPhase));
+        targetPelvisY = 0.42 + c * 0.036;
+        targetTorsoPitch = 0.24;
+        targetTorsoTwist = s * 0.05;
+        targetHeadTilt = s * 0.03;
+        lLeg = s * 0.46;
+        rLeg = -s * 0.46;
+        targetBagSway = 0.16 + Math.sin(this.walkPhase * 2) * 0.04;
+      } else {
+        targetPelvisY = 0.43 + Math.sin(elapsed * 2.2) * 0.01;
+        targetTorsoPitch = 0.14;
+        targetHeadYaw = Math.sin(elapsed * 1.1) * 0.12;
+        targetBagSway = 0.08;
+      }
+      // Both arms stretched forward holding gerobak handles
+      lArmX = -1.16;
+      rArmX = -1.16;
+      lArmZ = 0.08;
+      rArmZ = -0.08;
+    } else if (state === 'ring_bell') {
+      // One hand holds cart handle while right hand shakes vendor bell/lonceng!
+      targetPelvisY = 0.44 + Math.abs(Math.sin(elapsed * 10.0)) * 0.03;
+      targetTorsoPitch = 0.12;
+      targetTorsoTwist = -0.14;
+      targetHeadTilt = Math.sin(elapsed * 14.0) * 0.09;
+      lArmX = -1.1;
+      lArmZ = 0.08;
+      rArmX = -2.15 + Math.sin(elapsed * 24.0) * 0.35;
+      rArmZ = -0.25 + Math.cos(elapsed * 22.0) * 0.22;
+    } else if (state === 'wake_up') {
+      // Gentle morning stretch beside bed
+      targetPelvisY = 0.43 + Math.sin(elapsed * 2.1) * 0.015;
+      targetTorsoPitch = -0.06;
+      targetHeadYaw = Math.sin(elapsed * 1.4) * 0.16;
+      targetHeadTilt = Math.sin(elapsed * 1.8) * 0.08;
+      lArmX = -1.75 + Math.sin(elapsed * 2.6) * 0.15;
+      rArmX = -1.75 + Math.sin(elapsed * 2.6) * 0.15;
+      lArmZ = 0.32;
+      rArmZ = -0.32;
     } else if (state === 'startle') {
       // Recoil shock pose on vehicle bump / klakson
       targetPelvisY = 0.44 + Math.abs(Math.sin(elapsed * 18.0)) * 0.07;

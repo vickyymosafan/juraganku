@@ -13,7 +13,20 @@ export type AvatarAnimState =
   | 'emote'
   | 'serve'
   | 'chat'
-  | 'startle';
+  | 'startle'
+  | 'wake_up'
+  | 'push_idle'
+  | 'push_walk'
+  | 'ring_bell';
+
+export interface AvatarCartHudState {
+  visible: boolean;
+  isPushing: boolean;
+  canGrab: boolean;
+  bellCooldownRatio: number;
+  bellReady: boolean;
+  isParkedAtHome: boolean;
+}
 
 export type AvatarDynamicObstacleKind = 'vehicle' | 'rider' | 'parked_vehicle' | 'npc';
 
@@ -84,6 +97,7 @@ export interface WorldAvatarAdapter {
   spawnPosition: THREE.Vector3;
   spawnYaw: number;
   bounds: AvatarWorldBounds;
+  getActiveBounds?(): AvatarWorldBounds;
   getGroundY(x: number, z: number): number;
   getObstacleBoxes(): readonly AvatarObstacleBox[];
   getObstacleCircles(): readonly AvatarObstacleCircle[];
@@ -93,6 +107,15 @@ export interface WorldAvatarAdapter {
   getDefaultFreeCamera(): { position: THREE.Vector3; target: THREE.Vector3 };
   isInteractionBlocked(): boolean;
   onModeChanged?(mode: AvatarCameraMode): void;
+  /** Blueprint Map 1 v1.1 optional hooks (unused maps stay 100% unchanged) */
+  getSpeedMultiplier?(): number;
+  isPushingCart?(): boolean;
+  isWakeUpLocked?(): boolean;
+  isIndoor?(): boolean;
+  onMovementAttemptWhileLocked?(): void;
+  onRingBell?(): boolean;
+  onToggleCart?(): void;
+  getCartHudState?(): AvatarCartHudState | null;
 }
 
 export interface AvatarQaSnapshot {

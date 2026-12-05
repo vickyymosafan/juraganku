@@ -169,12 +169,20 @@ export class AvatarCameraRig {
   }
 
   public snapToTpp(avatarPos: THREE.Vector3) {
-    this.computeIdealTppPose(avatarPos, DISTANCE_PRESETS[this.distanceIdx]);
+    const isIndoor = this.adapter.isIndoor?.() ?? false;
+    const targetDist = isIndoor ? 2.75 : DISTANCE_PRESETS[this.distanceIdx];
+    this.currentDistance = targetDist;
+    this.computeIdealTppPose(avatarPos, targetDist);
     this.currentCamPos.copy(this.idealCamPos);
     this.currentLookAt.copy(this.shoulderPos);
     this.tppInitialized = true;
     this.camera.position.copy(this.currentCamPos);
     this.camera.lookAt(this.currentLookAt);
+  }
+
+  public setYawPitch(yaw: number, pitch = 0.34) {
+    this.yaw = yaw;
+    this.pitch = THREE.MathUtils.clamp(pitch, MIN_PITCH, MAX_PITCH);
   }
 
   public update(dt: number, avatarPos: THREE.Vector3, isSprinting: boolean, externalCameraActive: boolean) {
@@ -201,7 +209,8 @@ export class AvatarCameraRig {
     }
 
     // ==================== TPP FOLLOW MODE ====================
-    const desiredDist = DISTANCE_PRESETS[this.distanceIdx];
+    const isIndoor = this.adapter.isIndoor?.() ?? false;
+    const desiredDist = isIndoor ? 2.75 : DISTANCE_PRESETS[this.distanceIdx];
     this.currentDistance += (desiredDist - this.currentDistance) * (1 - Math.exp(-10 * dt));
 
     // Dynamic GTA-style FOV boost when sprinting
@@ -279,10 +288,16 @@ export class AvatarCameraRig {
 
     this.idealCamPos.copy(this.shoulderPos).addScaledVector(this.rayDir, clampedDist);
 
-    // Ensure camera never dips below local ground
+    // Ensure camera never dips below local ground & stays cleanly inside indoor room
     const floorAtCam = this.adapter.getGroundY(this.idealCamPos.x, this.idealCamPos.z) + 0.52;
     if (this.idealCamPos.y < floorAtCam) {
       this.idealCamPos.y = floorAtCam;
+    }
+    if (this.adapter.isIndoor?.()) {
+      const b = this.adapter.getActiveBounds?.() ?? this.adapter.bounds;
+      this.idealCamPos.x = THREE.MathUtils.clamp(this.idealCamPos.x, b.minX + 0.25, b.maxX - 0.25);
+      this.idealCamPos.z = THREE.MathUtils.clamp(this.idealCamPos.z, b.minZ + 0.25, b.maxZ + 0.22);
+      this.idealCamPos.y = Math.min(this.idealCamPos.y, 2.55);
     }
   }
 

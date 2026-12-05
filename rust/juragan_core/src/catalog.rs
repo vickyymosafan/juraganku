@@ -8,8 +8,8 @@ pub const REAL_SECONDS_PER_GAME_HOUR: f64 = 30.0;
 pub const CART_BUYOUT_COST: f64 = 150_000.0;
 
 pub const LEVEL_TITLES: [&str; 10] = [
-    "Pemilik Warung Rumahan",
-    "Pedagang Ulet",
+    "Perintis Kalibaru",
+    "Pedagang Keliling Ulet",
     "Juragan Warung Teras",
     "Bos Ruko Muda",
     "Pengusaha Kuliner",
@@ -23,7 +23,7 @@ pub const LEVEL_TITLES: [&str; 10] = [
 pub const PROPERTY_STAGES: [PropertyStageDef; 5] = [
     PropertyStageDef {
         stage: 0,
-        title: "Rumah & Warung Samping Rumah",
+        title: "Rumah & Gerobak Keliling",
         cost: 0.0,
         asset_value: 0.0,
         floors: 1,
@@ -75,8 +75,8 @@ pub const STALLS: [StallDef; 9] = [
         floor: 1,
         slot_index: 0,
         min_stage: 0,
-        name: "Warung Samping Rumah",
-        short_name: "WARUNG",
+        name: "Gerobak Keliling Kalibaru",
+        short_name: "GEROBAK",
         emoji: "☕",
         category: Category::Kuliner,
         unlock_cost: 0.0,

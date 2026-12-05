@@ -19,7 +19,11 @@ export type HumanAnimState =
   | 'happy_react'
   | 'annoyed_impatient'
   | 'chat_talk'
-  | 'chat_listen';
+  | 'chat_listen'
+  | 'sit_sofa_tv'
+  | 'lie_sleep'
+  | 'wave_call'
+  | 'open_door';
 
 export type CarriedPropKind = 'bag' | 'cup' | 'bowl' | 'camera' | 'clipboard' | 'box' | 'ladle' | 'guitar' | null;
 
@@ -253,6 +257,7 @@ function createSharedHumanClips(): Record<HumanAnimState, THREE.AnimationClip> {
   const T_IDLE = [0, 1.5, 3.0];
   const idle = new THREE.AnimationClip('idle', 3.0, [
     new THREE.VectorKeyframeTrack('bodyRoot.position', T_IDLE, [0, 0, 0, 0, 0.008, 0, 0, 0, 0]),
+    makeQuatTrack('bodyRoot', [0, 3.0], [[0, 0, 0], [0, 0, 0]]),
     makeQuatTrack('torsoGroup', T_IDLE, [
       [0.01, 0, 0],
       [-0.015, 0.025, 0.008],
@@ -291,6 +296,7 @@ function createSharedHumanClips(): Record<HumanAnimState, THREE.AnimationClip> {
       0, 0.014, 0,
       0, -0.012, 0,
     ]),
+    makeQuatTrack('bodyRoot', [0, 1.05], [[0, 0, 0], [0, 0, 0]]),
     makeQuatTrack('torsoGroup', T_WALK, [
       [0.032, 0.05, 0.015],
       [0.025, 0, 0],
@@ -457,6 +463,7 @@ function createSharedHumanClips(): Record<HumanAnimState, THREE.AnimationClip> {
   const T_SIT = [0, 1.6, 3.2];
   const sit_chill = new THREE.AnimationClip('sit_chill', 3.2, [
     new THREE.VectorKeyframeTrack('bodyRoot.position', [0, 3.2], [0, -0.34, 0, 0, -0.34, 0]),
+    makeQuatTrack('bodyRoot', [0, 3.2], [[0, 0, 0], [0, 0, 0]]),
     makeQuatTrack('torsoGroup', T_SIT, [
       [0.06, -0.04, 0],
       [0.1, 0.06, 0.02],
@@ -668,6 +675,7 @@ function createSharedHumanClips(): Record<HumanAnimState, THREE.AnimationClip> {
   const T_EAT = [0, 0.8, 1.6, 2.4, 3.2];
   const eat_drink = new THREE.AnimationClip('eat_drink', 3.2, [
     new THREE.VectorKeyframeTrack('bodyRoot.position', [0, 3.2], [0, -0.34, 0, 0, -0.34, 0]),
+    makeQuatTrack('bodyRoot', [0, 3.2], [[0, 0, 0], [0, 0, 0]]),
     makeQuatTrack('torsoGroup', T_EAT, [
       [0.08, 0, 0],
       [0.14, 0.04, 0.02],
@@ -877,6 +885,131 @@ function createSharedHumanClips(): Record<HumanAnimState, THREE.AnimationClip> {
     makeQuatTrack('rightElbow', [0, 3.0], [[-0.48, 0, 0], [-0.48, 0, 0]]),
   ]);
 
+  // Living Neighborhood v1.1: Relaxed seated pose watching TV on sofa
+  const T_TV = [0, 1.4, 2.8, 4.2];
+  const sit_sofa_tv = new THREE.AnimationClip('sit_sofa_tv', 4.2, [
+    new THREE.VectorKeyframeTrack('bodyRoot.position', [0, 4.2], [0, -0.34, 0, 0, -0.34, 0]),
+    makeQuatTrack('bodyRoot', [0, 4.2], [[0, 0, 0], [0, 0, 0]]),
+    makeQuatTrack('torsoGroup', T_TV, [
+      [-0.08, -0.03, 0],
+      [-0.12, 0.04, 0.02],
+      [-0.06, -0.04, -0.02],
+      [-0.08, -0.03, 0],
+    ]),
+    makeQuatTrack('headGroup', T_TV, [
+      [-0.04, 0.05, 0],
+      [0.02, -0.06, 0.03],
+      [-0.06, 0.03, -0.02],
+      [-0.04, 0.05, 0],
+    ]),
+    makeQuatTrack('leftHip', [0, 4.2], [[-1.46, 0, 0.1], [-1.46, 0, 0.1]]),
+    makeQuatTrack('leftKnee', [0, 4.2], [[1.38, 0, 0], [1.38, 0, 0]]),
+    makeQuatTrack('rightHip', [0, 4.2], [[-1.46, 0, -0.1], [-1.46, 0, -0.1]]),
+    makeQuatTrack('rightKnee', [0, 4.2], [[1.38, 0, 0], [1.38, 0, 0]]),
+    makeQuatTrack('leftShoulder', [0, 4.2], [[-0.45, 0.14, 0.16], [-0.45, 0.14, 0.16]]),
+    makeQuatTrack('leftElbow', [0, 4.2], [[-0.95, 0, 0], [-0.95, 0, 0]]),
+    makeQuatTrack('rightShoulder', T_TV, [
+      [-0.58, -0.1, -0.1],
+      [-0.84, -0.14, -0.08],
+      [-0.54, -0.08, -0.12],
+      [-0.58, -0.1, -0.1],
+    ]),
+    makeQuatTrack('rightElbow', T_TV, [
+      [-0.78, 0, 0],
+      [-0.52, 0, 0],
+      [-0.82, 0, 0],
+      [-0.78, 0, 0],
+    ]),
+  ]);
+
+  // Living Neighborhood v1.1: Sleeping / afternoon NAP horizontal pose on BEDROOM_BED
+  const T_SLEEP = [0, 1.8, 3.6];
+  const lie_sleep = new THREE.AnimationClip('lie_sleep', 3.6, [
+    new THREE.VectorKeyframeTrack('bodyRoot.position', T_SLEEP, [0, 0.12, -0.45, 0, 0.14, -0.45, 0, 0.12, -0.45]),
+    makeQuatTrack('bodyRoot', [0, 3.6], [[-1.52, 0, 0], [-1.52, 0, 0]]),
+    makeQuatTrack('torsoGroup', T_SLEEP, [
+      [0.02, 0, 0],
+      [-0.03, 0, 0.02],
+      [0.02, 0, 0],
+    ]),
+    makeQuatTrack('headGroup', T_SLEEP, [
+      [0.06, 0.18, 0.12],
+      [0.08, 0.22, 0.14],
+      [0.06, 0.18, 0.12],
+    ]),
+    makeQuatTrack('leftHip', [0, 3.6], [[-0.08, 0, 0.05], [-0.08, 0, 0.05]]),
+    makeQuatTrack('leftKnee', [0, 3.6], [[0.14, 0, 0], [0.14, 0, 0]]),
+    makeQuatTrack('rightHip', [0, 3.6], [[-0.12, 0, -0.05], [-0.12, 0, -0.05]]),
+    makeQuatTrack('rightKnee', [0, 3.6], [[0.18, 0, 0], [0.18, 0, 0]]),
+    makeQuatTrack('leftShoulder', [0, 3.6], [[-0.12, 0.1, 0.14], [-0.12, 0.1, 0.14]]),
+    makeQuatTrack('leftElbow', [0, 3.6], [[-0.35, 0, 0], [-0.35, 0, 0]]),
+    makeQuatTrack('rightShoulder', [0, 3.6], [[-0.16, -0.1, -0.14], [-0.16, -0.1, -0.14]]),
+    makeQuatTrack('rightElbow', [0, 3.6], [[-0.4, 0, 0], [-0.4, 0, 0]]),
+  ]);
+
+  // Living Neighborhood v1.1: Enthusiastic waving hand to hail the mobile cart ("Bang! Mas!")
+  const T_WAVE = [0, 0.32, 0.64, 0.96, 1.28];
+  const wave_call = new THREE.AnimationClip('wave_call', 1.28, [
+    new THREE.VectorKeyframeTrack('bodyRoot.position', T_WAVE, [0, 0, 0, 0, 0.018, 0, 0, 0, 0, 0, 0.018, 0, 0, 0, 0]),
+    makeQuatTrack('bodyRoot', [0, 1.28], [[0, 0, 0], [0, 0, 0]]),
+    makeQuatTrack('torsoGroup', T_WAVE, [
+      [-0.02, -0.06, 0],
+      [-0.05, 0.08, 0.03],
+      [-0.02, -0.04, -0.02],
+      [-0.05, 0.06, 0.02],
+      [-0.02, -0.06, 0],
+    ]),
+    makeQuatTrack('headGroup', T_WAVE, [
+      [-0.04, 0.06, 0.04],
+      [-0.06, -0.06, -0.04],
+      [-0.04, 0.05, 0.03],
+      [-0.06, -0.05, -0.03],
+      [-0.04, 0.06, 0.04],
+    ]),
+    makeQuatTrack('leftHip', [0, 1.28], [[0, 0, 0], [0, 0, 0]]),
+    makeQuatTrack('leftKnee', [0, 1.28], [[0.04, 0, 0], [0.04, 0, 0]]),
+    makeQuatTrack('rightHip', [0, 1.28], [[0, 0, 0], [0, 0, 0]]),
+    makeQuatTrack('rightKnee', [0, 1.28], [[0.04, 0, 0], [0.04, 0, 0]]),
+    makeQuatTrack('leftShoulder', [0, 1.28], [[0.04, 0, 0.08], [0.04, 0, 0.08]]),
+    makeQuatTrack('leftElbow', [0, 1.28], [[-0.22, 0, 0], [-0.22, 0, 0]]),
+    makeQuatTrack('rightShoulder', T_WAVE, [
+      [-2.52, -0.1, -0.25],
+      [-2.62, -0.1, -0.68],
+      [-2.48, -0.1, -0.22],
+      [-2.62, -0.1, -0.65],
+      [-2.52, -0.1, -0.25],
+    ]),
+    makeQuatTrack('rightElbow', T_WAVE, [
+      [-0.36, 0, 0],
+      [-0.18, 0, 0],
+      [-0.4, 0, 0],
+      [-0.2, 0, 0],
+      [-0.36, 0, 0],
+    ]),
+  ]);
+
+  // Living Neighborhood v1.1: Reaching forward to open/close front door
+  const T_DOOR = [0, 0.45, 0.9];
+  const open_door = new THREE.AnimationClip('open_door', 0.9, [
+    new THREE.VectorKeyframeTrack('bodyRoot.position', [0, 0.9], [0, 0, 0, 0, 0, 0]),
+    makeQuatTrack('bodyRoot', [0, 0.9], [[0, 0, 0], [0, 0, 0]]),
+    makeQuatTrack('torsoGroup', T_DOOR, [
+      [0.04, 0, 0],
+      [0.14, -0.14, 0],
+      [0.04, 0, 0],
+    ]),
+    makeQuatTrack('rightShoulder', T_DOOR, [
+      [-0.35, -0.08, -0.06],
+      [-1.18, -0.12, -0.08],
+      [-0.35, -0.08, -0.06],
+    ]),
+    makeQuatTrack('rightElbow', T_DOOR, [
+      [-0.42, 0, 0],
+      [-0.24, 0, 0],
+      [-0.42, 0, 0],
+    ]),
+  ]);
+
   return {
     idle,
     walk,
@@ -893,6 +1026,10 @@ function createSharedHumanClips(): Record<HumanAnimState, THREE.AnimationClip> {
     annoyed_impatient,
     chat_talk,
     chat_listen,
+    sit_sofa_tv,
+    lie_sleep,
+    wave_call,
+    open_door,
   };
 }
 

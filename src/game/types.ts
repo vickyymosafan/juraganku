@@ -458,8 +458,18 @@ export interface GameState {
   xpToNext: number;
   day: number;
   month: number;
-  hour: number; // 7.0 to 22.0, single fair real-time speed (no speed multiplier!)
+  hour: number; // 6.0 to 18.0 (mobile cart) or 6.0 to 22.0 (late game)
   weather: WeatherType;
+
+  // Map 1 Blueprint v1.1 — Morning Routine, Mobile Cart & Daily Traffic State
+  mobileCartMode: boolean;
+  workState: string;
+  dailyTrafficState: 'SLOW' | 'MODERATE' | 'BUSY';
+  consecutiveSlowDays: number;
+  morningPrepDone: boolean;
+  stamina: number;
+  todayCustomersServed: number;
+  todayCustomersMissed: number;
 
   // Continuous Organic Life-Stage Progression
   lifeStage: LifeStage;

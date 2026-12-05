@@ -246,20 +246,33 @@ export class DialogueController {
     this.close();
   }
 
-  public openOrderDialogue(store: GameStore, order: ActiveCustomerOrder): DialogueSession {
+  public openOrderDialogue(
+    store: GameStore,
+    order: ActiveCustomerOrder,
+    options?: {
+      isRegular?: boolean;
+      wasWatchingTv?: boolean;
+      onServed?: (order: ActiveCustomerOrder, totalPaid: number) => void;
+    },
+  ): DialogueSession {
     if (order.status === 'bargaining') {
-      return this.openBargainSession(store, order);
+      return this.openBargainSession(store, order, options?.onServed);
     }
 
     const templates = CUSTOMER_GREETINGS[order.customerType] ?? CUSTOMER_GREETINGS.warga;
     const rawTemplate = templates[order.slotIndex % templates.length];
-    const greeting = rawTemplate
+    let greeting = rawTemplate
       .replace('{qty}', String(order.qty))
       .replace('{product}', order.productName);
+    if (options?.isRegular && store.state.day >= 3) {
+      greeting = `Eh, yang jualan kemarin ya? Pas banget lagi ${options.wasWatchingTv ? 'nonton TV' : 'santai di rumah'} sambil laper, sini bang beli ${order.qty}x ${order.productName}!`;
+    } else if (store.state.mobileCartMode && store.state.propertyStage === 0) {
+      greeting = `Bang! Pas banget gerobaknya lewat sini, saya beli ${order.qty}x ${order.productName} ya!`;
+    }
     const lowPatience =
       order.maxPatience > 0 && order.patienceLeft / order.maxPatience < 0.35;
     const text = lowPatience
-      ? `${greeting} Agak buru-buru nih, antreannya bisa diduluin nggak ya?`
+      ? `${greeting} Agak buru-buru nih, bisa diduluin nggak ya?`
       : greeting;
 
     const totalPrice = order.unitPrice * order.qty;
@@ -267,9 +280,9 @@ export class DialogueController {
       id: `order:${order.id}`,
       kind: 'order',
       speaker: order.customerName,
-      role: this.describeCustomerRole(order.customerType),
+      role: options?.isRegular ? 'Pelanggan Tetap Kompleks' : this.describeCustomerRole(order.customerType),
       emoji: order.emoji,
-      badge: 'Pesanan Warung',
+      badge: store.state.mobileCartMode && store.state.propertyStage === 0 ? 'Pembeli Gerobak' : 'Pesanan Warung',
       text,
       persona: 'customer',
       choices: [
@@ -282,11 +295,12 @@ export class DialogueController {
             if (ok) {
               if (store.state.soundEnabled) sfx.playCooking();
               this.showCustomerReaction('happy', order.customerName, order.productName);
+              options?.onServed?.(order, totalPrice);
               this.close();
             } else {
               if (store.state.soundEnabled) sfx.error();
               this.updateText(
-                'Stok barangnya lagi kosong nih! Cek menu Kasir atau kulakan di Grosir dulu ya.',
+                'Stok barangnya lagi kosong nih! Pulang isi stok di Meja Persiapan atau kulakan dulu ya.',
                 'player',
                 store.state.soundEnabled,
               );
@@ -329,7 +343,11 @@ export class DialogueController {
     return this.presentSession(session, store.state.soundEnabled);
   }
 
-  private openBargainSession(store: GameStore, order: ActiveCustomerOrder): DialogueSession {
+  private openBargainSession(
+    store: GameStore,
+    order: ActiveCustomerOrder,
+    onServed?: (order: ActiveCustomerOrder, totalPaid: number) => void,
+  ): DialogueSession {
     const line =
       order.bargainLine && order.bargainLine.trim().length > 0
         ? order.bargainLine
@@ -354,6 +372,7 @@ export class DialogueController {
             if (ok) {
               if (store.state.soundEnabled) sfx.playCooking();
               this.showCustomerReaction('bargain_win', order.customerName, order.productName);
+              onServed?.(order, order.offeredPrice * order.qty);
               this.close();
             } else {
               if (store.state.soundEnabled) sfx.error();

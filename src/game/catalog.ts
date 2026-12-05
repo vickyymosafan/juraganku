@@ -18,8 +18,8 @@ export const REAL_SECONDS_PER_GAME_HOUR = 30;
 export const CART_BUYOUT_COST = 150_000;
 
 export const LEVEL_TITLES: string[] = [
-  'Pemilik Warung Rumahan',
-  'Pedagang Ulet',
+  'Perintis Kalibaru',
+  'Pedagang Keliling Ulet',
   'Juragan Warung Teras',
   'Bos Ruko Muda',
   'Pengusaha Kuliner',
@@ -33,18 +33,18 @@ export const LEVEL_TITLES: string[] = [
 export const PROPERTY_STAGES: PropertyStageDef[] = [
   {
     stage: 0,
-    title: 'Rumah & Warung Samping Rumah',
-    shortName: 'RUMAH & WARUNG',
-    emoji: '🏡',
+    title: 'Rumah & Gerobak Keliling',
+    shortName: 'GEROBAK KELILING',
+    emoji: '🛒',
     cost: 0,
     minChapter: 0,
     assetValue: 0,
     floors: 1,
     maxQueueSlots: 3,
     description:
-      'Titik nol kehidupan usaha di Kalibaru: rumah tinggal sederhana dengan warung kecil di samping rumah.',
+      'Titik nol merintis usaha di Distrik Kalibaru: mulai pagi dari kamar tidur, dorong gerobak keliling kompleks & panggil warga.',
     visualSummary:
-      'Rumah tinggal sederhana, warung samping rumah berkanopi, etalase gorengan, termos es & rak sembako eceran.',
+      'Rumah tinggal sederhana dengan halaman parkir gerobak keliling, etalase gorengan, termos es & penanda jualan.',
   },
   {
     stage: 1,
@@ -231,16 +231,16 @@ export const STALLS: StallDef[] = [
     floor: 1,
     slotIndex: 0,
     minStage: 0,
-    name: 'Warung Samping Rumah',
-    shortName: 'WARUNG',
-    emoji: '☕',
+    name: 'Gerobak Keliling Kalibaru',
+    shortName: 'GEROBAK',
+    emoji: '🛒',
     category: 'kuliner',
     unlockCost: 0,
     baseUpkeepPerDay: 12_000,
     accentColor: '#C96F32',
     awningColor: '#E07A3F',
     description:
-      'Warung kecil di samping rumah tinggalmu: kopi tubruk, gorengan, mie rebus, es teh & sembako eceran.',
+      'Gerobak keliling andalan Distrik Kalibaru: kopi tubruk, gorengan, mie rebus, es teh & jajanan warga.',
   },
   {
     id: 'sembako',

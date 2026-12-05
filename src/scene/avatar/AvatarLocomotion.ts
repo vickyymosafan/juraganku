@@ -34,6 +34,7 @@ export class AvatarLocomotion {
   public grounded = true;
   public crouching = false;
   public speedRatio = 0;
+  public currentSpeed = 0;
   public groundY = 0;
 
   private verticalVelocity = 0;
@@ -49,6 +50,8 @@ export class AvatarLocomotion {
   private startleTimer = 0;
   private serveTimer = 0;
   private chatTimer = 0;
+  private bellAnimTimer = 0;
+  private wakeUpAnimTimer = 0;
   private collisionCooldown = 0;
 
   // Pre-allocated scratch vectors & hit payload (zero per-frame GC allocations)
@@ -112,7 +115,7 @@ export class AvatarLocomotion {
     sfx.click();
   }
 
-  public triggerAction(kind: 'serve' | 'chat' | 'startle', rig: CuteAvatarRig, customSpeech?: string) {
+  public triggerAction(kind: 'serve' | 'chat' | 'startle' | 'ring_bell' | 'wake_up', rig: CuteAvatarRig, customSpeech?: string) {
     this.crouching = false;
     this.emoteTimer = 0;
     if (kind === 'serve') {
@@ -121,6 +124,12 @@ export class AvatarLocomotion {
     } else if (kind === 'chat') {
       this.chatTimer = 0.95;
       rig.triggerSquash(0.95, 1.06);
+    } else if (kind === 'ring_bell') {
+      this.bellAnimTimer = 0.52;
+      rig.triggerSquash(0.94, 1.1);
+    } else if (kind === 'wake_up') {
+      this.wakeUpAnimTimer = 0.95;
+      rig.triggerSquash(0.94, 1.08);
     } else {
       this.startleTimer = Math.max(this.startleTimer, 0.55);
       this.rollTimer = 0;
@@ -132,8 +141,9 @@ export class AvatarLocomotion {
   }
 
   public teleport(x: number, z: number, yaw: number, adapter: WorldAvatarAdapter) {
-    this.position.x = THREE.MathUtils.clamp(x, adapter.bounds.minX, adapter.bounds.maxX);
-    this.position.z = THREE.MathUtils.clamp(z, adapter.bounds.minZ, adapter.bounds.maxZ);
+    const b = adapter.getActiveBounds?.() ?? adapter.bounds;
+    this.position.x = THREE.MathUtils.clamp(x, b.minX + AVATAR_RADIUS, b.maxX - AVATAR_RADIUS);
+    this.position.z = THREE.MathUtils.clamp(z, b.minZ + AVATAR_RADIUS, b.maxZ - AVATAR_RADIUS);
     this.groundY = adapter.getGroundY(this.position.x, this.position.z);
     this.position.y = this.groundY;
     this.verticalVelocity = 0;
@@ -146,6 +156,9 @@ export class AvatarLocomotion {
     this.startleTimer = 0;
     this.serveTimer = 0;
     this.chatTimer = 0;
+    this.bellAnimTimer = 0;
+    this.currentSpeed = 0;
+    this.speedRatio = 0;
   }
 
   public update(
@@ -163,7 +176,18 @@ export class AvatarLocomotion {
     if (this.startleTimer > 0) this.startleTimer = Math.max(0, this.startleTimer - safeDt);
     if (this.serveTimer > 0) this.serveTimer = Math.max(0, this.serveTimer - safeDt);
     if (this.chatTimer > 0) this.chatTimer = Math.max(0, this.chatTimer - safeDt);
+    if (this.bellAnimTimer > 0) this.bellAnimTimer = Math.max(0, this.bellAnimTimer - safeDt);
+    if (this.wakeUpAnimTimer > 0) this.wakeUpAnimTimer = Math.max(0, this.wakeUpAnimTimer - safeDt);
     if (this.collisionCooldown > 0) this.collisionCooldown = Math.max(0, this.collisionCooldown - safeDt);
+
+    const isWakeUpLocked = adapter.isWakeUpLocked?.() ?? false;
+    const isPushingCart = adapter.isPushingCart?.() ?? false;
+    const speedMultiplier = Math.max(0.25, adapter.getSpeedMultiplier?.() ?? 1.0);
+    if (isPushingCart) {
+      this.crouching = false;
+      this.rollTimer = 0;
+      this.jumpBufferTimer = 0;
+    }
 
     // 1. Compute horizontal input relative to camera yaw (GTA-style decoupled movement)
     this.moveDir.set(0, 0, 0);
@@ -179,29 +203,36 @@ export class AvatarLocomotion {
 
       const mag = Math.hypot(fwd, str);
       if (mag > 0.04) {
-        if (mag > 1) {
-          fwd /= mag;
-          str /= mag;
+        if (isWakeUpLocked) {
+          // Pressing movement wakes the player from bed seamlessly!
+          adapter.onMovementAttemptWhileLocked?.();
+        } else {
+          if (mag > 1) {
+            fwd /= mag;
+            str /= mag;
+          }
+          this.moveDir.addScaledVector(this.camForward, fwd);
+          this.moveDir.addScaledVector(this.camRight, str);
+          this.emoteTimer = 0;
         }
-        this.moveDir.addScaledVector(this.camForward, fwd);
-        this.moveDir.addScaledVector(this.camRight, str);
-        this.emoteTimer = 0;
       }
     }
 
-    const inputLen = Math.min(1, this.moveDir.length());
-    const wantSprint = canControl && (input.sprint || input.joySprint) && inputLen > 0.15;
+    const inputLen = isWakeUpLocked ? 0 : Math.min(1, this.moveDir.length());
+    const wantSprint = canControl && !isPushingCart && !isWakeUpLocked && (input.sprint || input.joySprint) && inputLen > 0.15;
     if (wantSprint && this.crouching) this.crouching = false;
 
     // 2. Horizontal velocity (Roll overrides standard steering briefly)
-    if (this.rollTimer > 0) {
+    if (this.rollTimer > 0 && !isPushingCart) {
       this.rollTimer = Math.max(0, this.rollTimer - safeDt);
       const rollFalloff = 0.55 + 0.45 * (this.rollTimer / ROLL_DURATION);
       this.position.x += this.rollDirX * ROLL_SPEED * rollFalloff * safeDt;
       this.position.z += this.rollDirZ * ROLL_SPEED * rollFalloff * safeDt;
       this.speedRatio = 1;
+      this.currentSpeed = ROLL_SPEED * rollFalloff;
     } else if (inputLen > 0.02) {
-      const targetSpeed = wantSprint ? SPRINT_SPEED : this.crouching ? CROUCH_SPEED : WALK_SPEED;
+      const baseSpeed = wantSprint ? SPRINT_SPEED : this.crouching ? CROUCH_SPEED : WALK_SPEED;
+      const targetSpeed = baseSpeed * speedMultiplier;
       const moveStep = targetSpeed * inputLen * safeDt;
       const invLen = 1 / this.moveDir.length();
       const dirX = this.moveDir.x * invLen;
@@ -210,13 +241,16 @@ export class AvatarLocomotion {
       this.position.x += dirX * moveStep;
       this.position.z += dirZ * moveStep;
 
-      // Smoothly rotate character toward movement direction
+      // Smoothly rotate character toward movement direction (slightly heavier steering with cart)
       const targetYaw = Math.atan2(dirX, dirZ);
       const diff = Math.atan2(Math.sin(targetYaw - this.yaw), Math.cos(targetYaw - this.yaw));
-      this.yaw += diff * (1 - Math.exp(-15 * safeDt));
+      const turnRate = isPushingCart ? 9.5 : 15;
+      this.yaw += diff * (1 - Math.exp(-turnRate * safeDt));
       this.speedRatio = inputLen;
+      this.currentSpeed = targetSpeed * inputLen;
     } else {
       this.speedRatio = 0;
+      this.currentSpeed = 0;
     }
 
     // Integrate decaying vehicle collision pushback impulse
@@ -243,7 +277,7 @@ export class AvatarLocomotion {
       this.coyoteTimer = Math.max(0, this.coyoteTimer - safeDt);
     }
 
-    if (canControl && this.jumpBufferTimer > 0 && this.coyoteTimer > 0 && this.rollTimer <= 0) {
+    if (canControl && !isPushingCart && !isWakeUpLocked && this.jumpBufferTimer > 0 && this.coyoteTimer > 0 && this.rollTimer <= 0) {
       this.verticalVelocity = JUMP_VELOCITY;
       this.grounded = false;
       this.coyoteTimer = 0;
@@ -276,14 +310,20 @@ export class AvatarLocomotion {
     }
 
     // 5. Derive animation state
-    if (this.rollTimer > 0) {
+    if (isWakeUpLocked || this.wakeUpAnimTimer > 0) {
+      this.animState = 'wake_up';
+    } else if (this.rollTimer > 0) {
       this.animState = 'roll';
     } else if (!this.grounded) {
       this.animState = this.verticalVelocity > 0.25 ? 'jump_up' : 'fall';
     } else if (this.startleTimer > 0) {
       this.animState = 'startle';
+    } else if (this.bellAnimTimer > 0) {
+      this.animState = 'ring_bell';
     } else if (this.serveTimer > 0) {
       this.animState = 'serve';
+    } else if (isPushingCart) {
+      this.animState = this.speedRatio > 0.04 ? 'push_walk' : 'push_idle';
     } else if (this.chatTimer > 0 && this.speedRatio < 0.15) {
       this.animState = 'chat';
     } else if (this.crouching) {
@@ -302,7 +342,7 @@ export class AvatarLocomotion {
   }
 
   private resolveCollisions(adapter: WorldAvatarAdapter, rig: CuteAvatarRig) {
-    const b = adapter.bounds;
+    const b = adapter.getActiveBounds?.() ?? adapter.bounds;
     this.position.x = THREE.MathUtils.clamp(this.position.x, b.minX + AVATAR_RADIUS, b.maxX - AVATAR_RADIUS);
     this.position.z = THREE.MathUtils.clamp(this.position.z, b.minZ + AVATAR_RADIUS, b.maxZ - AVATAR_RADIUS);
 

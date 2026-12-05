@@ -7,6 +7,8 @@ import type {
   GameState,
   Interactive3DPick,
 } from '../game/types';
+import type { ResidentNpcAgent } from '../game/kalibaru/types';
+import type { NeighborhoodHomeSystem } from './kalibaru/NeighborhoodHomeSystem';
 import type { VehicleBoxSlice } from '../game/wasmMemory';
 import { WasmWorldSim } from '../wasm_pkg/juragan_web_wasm';
 import type { AvatarDynamicObstacleBox } from './avatar/types';
@@ -87,6 +89,31 @@ interface AmbientCitizen {
   animator: HumanAnimator;
 }
 
+interface ResidentActorSlot {
+  agentId: string;
+  homeId: string;
+  rig: ArticulatedHumanRig;
+  animator: HumanAnimator;
+  hitbox: THREE.Mesh;
+  curPos: THREE.Vector3;
+  bubblePos: THREE.Vector3;
+  rotY: number;
+  roamPhase: number;
+  boughtFood: boolean;
+}
+
+export interface ResidentSyncCallbacks {
+  onResidentExitedDoor: (agent: ResidentNpcAgent) => void;
+  onResidentArrivedAtCart: (agent: ResidentNpcAgent) => void;
+  onResidentReachedDoor: (agent: ResidentNpcAgent, boughtFood: boolean) => void;
+}
+
+export interface ResidentBubbleProjection {
+  agentId: string;
+  text: string;
+  worldPos: THREE.Vector3;
+}
+
 const SKIN_PALETTE = ['#ECC09E', '#DFAC86', '#F1C7A5', '#CE966F'];
 const HAIR_PALETTE = ['#1F1B1C', '#2E2320', '#18181B', '#3A2A22'];
 const HIJAB_PALETTE = ['#0F766E', '#B45309', '#9D174D', '#4338CA', '#047857', '#BE185D'];
@@ -149,6 +176,12 @@ export class DistrictCharacters {
 
   private ambientGroup = new THREE.Group();
   private ambientActors: AmbientCitizen[] = [];
+
+  private residentGroup = new THREE.Group();
+  private residentActors = new Map<string, ResidentActorSlot>();
+  private residentHitboxes: THREE.Object3D[] = [];
+  private residentBubblesScratch: ResidentBubbleProjection[] = [];
+  private rushOrdersEnabled = true;
 
   private npcGroup = new THREE.Group();
   private storyNpcs: StoryNpcRig[] = [];
@@ -252,8 +285,17 @@ export class DistrictCharacters {
     this.crewGroup.name = 'hired_crew_actors';
     this.dinerGroup.name = 'seated_diners';
     this.ambientGroup.name = 'ambient_district_citizens';
+    this.residentGroup.name = 'living_neighborhood_residents';
     this.npcGroup.name = 'story_npcs';
-    this.group.add(this.queueGroup, this.queueRingsInst, this.crewGroup, this.dinerGroup, this.ambientGroup, this.npcGroup);
+    this.group.add(
+      this.queueGroup,
+      this.queueRingsInst,
+      this.crewGroup,
+      this.dinerGroup,
+      this.ambientGroup,
+      this.residentGroup,
+      this.npcGroup,
+    );
 
     this.initJuraganSeller();
     this.initVehicles();
@@ -293,6 +335,11 @@ export class DistrictCharacters {
       }
       for (let i = 0; i < this.queueHitboxes.length; i++) {
         this.pickablesScratch.push(this.queueHitboxes[i]);
+      }
+      for (let i = 0; i < this.residentHitboxes.length; i++) {
+        if (this.residentHitboxes[i].visible) {
+          this.pickablesScratch.push(this.residentHitboxes[i]);
+        }
       }
       if (this.pengamenActive && !this.pengamenDeparting && this.pengamenHitbox) {
         this.pickablesScratch.push(this.pengamenHitbox);
@@ -353,6 +400,9 @@ export class DistrictCharacters {
     }
     for (const d of this.dinerActors) out.push(d.rig);
     for (const a of this.ambientActors) out.push(a.rig);
+    for (const r of this.residentActors.values()) {
+      if (r.rig.group.visible) out.push(r.rig);
+    }
     for (const npc of this.storyNpcs) {
       if (npc.rig.group.visible) out.push(npc.rig);
     }
@@ -584,6 +634,273 @@ export class DistrictCharacters {
       return 'departed';
     }
     return null;
+  }
+
+  public setRushOrdersEnabled(enabled: boolean) {
+    this.rushOrdersEnabled = enabled;
+    if (!enabled && this.rushOrder.active) {
+      this.rushOrder.active = false;
+      this.rushOrder.group.visible = false;
+      this.worldSim.set_parked_obstacle(0, false, 0, 0, 1, 0.4);
+    }
+  }
+
+  /**
+   * Synchronizes the 6 permanent Living Neighborhood Kompleks A & B residents with their
+   * modular house Smart Objects, door exit/entry transitions, and dynamic approach to the mobile cart!
+   * When `agent.isRendered === false && agent.isInsideHouse`, the rig is hidden and mixer skipped (60 FPS culling).
+   */
+  public syncNeighborhoodResidents(
+    agents: readonly ResidentNpcAgent[],
+    homeSystem: NeighborhoodHomeSystem,
+    cartPos: THREE.Vector3,
+    dt: number,
+    elapsed: number,
+    callbacks: ResidentSyncCallbacks,
+  ): void {
+    const safeDt = Math.min(dt, 0.08);
+    this.residentBubblesScratch.length = 0;
+
+    for (let i = 0; i < agents.length; i++) {
+      const agent = agents[i];
+      let slot = this.residentActors.get(agent.id);
+      if (!slot) {
+        slot = this.createResidentActor(agent, i, homeSystem);
+        this.residentActors.set(agent.id, slot);
+        this.residentHitboxes.push(slot.hitbox);
+        this.pickablesDirty = true;
+      }
+
+      if (!agent.isRendered && agent.isInsideHouse) {
+        slot.rig.group.visible = false;
+        if (slot.hitbox.visible) {
+          slot.hitbox.visible = false;
+          this.pickablesDirty = true;
+        }
+        continue;
+      }
+
+      slot.rig.group.visible = true;
+      let wantHitbox = false;
+
+      if (agent.state === 'EXITING_HOUSE') {
+        slot.boughtFood = false;
+        const exitPt = homeSystem.getDoorExitPoint(agent.homeId);
+        if (exitPt) {
+          const dx = exitPt.x - slot.curPos.x;
+          const dz = exitPt.z - slot.curPos.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 0.28) {
+            const step = Math.min(dist, 1.55 * safeDt);
+            slot.curPos.x += (dx / dist) * step;
+            slot.curPos.z += (dz / dist) * step;
+            slot.curPos.y = getSurfaceHeight(slot.curPos.x, slot.curPos.z, this.currentPropertyStage);
+            slot.rotY = lerpAngle(slot.rotY, Math.atan2(dx, dz), Math.min(1, safeDt * 10));
+            slot.animator.setState(dist > 2.1 ? 'open_door' : 'walk', 0.16);
+          } else {
+            callbacks.onResidentExitedDoor(agent);
+          }
+        }
+      } else if (agent.state === 'APPROACHING_CART') {
+        const angle = (i % 4) * 0.72 - 1.05;
+        const tx = cartPos.x + Math.sin(angle) * 1.65;
+        const tz = cartPos.z + Math.cos(angle) * 1.65;
+        const dx = tx - slot.curPos.x;
+        const dz = tz - slot.curPos.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.35) {
+          const step = Math.min(dist, 1.72 * safeDt);
+          slot.curPos.x += (dx / dist) * step;
+          slot.curPos.z += (dz / dist) * step;
+          slot.curPos.y = getSurfaceHeight(slot.curPos.x, slot.curPos.z, this.currentPropertyStage);
+          slot.rotY = lerpAngle(slot.rotY, Math.atan2(dx, dz), Math.min(1, safeDt * 9));
+          slot.animator.setState('walk', 0.18);
+        } else {
+          callbacks.onResidentArrivedAtCart(agent);
+        }
+        wantHitbox = Boolean(agent.activeOrderId);
+        if (agent.activeOrderId) {
+          slot.hitbox.userData.pick = {
+            kind: 'order',
+            id: agent.activeOrderId,
+            label: `👋 ${agent.name} memanggil gerobak`,
+            sublabel: 'Tekan [E] atau klik untuk melayani!',
+          } satisfies Interactive3DPick;
+        }
+      } else if (agent.state === 'BUYING') {
+        const dx = cartPos.x - slot.curPos.x;
+        const dz = cartPos.z - slot.curPos.z;
+        slot.rotY = lerpAngle(slot.rotY, Math.atan2(dx, dz), Math.min(1, safeDt * 9));
+        slot.animator.setState(Math.sin(elapsed * 1.6 + i) > 0.35 ? 'wave_call' : 'idle', 0.22);
+        wantHitbox = Boolean(agent.activeOrderId);
+        if (agent.activeOrderId) {
+          slot.hitbox.userData.pick = {
+            kind: 'order',
+            id: agent.activeOrderId,
+            label: `🛒 ${agent.name} siap pesan`,
+            sublabel: 'Tekan [E] atau klik untuk melayani!',
+          } satisfies Interactive3DPick;
+        }
+      } else if (agent.state === 'RETURNING_HOME') {
+        if (agent.statusBubble && agent.statusBubble.includes('Makasih')) {
+          slot.boughtFood = true;
+          attachCarriedProp(slot.rig, i % 2 === 0 ? 'cup' : 'bag', this.mats);
+        }
+        const doorAnchor = homeSystem.getSmartObjectAnchor(agent.homeId, 'FRONT_DOOR');
+        if (doorAnchor) {
+          const dx = doorAnchor.pos.x - slot.curPos.x;
+          const dz = doorAnchor.pos.z - slot.curPos.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 0.35) {
+            const step = Math.min(dist, 1.48 * safeDt);
+            slot.curPos.x += (dx / dist) * step;
+            slot.curPos.z += (dz / dist) * step;
+            slot.curPos.y = getSurfaceHeight(slot.curPos.x, slot.curPos.z, this.currentPropertyStage);
+            slot.rotY = lerpAngle(slot.rotY, Math.atan2(dx, dz), Math.min(1, safeDt * 9));
+            slot.animator.setState('walk', 0.18);
+          } else {
+            callbacks.onResidentReachedDoor(agent, slot.boughtFood);
+            slot.boughtFood = false;
+          }
+        }
+      } else if (agent.state === 'OUTSIDE_ROAM') {
+        slot.roamPhase += safeDt * 0.42;
+        const roamX = agent.doorPosition.x + Math.sin(slot.roamPhase + i * 1.3) * 3.1;
+        const roamZ = agent.doorPosition.z + 2.1;
+        const dx = roamX - slot.curPos.x;
+        const dz = roamZ - slot.curPos.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.15) {
+          const step = Math.min(dist, 1.12 * safeDt);
+          slot.curPos.x += (dx / dist) * step;
+          slot.curPos.z += (dz / dist) * step;
+          slot.curPos.y = getSurfaceHeight(slot.curPos.x, slot.curPos.z, this.currentPropertyStage);
+          slot.rotY = lerpAngle(slot.rotY, Math.atan2(dx, dz), Math.min(1, safeDt * 7));
+          slot.animator.setState('walk', 0.25);
+        } else {
+          slot.animator.setState('idle', 0.25);
+        }
+      } else {
+        const objType = agent.activeSmartObject ?? 'REST_SPOT';
+        const anchor = homeSystem.getSmartObjectAnchor(agent.homeId, objType);
+        if (anchor) {
+          slot.curPos.copy(anchor.pos);
+          slot.rotY = anchor.yaw;
+        }
+        if (agent.state === 'SLEEPING' || agent.state === 'NAP') {
+          attachCarriedProp(slot.rig, null, this.mats);
+          slot.animator.setState('lie_sleep', 0.25);
+        } else if (agent.state === 'WATCHING_TV') {
+          attachCarriedProp(slot.rig, null, this.mats);
+          slot.animator.setState('sit_sofa_tv', 0.25);
+        } else if (agent.state === 'EATING') {
+          attachCarriedProp(slot.rig, 'bowl', this.mats);
+          slot.animator.setState('eat_drink', 0.25);
+        } else if (agent.state === 'LOUNGING_PORCH') {
+          attachCarriedProp(slot.rig, 'cup', this.mats);
+          slot.animator.setState('sit_chill', 0.25);
+        } else {
+          attachCarriedProp(slot.rig, null, this.mats);
+          slot.animator.setState('sit_chill', 0.25);
+        }
+      }
+
+      if (slot.hitbox.visible !== wantHitbox) {
+        slot.hitbox.visible = wantHitbox;
+        this.pickablesDirty = true;
+      }
+
+      agent.position.x = slot.curPos.x;
+      agent.position.y = slot.curPos.y;
+      agent.position.z = slot.curPos.z;
+      slot.rig.group.position.copy(slot.curPos);
+      slot.rig.group.rotation.y = slot.rotY;
+      slot.animator.update(safeDt);
+
+      const bubbleText =
+        agent.statusBubble ??
+        (agent.state === 'SLEEPING' || agent.state === 'NAP'
+          ? '💤 Zzz...'
+          : agent.state === 'WATCHING_TV' && agent.isRendered
+            ? '📺 Nonton TV'
+            : null);
+
+      if (bubbleText) {
+        slot.bubblePos.set(slot.curPos.x, slot.curPos.y + 1.95, slot.curPos.z);
+        this.residentBubblesScratch.push({
+          agentId: agent.id,
+          text: bubbleText,
+          worldPos: slot.bubblePos,
+        });
+      }
+    }
+  }
+
+  public getResidentBubbles(): readonly ResidentBubbleProjection[] {
+    return this.residentBubblesScratch;
+  }
+
+  public getResidentPositionByOrderId(orderId: string, agents: readonly ResidentNpcAgent[], out: THREE.Vector3): THREE.Vector3 | null {
+    for (let i = 0; i < agents.length; i++) {
+      if (agents[i].activeOrderId === orderId) {
+        const slot = this.residentActors.get(agents[i].id);
+        if (slot) {
+          out.copy(slot.curPos);
+          return out;
+        }
+      }
+    }
+    return null;
+  }
+
+  private createResidentActor(
+    agent: ResidentNpcAgent,
+    idx: number,
+    homeSystem: NeighborhoodHomeSystem,
+  ): ResidentActorSlot {
+    const headwearByRole: Record<ResidentNpcAgent['role'], HeadwearKind> = {
+      ibu_rumah_tangga: idx % 2 === 0 ? 'hijab' : 'bun',
+      pekerja: 'short',
+      pelajar: 'cap',
+      bapak_ronda: 'peci',
+    };
+    const hw = headwearByRole[agent.role];
+    const rig = this.humanLib.buildHumanRig(
+      {
+        shirtColor: SHIRT_PALETTE[(idx * 2 + 1) % SHIRT_PALETTE.length],
+        pantsColor: PANTS_PALETTE[idx % PANTS_PALETTE.length],
+        skinColor: SKIN_PALETTE[idx % SKIN_PALETTE.length],
+        headwear: hw,
+        headwearColor: hw === 'hijab' ? HIJAB_PALETTE[idx % HIJAB_PALETTE.length] : HAIR_PALETTE[idx % HAIR_PALETTE.length],
+        hasMustache: agent.role === 'bapak_ronda',
+      },
+      this.mats,
+    );
+    rig.group.name = `resident_${agent.homeId}`;
+
+    const hitbox = new THREE.Mesh(this.mats.cyl(0.66, 0.66, 2.15, 8), this.sharedHitboxMat);
+    hitbox.position.y = 1.08;
+    hitbox.visible = false;
+    rig.group.add(hitbox);
+
+    const anchor = homeSystem.getSmartObjectAnchor(agent.homeId, 'BEDROOM_BED');
+    const initPos = anchor ? anchor.pos.clone() : new THREE.Vector3(agent.position.x, 0.2, agent.position.z);
+    rig.group.position.copy(initPos);
+    const animator = this.humanLib.createAnimator(rig, 'lie_sleep', idx * 0.45);
+    this.residentGroup.add(rig.group);
+
+    return {
+      agentId: agent.id,
+      homeId: agent.homeId,
+      rig,
+      animator,
+      hitbox,
+      curPos: initPos,
+      bubblePos: initPos.clone(),
+      rotY: anchor?.yaw ?? 0,
+      roamPhase: idx * 1.1,
+      boughtFood: false,
+    };
   }
 
   public getPengamenTarget(): {
@@ -961,8 +1278,10 @@ export class DistrictCharacters {
   ) {
     this.currentPropertyStage = state.propertyStage;
 
-    // 1. Place Si Juragan behind the active Gerobak / Warung / Ruko Warkop counter!
-    if (juraganSlot) {
+    // 1. Place Si Juragan behind counter (hidden during Stage 0 mobileCartMode since Chibi Avatar IS the seller!)
+    const hideStaticJuragan = Boolean(state.mobileCartMode && state.propertyStage === 0);
+    this.juraganRig.group.visible = !hideStaticJuragan;
+    if (juraganSlot && !hideStaticJuragan) {
       this.juraganRig.group.position.copy(juraganSlot);
       this.juraganRig.group.rotation.y = 0;
     }
@@ -1111,10 +1430,22 @@ export class DistrictCharacters {
    * Customers walk calmly with AnimationMixer crossFadeTo(), carry food/cups while being served,
    * bargain/react impatiently, and wear diverse Nusantara casual looks.
    */
-  public syncActiveOrders(orders: ActiveCustomerOrder[], queueAnchors: THREE.Vector3[]) {
+  public syncActiveOrders(
+    orders: ActiveCustomerOrder[],
+    queueAnchors: THREE.Vector3[],
+    options?: {
+      mobileCartPos?: THREE.Vector3 | null;
+      residentOrderIds?: ReadonlySet<string>;
+    },
+  ) {
     const activeIds = this.activeOrderIdsScratch;
     activeIds.clear();
-    for (let i = 0; i < orders.length; i++) activeIds.add(orders[i].id);
+    const residentIds = options?.residentOrderIds;
+    for (let i = 0; i < orders.length; i++) {
+      if (!residentIds?.has(orders[i].id)) {
+        activeIds.add(orders[i].id);
+      }
+    }
 
     const shirtColors = ['#E76F51', '#2A9D8F', '#2563EB', '#7C3AED', '#DB2777', '#D97706'];
     const headwearOptions: HeadwearKind[] = ['short', 'hijab', 'cap', 'ponytail', 'bun', 'short'];
@@ -1131,12 +1462,25 @@ export class DistrictCharacters {
       }
     }
 
+    const cartPos = options?.mobileCartPos ?? null;
     for (let oi = 0; oi < orders.length; oi++) {
       const ord = orders[oi];
-      const anchor = queueAnchors[ord.slotIndex % Math.max(1, queueAnchors.length)];
-      const anchorX = anchor ? anchor.x : 1.5;
-      const anchorY = anchor ? anchor.y : SPATIAL.plazaSurfaceY;
-      const anchorZ = anchor ? anchor.z : 2.5;
+      if (residentIds?.has(ord.id)) continue;
+
+      let anchorX: number;
+      let anchorY: number;
+      let anchorZ: number;
+      if (cartPos) {
+        const ang = ((ord.slotIndex % 4) - 1.5) * 0.72;
+        anchorX = cartPos.x + Math.sin(ang) * 1.75;
+        anchorZ = cartPos.z + Math.cos(ang) * 1.75;
+        anchorY = getSurfaceHeight(anchorX, anchorZ, this.currentPropertyStage);
+      } else {
+        const anchor = queueAnchors[ord.slotIndex % Math.max(1, queueAnchors.length)];
+        anchorX = anchor ? anchor.x : 1.5;
+        anchorY = anchor ? anchor.y : SPATIAL.plazaSurfaceY;
+        anchorZ = anchor ? anchor.z : 2.5;
+      }
       let slot = this.queueActors.get(ord.id);
       if (!slot) {
         queueChanged = true;
@@ -1160,9 +1504,9 @@ export class DistrictCharacters {
         hitbox.position.y = 1.08;
         rig.group.add(hitbox);
 
-        // Spawn cleanly on north sidewalk so customer walks calmly up to the counter!
-        const startX = anchorX + (ord.slotIndex % 2 === 0 ? -2.4 : 2.4);
-        const startZ = SPATIAL.northSidewalkZ;
+        // Spawn calmly nearby (around cart in mobile mode, or north sidewalk in stationary mode)
+        const startX = anchorX + (ord.slotIndex % 2 === 0 ? -2.8 : 2.8);
+        const startZ = cartPos ? anchorZ + (ord.slotIndex % 2 === 0 ? 1.8 : -1.8) : SPATIAL.northSidewalkZ;
         const startY = getSurfaceHeight(startX, startZ, this.currentPropertyStage);
         const startPos = new THREE.Vector3(startX, startY, startZ);
         rig.group.position.copy(startPos);
@@ -1924,7 +2268,7 @@ export class DistrictCharacters {
         ro.cooldown = lifeTier >= 1 ? 12 : 22;
         this.worldSim.set_parked_obstacle(0, false, 0, 0, 1, 0.4);
       }
-    } else if (hasStock) {
+    } else if (hasStock && this.rushOrdersEnabled) {
       ro.cooldown -= clampedDt;
       if (ro.cooldown <= 0) {
         const isVip = lifeTier >= 1 && Math.random() < 0.28;
@@ -1949,6 +2293,9 @@ export class DistrictCharacters {
     for (const c of this.crewActors) c.animator.dispose();
     for (const d of this.dinerActors) d.animator.dispose();
     for (const a of this.ambientActors) a.animator.dispose();
+    for (const r of this.residentActors.values()) r.animator.dispose();
+    this.residentActors.clear();
+    this.residentHitboxes.length = 0;
     for (const n of this.storyNpcs) n.animator.dispose();
     this.pengamenAnimator?.dispose();
 

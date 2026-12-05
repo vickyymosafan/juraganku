@@ -59,6 +59,13 @@
           </div>
         </div>
 
+        <!-- Grounded Wake-Up / Door Fade Curtain (fades 3D canvas without occluding HUD!) -->
+        <div
+          id="scene-fade-curtain"
+          class="pointer-events-none fixed inset-0 z-[12] bg-[#080d12] opacity-0 transition-opacity duration-500"
+          aria-hidden="true"
+        ></div>
+
         <!-- Offline Banner -->
         <div
           id="offline-banner"
@@ -115,7 +122,7 @@
                 aria-label="Info usaha dan level"
               >
                 <span class="signboard-row flex items-center gap-1.5">
-                  <span id="hud-biz-name" class="signboard-name font-[var(--font-display)] text-[0.84rem] font-bold leading-tight whitespace-nowrap text-[var(--ink)] max-[860px]:text-[0.78rem] mobile:text-[0.75rem] compact:text-[0.7rem]">Warung Kalibaru</span>
+                  <span id="hud-biz-name" class="signboard-name font-[var(--font-display)] text-[0.84rem] font-bold leading-tight whitespace-nowrap text-[var(--ink)] max-[860px]:text-[0.78rem] mobile:text-[0.75rem] compact:text-[0.7rem]">Gerobak Kalibaru</span>
                   <span id="hud-level" class="signboard-lv shrink-0 rounded-md bg-[var(--emerald)] px-1.5 py-0.5 font-mono text-[0.72rem] font-bold text-white compact:px-[5px] compact:py-[1px] compact:text-[0.7rem]">Lv 1</span>
                 </span>
                 <span class="xp-bar block h-1 min-w-[78px] overflow-hidden rounded-full bg-[var(--paper-warm)] mobile:min-w-[64px]" aria-hidden="true">
@@ -147,6 +154,33 @@
                 </button>
 
                 <div
+                  id="hud-stock-pill"
+                  role="status"
+                  class="chip-pill inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 font-mono text-[0.76rem] font-bold whitespace-nowrap text-[var(--ink)] shadow-[var(--shadow-card)] mobile:min-h-9 mobile:px-2 mobile:py-[5px] mobile:text-[0.72rem]"
+                  title="Sisa stok barang dagangan di gerobak"
+                  aria-label="Stok gerobak"
+                >
+                  <span aria-hidden="true">📦</span>
+                  <span id="hud-stock-count">0</span>
+                </div>
+
+                <div
+                  id="hud-stamina-wrap"
+                  role="progressbar"
+                  aria-valuemin="0"
+                  aria-valuemax="100"
+                  aria-valuenow="100"
+                  class="chip-pill inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[0.74rem] font-bold whitespace-nowrap text-[var(--ink)] shadow-[var(--shadow-card)] max-[520px]:hidden"
+                  title="Stamina mendorong gerobak (berhenti sejenak untuk memulihkan)"
+                  aria-label="Stamina dorong gerobak"
+                >
+                  <span aria-hidden="true">⚡</span>
+                  <span class="block h-1.5 w-11 overflow-hidden rounded-full bg-[var(--paper-warm)]" aria-hidden="true">
+                    <span id="hud-stamina-fill" class="block h-full rounded-full bg-emerald-500 transition-[width] duration-150" style="width: 100%"></span>
+                  </span>
+                </div>
+
+                <div
                   class="day-clock inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 font-mono text-[0.78rem] font-bold whitespace-nowrap text-[var(--ink)] shadow-[var(--shadow-card)] max-[860px]:px-2 max-[860px]:py-[5px] max-[860px]:text-[0.74rem] mobile:min-h-9 mobile:px-2 mobile:py-[5px] mobile:text-[0.74rem]"
                   id="hud-clock-wrap"
                   title="Waktu Distrik Kalibaru"
@@ -154,8 +188,17 @@
                   <span id="hud-weather-icon" class="weather-icon" aria-hidden="true">☀️</span>
                   <span id="hud-date" class="hud-date mobile:hidden">H1</span>
                   <span class="clock-sep mobile:hidden" aria-hidden="true">·</span>
-                  <span id="hud-clock" class="day-clock-time">07:00</span>
+                  <span id="hud-clock" class="day-clock-time">06:00</span>
                 </div>
+
+                <span
+                  id="hud-zone-pill"
+                  class="inline-flex min-h-[30px] shrink-0 items-center gap-1 rounded-full border border-[var(--emerald)]/35 bg-[var(--emerald-soft)] px-2.5 py-0.5 text-[0.72rem] font-extrabold whitespace-nowrap text-[var(--emerald-ink)] max-[1024px]:hidden"
+                  title="Zona Distrik Kalibaru saat ini"
+                >
+                  <span aria-hidden="true">📍</span>
+                  <span id="hud-zone-label">Rumah</span>
+                </span>
 
                 <span
                   id="hud-presence-pill"
@@ -267,14 +310,24 @@
                   <span id="quest-chapter-pill" class="quest-chapter-pill shrink-0 rounded-md bg-[var(--emerald)] px-[7px] py-[2px] font-mono text-[0.7rem] font-extrabold text-white">Awal</span>
                   <strong id="quest-chapter-title" class="quest-chapter-title font-[var(--font-display)] text-[0.85rem] leading-[1.2] text-balance text-[var(--ink)]">Warung Samping Rumah</strong>
                 </div>
-                <button
-                  type="button"
-                  id="btn-quest-toggle"
-                  class="quest-toggle grid min-w-[26px] min-h-[26px] shrink-0 cursor-pointer place-items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] font-extrabold text-[var(--ink)] pointer-coarse:min-w-10 pointer-coarse:min-h-10"
-                  aria-expanded="true"
-                  aria-controls="quest-body"
-                  aria-label="Perkecil atau tampilkan target"
-                >▾</button>
+                <div class="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    id="btn-quest-hide"
+                    class="quest-toggle grid min-w-[26px] min-h-[26px] shrink-0 cursor-pointer place-items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[0.72rem] font-extrabold text-[var(--ink-muted)] hover:border-[var(--emerald)] hover:text-[var(--ink)] pointer-coarse:min-w-10 pointer-coarse:min-h-10"
+                    title="Sembunyikan panduan objektif (bisa dibuka lagi dari Menu)"
+                    aria-label="Sembunyikan panduan objektif"
+                    hidden
+                  >✕</button>
+                  <button
+                    type="button"
+                    id="btn-quest-toggle"
+                    class="quest-toggle grid min-w-[26px] min-h-[26px] shrink-0 cursor-pointer place-items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] font-extrabold text-[var(--ink)] pointer-coarse:min-w-10 pointer-coarse:min-h-10"
+                    aria-expanded="true"
+                    aria-controls="quest-body"
+                    aria-label="Perkecil atau tampilkan target"
+                  >▾</button>
+                </div>
               </div>
               <div id="quest-body" class="quest-body mt-2">
                 <div class="quest-next-card flex flex-col gap-1.5 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-2">
@@ -614,6 +667,63 @@
           <button type="button" id="map-switcher-close" class="panel-close grid min-w-8 min-h-8 shrink-0 cursor-pointer place-items-center rounded-full border border-white/25 bg-white/15 font-extrabold text-white transition hover:bg-white/25 mobile:min-w-11 mobile:min-h-11 pointer-coarse:min-w-10 pointer-coarse:min-h-10" aria-label="Tutup pemilih peta">✕</button>
         </div>
         <div id="map-switcher-list" class="panel-body @container flex-1 select-text overflow-y-auto overscroll-contain [scrollbar-gutter:stable] px-[18px] pt-4 pb-5 mobile:px-3.5 mobile:pt-3.5 mobile:pb-5"></div>
+      </dialog>
+
+      <!-- Blueprint Map 1 v1.1: Daily Summary Modal (End-of-Day Closing & Rest) -->
+      <dialog
+        id="day-summary-dialog"
+        class="m-auto w-[min(480px,calc(100dvw-24px))] overflow-hidden rounded-[var(--radius-xl)] border-2 border-[var(--emerald)] bg-[var(--paper-solid)] p-0 text-[var(--ink)] shadow-[0_30px_70px_rgba(10,18,16,0.56)] backdrop:bg-slate-950/75 backdrop:backdrop-blur-xs open:flex open:flex-col"
+        closedby="none"
+        aria-labelledby="day-summary-title"
+      >
+        <div class="flex items-center justify-between gap-3 bg-gradient-to-br from-[#144335] to-[#1e6a53] px-[18px] py-4 text-white">
+          <div class="flex items-center gap-3">
+            <span class="text-[2rem] leading-none" aria-hidden="true">🌙</span>
+            <div>
+              <h1 id="day-summary-title" class="m-0 font-[var(--font-display)] text-[1.18rem] font-bold">Rekap Hari ke-1</h1>
+              <p id="day-summary-subtitle" class="m-0 text-xs text-emerald-100/90">Distrik Kalibaru · Istirahat Malam</p>
+            </div>
+          </div>
+          <span
+            id="day-summary-traffic"
+            class="rounded-full border border-amber-300/60 bg-amber-400/20 px-2.5 py-1 font-mono text-[0.72rem] font-extrabold text-amber-200"
+          >Sepi</span>
+        </div>
+        <div class="flex flex-col gap-3 p-[18px]">
+          <div class="grid grid-cols-2 gap-2.5">
+            <div class="flex flex-col gap-0.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-2.5">
+              <span class="text-[0.72rem] font-semibold text-[var(--ink-muted)]">Total Pelanggan</span>
+              <strong id="day-summary-customers" class="font-mono text-base font-extrabold text-[var(--ink)]">0 warga</strong>
+            </div>
+            <div class="flex flex-col gap-0.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-2.5">
+              <span class="text-[0.72rem] font-semibold text-[var(--ink-muted)]">Pendapatan Kotor</span>
+              <strong id="day-summary-revenue" class="font-mono text-base font-extrabold text-[var(--emerald-ink)]">Rp 0</strong>
+            </div>
+            <div class="flex flex-col gap-0.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-2.5">
+              <span class="text-[0.72rem] font-semibold text-[var(--ink-muted)]">Biaya Bahan</span>
+              <strong id="day-summary-cost" class="font-mono text-base font-extrabold text-[var(--amber-ink)]">Rp 0</strong>
+            </div>
+            <div class="flex flex-col gap-0.5 rounded-xl border border-[var(--emerald)]/40 bg-[var(--emerald-soft)] p-2.5">
+              <span class="text-[0.72rem] font-semibold text-[var(--emerald-ink)]">Laba Bersih</span>
+              <strong id="day-summary-profit" class="font-mono text-base font-extrabold text-[var(--emerald-ink)]">Rp 0</strong>
+            </div>
+          </div>
+          <div class="flex items-center justify-between gap-2 rounded-xl border border-[var(--amber)]/50 bg-[var(--amber-soft)] px-3 py-2.5">
+            <span class="text-xs font-bold text-[var(--amber-ink)]">💰 Kas Akhir Hari Ini</span>
+            <strong id="day-summary-cash" class="font-mono text-base font-extrabold text-[var(--ink)]">Rp 0</strong>
+          </div>
+          <p id="day-summary-note" class="m-0 text-xs leading-relaxed text-[var(--ink-muted)]">
+            Hari pertama memang pelan-pelan dulu. Istirahat yang cukup, besok pagi mulai lagi dari jam 06:00!
+          </p>
+          <button
+            type="button"
+            id="btn-day-summary-next"
+            class="btn btn-primary w-full justify-center py-2.5 text-sm font-extrabold"
+            autofocus
+          >
+            Tidur &amp; Mulai Hari Berikutnya 🌅
+          </button>
+        </div>
       </dialog>
 
       <!-- Toast Notifications Region -->

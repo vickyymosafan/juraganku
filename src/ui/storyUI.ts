@@ -1,4 +1,5 @@
 import { sfx, type DialoguePersona } from '../game/audio';
+import type { StoryMonologueEvent } from '../game/kalibaru/types';
 import type { GameStore } from '../game/store';
 import type { StoryChapter } from '../game/types';
 
@@ -35,30 +36,30 @@ export interface StoryCameraTarget {
 export const LIFE_STORY_BEATS: Record<LifeBeatId, LifeStoryBeatDef> = {
   rumah_warung_awal: {
     id: 'rumah_warung_awal',
-    badge: 'Rumah & Warung',
+    badge: 'Awal Gerobak Kalibaru',
     cameraFocus: 'gerobak',
     aliases: ['stage_0'],
     lines: [
       {
+        speaker: 'Juragan Muda',
+        role: 'Perintis Kalibaru',
+        emoji: '🌅',
+        persona: 'player',
+        text: 'Pagi di Distrik Kalibaru. Gerobak sederhana sudah terparkir di halaman—waktunya siapkan bahan di meja dapur lalu mulai dorong keliling gang!',
+      },
+      {
         speaker: 'Pak Harjo',
         role: 'Tetangga Depan Gang',
         emoji: '👴',
         persona: 'npc',
-        text: 'Pagi Nak! Alhamdulillah warung kecil di samping rumahmu sudah buka. Mulai dari kopi tubruk, gorengan, dan sembako eceran dulu ya!',
+        text: 'Semangat Nak! Dorong gerobakmu pelan-pelan masuk Kompleks Perumahan A & B, bunyikan penanda [Space] supaya warga di teras atau yang lagi nonton TV pada dengar!',
       },
       {
         speaker: 'Juragan Muda',
-        role: 'Pemilik Rumah & Warung',
-        emoji: '🧑',
+        role: 'Perintis Kalibaru',
+        emoji: '🛒',
         persona: 'player',
-        text: 'Siap Pak Harjo! Hari ini aku merintis dari nol, melayani warga dengan ramah sambil memutar modal warung sedikit demi sedikit.',
-      },
-      {
-        speaker: 'Pak Harjo',
-        role: 'Tetangga Depan Gang',
-        emoji: '👴',
-        persona: 'npc',
-        text: 'Dekati pelanggan yang mengantre lalu tekan [E] untuk melayani. Jangan lupa cek kulakan grosir, tawar-menawar, dan buku kasbon!',
+        text: 'Siap Pak Harjo! Pelan-pelan yang penting warga kenal dulu. Sore nanti pulang parkir gerobak dan istirahat untuk besok.',
       },
     ],
   },
@@ -301,6 +302,38 @@ export class StoryUIController {
     const def = LIFE_STORY_BEATS[beatId as LifeBeatId];
     if (!def) return false;
     return def.aliases.some((alias) => seen.includes(alias));
+  }
+
+  /**
+   * Plays a grounded single-beat or multi-line Blueprint Map 1 v1.1 monologue
+   * without hijacking the player's TPP camera.
+   */
+  public playMonologue(event: StoryMonologueEvent): void {
+    const def: LifeStoryBeatDef = {
+      id: 'rumah_warung_awal',
+      badge: event.badge,
+      cameraFocus: 'gerobak',
+      aliases: [],
+      lines: [
+        {
+          speaker: event.speaker,
+          role: event.role,
+          emoji: event.emoji,
+          persona: event.speaker === 'Juragan Muda' ? 'player' : 'narrator',
+          text: event.text,
+        },
+      ],
+    };
+    this.activeLegacyChapter = null;
+    this.activeBeat = def;
+    this.lineIndex = 0;
+    this.renderLine();
+    if (this.overlayEl) {
+      this.overlayEl.hidden = false;
+    }
+    if (typeof document !== 'undefined') {
+      document.querySelector('.scene-shell')?.classList.add('is-cutscene-open');
+    }
   }
 
   public playBeat(beatId: LifeBeatId | string, force = false): boolean {

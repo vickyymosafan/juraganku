@@ -14,12 +14,15 @@ export class WasmGameStore {
     buy_or_apply_theme(theme_id: string): boolean;
     buyout_cart(): boolean;
     can_take_consignment(): boolean;
+    cancel_order_lost(order_id: string): boolean;
     claim_mission(mission_id: string): boolean;
     collect_kasbon(entry_id: string): boolean;
+    complete_morning_prep(): number;
     dev_set_cash(amount: number): void;
     dev_set_unlimited_cash(enabled: boolean): void;
     export_state_json(): string;
     finish_day(): void;
+    finish_day_with_traffic_json(next_traffic_state: string, next_consecutive_slow: number): string;
     get_claimable_missions_count(): number;
     get_combo_multiplier(): number;
     get_daily_bills_breakdown_json(): string;
@@ -64,6 +67,9 @@ export class WasmGameStore {
     set_plot_price(plot_id: string, mult: number): boolean;
     set_product_price(product_id: string, price: number): void;
     set_session_paused(paused: boolean): void;
+    set_stamina(val: number): void;
+    set_work_state(next_state: string): void;
+    spawn_cart_customer_json(customer_name: string, customer_type: string, max_concurrent: number, is_regular: boolean): string;
     spawn_pengamen(): void;
     /**
      * Zero-copy 60Hz tick. Returns dirty bitmask:
@@ -163,12 +169,15 @@ export interface InitOutput {
     readonly wasmgamestore_buy_or_apply_theme: (a: number, b: number, c: number) => number;
     readonly wasmgamestore_buyout_cart: (a: number) => number;
     readonly wasmgamestore_can_take_consignment: (a: number) => number;
+    readonly wasmgamestore_cancel_order_lost: (a: number, b: number, c: number) => number;
     readonly wasmgamestore_claim_mission: (a: number, b: number, c: number) => number;
     readonly wasmgamestore_collect_kasbon: (a: number, b: number, c: number) => number;
+    readonly wasmgamestore_complete_morning_prep: (a: number) => number;
     readonly wasmgamestore_dev_set_cash: (a: number, b: number) => void;
     readonly wasmgamestore_dev_set_unlimited_cash: (a: number, b: number) => void;
     readonly wasmgamestore_export_state_json: (a: number) => [number, number];
     readonly wasmgamestore_finish_day: (a: number) => void;
+    readonly wasmgamestore_finish_day_with_traffic_json: (a: number, b: number, c: number, d: number) => [number, number];
     readonly wasmgamestore_get_claimable_missions_count: (a: number) => number;
     readonly wasmgamestore_get_combo_multiplier: (a: number) => number;
     readonly wasmgamestore_get_daily_bills_breakdown_json: (a: number) => [number, number];
@@ -213,6 +222,9 @@ export interface InitOutput {
     readonly wasmgamestore_set_plot_price: (a: number, b: number, c: number, d: number) => number;
     readonly wasmgamestore_set_product_price: (a: number, b: number, c: number, d: number) => void;
     readonly wasmgamestore_set_session_paused: (a: number, b: number) => void;
+    readonly wasmgamestore_set_stamina: (a: number, b: number) => void;
+    readonly wasmgamestore_set_work_state: (a: number, b: number, c: number) => void;
+    readonly wasmgamestore_spawn_cart_customer_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
     readonly wasmgamestore_spawn_pengamen: (a: number) => void;
     readonly wasmgamestore_step_fast: (a: number, b: number) => number;
     readonly wasmgamestore_take_consignment_pack: (a: number) => number;

@@ -1,0 +1,168 @@
+{
+  "map_id": "map_01_kalibaru",
+  "map_name": "Distrik Kalibaru",
+  "starting_spawn": {
+    "scene": "house_interior",
+    "spawn_point": "bedroom_bed",
+    "initial_state": "BEDROOM_WAKEUP",
+    "start_time": "06:00",
+    "end_time": "18:00",
+    "start_hour": 6.0,
+    "closing_hour": 17.0,
+    "end_hour": 18.0
+  },
+  "cart_config": {
+    "home_parking_point": "house_yard_slot_01",
+    "home_parking_coords": { "x": 2.1, "y": 0.14, "z": 1.8 },
+    "push_speed_multiplier": 0.7,
+    "exhausted_speed_multiplier": 0.45,
+    "bell_sound_radius": 10.5,
+    "bell_cooldown_sec": 4.0,
+    "customer_cancel_distance": 10.0,
+    "stamina_drain_per_sec": 1.2,
+    "stamina_recover_per_sec": 3.5,
+    "grab_max_distance": 2.4,
+    "home_park_radius": 3.0
+  },
+  "npc_home_routine_config": {
+    "smart_objects": [
+      "FRONT_DOOR",
+      "LIVING_ROOM_SOFA_TV",
+      "BEDROOM_BED",
+      "PORCH_CHAIR",
+      "DINING_TABLE",
+      "REST_SPOT"
+    ],
+    "bell_response_modifiers": {
+      "LOUNGING_PORCH": 1.3,
+      "WATCHING_TV": 1.15,
+      "RESTING_HOME": 1.0,
+      "HOME_IDLE": 0.9,
+      "OUTSIDE_ROAM": 1.0,
+      "WAKE_UP": 0.2,
+      "EATING": 0.1,
+      "SLEEPING": 0.0,
+      "NAP": 0.0
+    },
+    "post_purchase_behavior": {
+      "return_home_chance": 0.85,
+      "preferred_next_states": ["EATING", "WATCHING_TV"]
+    },
+    "interior_culling": {
+      "cutaway_enter_distance": 14.0,
+      "cutaway_exit_distance": 16.5,
+      "render_enter_distance": 18.0,
+      "render_exit_distance": 20.5
+    }
+  },
+  "daily_traffic_profiles": {
+    "SLOW": {
+      "spawn_multiplier": 0.6,
+      "street_interest_chance": 0.25,
+      "house_exit_chance": 0.15,
+      "morning_hint_text": "Pagi ini jalanan Kalibaru terlihat agak sepi."
+    },
+    "MODERATE": {
+      "spawn_multiplier": 1.0,
+      "street_interest_chance": 0.45,
+      "house_exit_chance": 0.35,
+      "morning_hint_text": "Cuaca cerah, warga mulai beraktivitas seperti biasa."
+    },
+    "BUSY": {
+      "spawn_multiplier": 1.5,
+      "street_interest_chance": 0.70,
+      "house_exit_chance": 0.55,
+      "morning_hint_text": "Suasana kompleks ramai banget pagi ini, saatnya keliling!"
+    }
+  },
+  "progression_rules": [
+    {
+      "day_range": [1, 1],
+      "forced_profile": "SLOW",
+      "max_daily_customers": 6,
+      "max_concurrent_queue": 2,
+      "regular_customers_enabled": false,
+      "story_flags": ["tutorial_wakeup", "tutorial_prep", "tutorial_push_cart", "tutorial_bell"]
+    },
+    {
+      "day_range": [2, 3],
+      "weights": { "SLOW": 0.45, "MODERATE": 0.55, "BUSY": 0.0 },
+      "max_daily_customers": 10,
+      "max_concurrent_queue": 2,
+      "max_consecutive_slow_days": 1,
+      "regular_customers_enabled": false
+    },
+    {
+      "day_range": [4, 7],
+      "weights": { "SLOW": 0.25, "MODERATE": 0.50, "BUSY": 0.25 },
+      "max_daily_customers": 18,
+      "max_concurrent_queue": 3,
+      "max_consecutive_slow_days": 1,
+      "regular_customers_enabled": true
+    },
+    {
+      "day_range": [8, 9999],
+      "weights": { "SLOW": 0.20, "MODERATE": 0.45, "BUSY": 0.35 },
+      "max_daily_customers": 28,
+      "max_concurrent_queue": 4,
+      "max_consecutive_slow_days": 1,
+      "regular_customers_enabled": true
+    }
+  ],
+  "zones": [
+    {
+      "id": "zona_0_rumah",
+      "name": "Rumah Pemain",
+      "shortLabel": "Zona 0 · Rumah",
+      "surface": "dirt",
+      "trafficMultiplier": 0.0,
+      "peakHours": [[6.0, 7.0], [17.0, 18.5]],
+      "bounds": { "minX": -6.2, "maxX": 6.2, "minZ": -5.2, "maxZ": 4.4 }
+    },
+    {
+      "id": "zona_2_kompleks_a",
+      "name": "Kompleks Perumahan A",
+      "shortLabel": "Zona 2 · Kompleks A",
+      "surface": "paving",
+      "trafficMultiplier": 1.25,
+      "peakHours": [[9.0, 11.5], [15.0, 17.0]],
+      "bounds": { "minX": -42.0, "maxX": 0.0, "minZ": -32.0, "maxZ": -20.5 }
+    },
+    {
+      "id": "zona_2_kompleks_b",
+      "name": "Kompleks Perumahan B",
+      "shortLabel": "Zona 2 · Kompleks B",
+      "surface": "paving",
+      "trafficMultiplier": 1.25,
+      "peakHours": [[9.0, 11.5], [15.0, 17.0]],
+      "bounds": { "minX": 0.0, "maxX": 42.0, "minZ": -32.0, "maxZ": -20.5 }
+    },
+    {
+      "id": "zona_3_pos_ronda_taman",
+      "name": "Pos Ronda & Taman",
+      "shortLabel": "Zona 3 · Pos Ronda",
+      "surface": "paving",
+      "trafficMultiplier": 1.15,
+      "peakHours": [[11.5, 14.0], [16.0, 17.5]],
+      "bounds": { "minX": 22.5, "maxX": 44.0, "minZ": -20.5, "maxZ": 6.5 }
+    },
+    {
+      "id": "zona_4_ruko_sekolah",
+      "name": "Area Ruko & Dekat Sekolah",
+      "shortLabel": "Zona 4 · Ruko/Sekolah",
+      "surface": "asphalt",
+      "trafficMultiplier": 1.4,
+      "peakHours": [[12.0, 14.0]],
+      "bounds": { "minX": -44.0, "maxX": -22.5, "minZ": -20.5, "maxZ": 6.5 }
+    },
+    {
+      "id": "zona_1_gang_utama",
+      "name": "Gang Awal & Jalan Utama",
+      "shortLabel": "Zona 1 · Jalan Utama",
+      "surface": "asphalt",
+      "trafficMultiplier": 0.8,
+      "peakHours": [[7.0, 9.0]],
+      "bounds": { "minX": -44.0, "maxX": 44.0, "minZ": -20.5, "maxZ": 30.0 }
+    }
+  ]
+}

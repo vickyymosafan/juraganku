@@ -16,8 +16,9 @@ import type {
   WorldSaleBurst,
 } from './types';
 
-export const SAVE_KEY = 'juragan_kawasan_3d_save_v2';
-export const SAVE_BACKUP_KEY = 'juragan_kawasan_3d_save_v2_backup';
+export const SAVE_KEY = 'juragan_kawasan_3d_save_v3';
+export const SAVE_BACKUP_KEY = 'juragan_kawasan_3d_save_v3_backup';
+const LEGACY_V2_SAVE_KEY = 'juragan_kawasan_3d_save_v2';
 
 const LIFE_STAGES_BY_TIER: readonly LifeStage[] = [
   'rumah_warung_awal',
@@ -81,6 +82,19 @@ function readValidSaveString(): string | null {
     } catch {
       // Try backup key if primary save is corrupted
     }
+  }
+  // Safe v2 migration ONLY for progressed players (propertyStage >= 1);
+  // fresh or Stage 0 saves start cleanly on Blueprint v1.1 Day 1 06:00 Bedroom!
+  try {
+    const legacy = localStorage.getItem(LEGACY_V2_SAVE_KEY);
+    if (legacy && legacy.length >= 20) {
+      const parsed = JSON.parse(legacy) as Partial<GameState>;
+      if (parsed && typeof parsed.propertyStage === 'number' && parsed.propertyStage >= 1) {
+        return legacy;
+      }
+    }
+  } catch {
+    // Ignore malformed legacy saves
   }
   return null;
 }
@@ -254,6 +268,7 @@ export class GameStore {
     try {
       localStorage.removeItem(SAVE_KEY);
       localStorage.removeItem(SAVE_BACKUP_KEY);
+      localStorage.removeItem(LEGACY_V2_SAVE_KEY);
     } catch {
       // Ignore storage errors
     }
@@ -262,6 +277,87 @@ export class GameStore {
     this.wasm.reset_game();
     this.flushSync(true);
     this.save();
+  }
+
+  public setWorkState(nextState: string) {
+    this.wasm.set_work_state(nextState);
+    this.flushSync(true);
+  }
+
+  public setStamina(val: number) {
+    this.wasm.set_stamina(val);
+    this.state.stamina = Math.max(0, Math.min(100, val));
+  }
+
+  public completeMorningPrep(): number {
+    const total = this.wasm.complete_morning_prep();
+    this.flushSync(true);
+    this.save();
+    return total;
+  }
+
+  public spawnCartCustomer(
+    customerName: string,
+    customerType: 'warga' | 'mahasiswa' | 'ojol' | 'vip',
+    maxConcurrent: number,
+    isRegular: boolean,
+  ): ActiveCustomerOrder | null {
+    const raw = this.wasm.spawn_cart_customer_json(customerName, customerType, maxConcurrent, isRegular);
+    const parsed = JSON.parse(raw) as ActiveCustomerOrder | null;
+    if (parsed) {
+      this.flushSync(true);
+    }
+    return parsed;
+  }
+
+  public cancelOrderLost(orderId: string): boolean {
+    const ok = this.wasm.cancel_order_lost(orderId);
+    if (ok) this.flushSync(true);
+    return ok;
+  }
+
+  public finishDayWithTraffic(
+    nextTrafficState: 'SLOW' | 'MODERATE' | 'BUSY',
+    nextConsecutiveSlow: number,
+  ): {
+    day: number;
+    month: number;
+    trafficState: 'SLOW' | 'MODERATE' | 'BUSY';
+    customersServed: number;
+    customersMissed: number;
+    grossRevenue: number;
+    materialCost: number;
+    upkeepCost: number;
+    netProfit: number;
+    endingCash: number;
+  } {
+    const raw = this.wasm.finish_day_with_traffic_json(nextTrafficState, nextConsecutiveSlow);
+    const summary = JSON.parse(raw) as {
+      day: number;
+      month: number;
+      trafficState: 'SLOW' | 'MODERATE' | 'BUSY';
+      customersServed: number;
+      customersMissed: number;
+      grossRevenue: number;
+      materialCost: number;
+      upkeepCost: number;
+      netProfit: number;
+      endingCash: number;
+    };
+    this.flushSync(true);
+    this.save();
+    return summary;
+  }
+
+  public getTotalSellableStock(): number {
+    let total = 0;
+    for (const p of PRODUCTS) {
+      const st = this.state.stalls[p.stallId];
+      if (!st?.unlocked || p.minStage > this.state.propertyStage) continue;
+      const ps = this.state.products[p.id];
+      if (ps) total += ps.stock + ps.consignedStock;
+    }
+    return total;
   }
 
   public setSessionPaused(paused: boolean) {
@@ -518,6 +614,10 @@ export class GameStore {
       this.state.propertyStage = tel[17] as GameState['propertyStage'];
       const wCode = Math.round(tel[18]);
       this.state.weather = wCode === 0 ? 'sunny' : wCode === 1 ? 'cloudy' : wCode === 2 ? 'rain' : 'hot';
+      if (tel.length >= 22) {
+        this.state.stamina = tel[20];
+        this.state.todayCustomersServed = Math.round(tel[21]);
+      }
 
       if ((flags & 2) !== 0) {
         this.state.activeOrders = JSON.parse(this.wasm.take_orders_json()) as ActiveCustomerOrder[];

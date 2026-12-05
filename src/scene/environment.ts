@@ -119,11 +119,42 @@ export function buildDistrictEnvironment(scene: THREE.Scene, mats: MaterialLibra
     { receiveShadow: true },
   );
 
-  // Northern Neighborhood Connector Avenue (z = -24.8 connecting West & East roads behind plots!)
-  const northLane = new THREE.Mesh(mats.box(134, 0.076, 4.0), mats.matAsphaltSide);
-  northLane.position.set(0, 0.038, -24.8);
+  // Northern Kompleks Perumahan A & B Paved Avenue (z = -24.8 — distinct paving block texture!)
+  const northLane = new THREE.Mesh(mats.box(134, 0.082, 4.6), mats.matCobble);
+  northLane.position.set(0, 0.041, -24.8);
   northLane.receiveShadow = true;
   group.add(northLane);
+
+  // Zona 3 Landmark: Authentic Wooden Pos Ronda + Long Bench + Hanging Kentongan near Taman Warga
+  const posRonda = new THREE.Group();
+  posRonda.name = 'zona3_pos_ronda';
+  const posDeck = new THREE.Mesh(mats.box(3.4, 0.34, 2.6), mats.matWood);
+  posDeck.position.set(27.6, 0.17, 1.8);
+  posDeck.castShadow = true;
+  posDeck.receiveShadow = true;
+  for (const [px, pz] of [
+    [26.1, 0.7],
+    [29.1, 0.7],
+    [26.1, 2.9],
+    [29.1, 2.9],
+  ]) {
+    const post = new THREE.Mesh(mats.box(0.14, 2.35, 0.14), mats.matWoodDark);
+    post.position.set(px, 1.35, pz);
+    post.castShadow = true;
+    posRonda.add(post);
+  }
+  const posRoof = new THREE.Mesh(mats.box(4.1, 0.2, 3.2), mats.matTerracotta);
+  posRoof.position.set(27.6, 2.62, 1.8);
+  posRoof.castShadow = true;
+  const posSign = new THREE.Mesh(
+    mats.box(1.9, 0.38, 0.08),
+    mats.sign('pos_ronda_sign', 'POS RONDA RT 04', 'ZONA 3 · TAMAN KALIBARU', '#1E3A5F', '#FFFFFF', '#FDE047'),
+  );
+  posSign.position.set(27.6, 2.28, 3.08);
+  const kentongan = new THREE.Mesh(mats.cyl(0.08, 0.08, 0.62, 10), mats.matWoodDark);
+  kentongan.position.set(29.02, 1.68, 2.9);
+  posRonda.add(posDeck, posRoof, posSign, kentongan);
+  group.add(posRonda);
 
   // South Riverbank Road (Jl. Tepi Sungai Selatan — fronts all 6 southern neighborhood houses cleanly!)
   const southRiverRoad = new THREE.Mesh(mats.box(134, 0.078, 3.8), mats.matAsphaltSide);
@@ -265,16 +296,8 @@ export function buildDistrictEnvironment(scene: THREE.Scene, mats: MaterialLibra
   const { fountainJet } = buildTamanWarga(group, mats);
   fountainJet.userData.dynamic = true;
 
-  // ==================== 4. 14 VARIED INDONESIAN NEIGHBORHOOD HOUSES (4 ARCHETYPES!) ====================
+  // ==================== 4. NEIGHBORHOOD HOUSES (6 NORTH KOMPLEKS A & B HOMES BUILT BY NeighborhoodHomeSystem!) ====================
   const houses: HouseBlueprintSpec[] = [
-    // Permukiman Utara (North of Connector Avenue z = -24.8, facing South toward the road!)
-    { x: -34.0, z: -34.2, rotY: 0, archetype: 'indekos2lt', wallColor: '#F2E7D5', roofColor: '#B54B2E', accentColor: '#2E5B88' },
-    { x: -16.5, z: -34.0, rotY: 0, archetype: 'minimalis', wallColor: '#EFECE6', roofColor: '#3B4B5E', accentColor: '#1F5C4A' },
-    { x: -5.5, z: -34.5, rotY: 0, archetype: 'nusantara', wallColor: '#F5E6CC', roofColor: '#C15435', accentColor: '#7C4F32' },
-    { x: 5.5, z: -34.0, rotY: 0, archetype: 'indekos2lt', wallColor: '#E9EFEA', roofColor: '#9F4228', accentColor: '#3F6E4C' },
-    { x: 16.5, z: -34.4, rotY: 0, archetype: 'minimalis', wallColor: '#F6EDE0', roofColor: '#374759', accentColor: '#8B4530' },
-    { x: 35.0, z: -34.0, rotY: 0, archetype: 'nusantara', wallColor: '#F2E3CA', roofColor: '#B64C2C', accentColor: '#1F5C4A' },
-
     // Flanking Outer West & East Kios / Houses facing Main Street
     { x: -46.5, z: -2.0, rotY: 0, archetype: 'kios', wallColor: '#F4E8D4', roofColor: '#B84A2D', accentColor: '#1D6E96' },
     { x: 47.0, z: -2.0, rotY: 0, archetype: 'kios', wallColor: '#EEF2EA', roofColor: '#3C5266', accentColor: '#D97706' },

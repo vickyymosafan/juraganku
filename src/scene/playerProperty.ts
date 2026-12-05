@@ -20,8 +20,22 @@ const RUKO_DEPTH = 6.8;
 const sharedHitboxMat = new THREE.MeshBasicMaterial({ visible: false });
 sharedHitboxMat.userData.shared = true;
 
-export function getPlayerPropertyObstacleBox(stage: PropertyStage): AvatarObstacleBox {
+export function getPlayerPropertyObstacleBox(
+  stage: PropertyStage,
+  mobileCartMode = false,
+): AvatarObstacleBox {
   if (stage === 0) {
+    if (mobileCartMode) {
+      // Leave east yard parking bay (`house_yard_slot_01`) and porch door completely walkable!
+      return {
+        minX: -5.25,
+        maxX: -0.15,
+        minZ: -4.55,
+        maxZ: -0.25,
+        maxY: 3.4,
+        label: 'rumah_tinggal',
+      };
+    }
     return {
       minX: -5.3,
       maxX: 4.75,
@@ -220,230 +234,283 @@ export function rebuildPlayerProperty(
     );
     stageGroup.add(rumahGroup);
 
-    // 2. WARUNG KECIL DI SAMPING RUMAH (Right Attached: x in [-0.2, 4.6], z in [-3.2, 1.4])
-    const warungGroup = new THREE.Group();
-    warungGroup.name = 'warung_samping_rumah';
-    const warkopLv = state.stalls.warkop?.level ?? 1;
-    const upgradedLook = warkopLv >= 2 || state.lifeTier >= 1;
+    // 2. HALAMAN PARKIR GEROBAK KELILING (Stage 0 Blueprint v1.1) vs WARUNG SAMPING RUMAH
+    if (state.mobileCartMode) {
+      const yardGroup = new THREE.Group();
+      yardGroup.name = 'halaman_parkir_gerobak';
 
-    const warungPick: Interactive3DPick = {
-      kind: 'stall',
-      id: 'warkop',
-      label: `🏡 ${state.businessName}`,
-      sublabel: 'Warung Samping Rumah • Klik kelola stok, harga & upgrade',
-    };
+      const yardPad = new THREE.Mesh(mats.box(4.6, 0.14, 5.2), mats.matCobble);
+      yardPad.position.set(2.15, 0.07, 0.25);
+      yardPad.receiveShadow = true;
 
-    // Warung concrete floor slab & rear wall attached cleanly to house east wall
-    const warungFloor = new THREE.Mesh(mats.box(4.8, 0.18, 4.4), mats.matCeramicTile);
-    warungFloor.position.set(2.2, 0.09, -1.0);
-    warungFloor.receiveShadow = true;
-    const warungBackWall = new THREE.Mesh(mats.box(4.65, 2.55, 0.16), mats.matThemeWall);
-    warungBackWall.position.set(2.2, 1.44, -3.12);
-    warungBackWall.castShadow = true;
-    warungBackWall.receiveShadow = true;
-    warungGroup.add(warungFloor, warungBackWall);
+      // Painted parking slot marking (`house_yard_slot_01` at x: 2.1, z: 1.8)
+      const parkMark = new THREE.Mesh(
+        mats.plane(2.4, 2.8),
+        mats.sign('yard_cart_slot_mark', 'PARKIR GEROBAK', 'RUMAH PEMAIN', '#14533E', '#FFFFFF', '#FDE047'),
+      );
+      parkMark.rotation.x = -Math.PI / 2;
+      parkMark.position.set(2.1, 0.146, 1.8);
 
-    // Timber/steel awning support posts
-    addInstanced(
-      warungGroup,
-      mats.box(0.12, 2.65, 0.12),
-      mats.matWoodDark,
-      [
-        { pos: [4.42, 1.42, -3.05] },
-        { pos: [4.42, 1.42, 1.02] },
-        { pos: [2.15, 1.42, 1.02] },
-        { pos: [-0.08, 1.42, 1.02] },
-      ],
-      { castShadow: true },
-    );
+      // Simple open timber shelter roof behind parking slot (walkable courtyard!)
+      const backWall = new THREE.Mesh(mats.box(4.4, 2.35, 0.16), mats.matThemeWall);
+      backWall.position.set(2.15, 1.25, -2.25);
+      backWall.castShadow = true;
+      backWall.receiveShadow = true;
 
-    // Lean-to striped awning/spandek canopy roof + front valance
-    const awningMat = mats.awning(upgradedLook ? '#D97706' : '#E07A3F', '#FFF8EC');
-    const warungRoof = new THREE.Mesh(mats.box(5.05, 0.14, 4.55), awningMat);
-    warungRoof.position.set(2.2, 2.86, -0.85);
-    warungRoof.rotation.x = 0.14;
-    warungRoof.castShadow = true;
-    registerPick(warungRoof, warungPick);
-    const valance = new THREE.Mesh(mats.box(5.05, 0.24, 0.06), awningMat);
-    valance.position.set(2.2, 2.48, 1.38);
-    warungGroup.add(warungRoof, valance);
+      addInstanced(
+        yardGroup,
+        mats.box(0.11, 2.55, 0.11),
+        mats.matWoodDark,
+        [
+          { pos: [4.25, 1.32, -2.18] },
+          { pos: [4.25, 1.32, 0.35] },
+          { pos: [0.08, 1.32, 0.35] },
+        ],
+        { castShadow: true },
+      );
 
-    // Main service counter + counter top + invisible click hitbox
-    const counterBody = new THREE.Mesh(mats.box(3.85, 0.96, 0.86), mats.matWood);
-    counterBody.position.set(2.0, 0.66, 0.72);
-    counterBody.castShadow = true;
-    counterBody.receiveShadow = true;
-    registerPick(counterBody, warungPick);
-    const counterTop = new THREE.Mesh(mats.box(4.0, 0.1, 1.02), mats.matWoodDark);
-    counterTop.position.set(2.0, 1.18, 0.72);
-    counterTop.castShadow = true;
-    const counterHit = new THREE.Mesh(mats.box(4.4, 2.2, 1.4), sharedHitboxMat);
-    counterHit.position.set(2.0, 1.25, 0.72);
-    registerPick(counterHit, warungPick);
-    warungGroup.add(counterBody, counterTop, counterHit);
+      const shelterRoof = new THREE.Mesh(mats.box(4.7, 0.12, 3.1), mats.awning('#175C48', '#FFF8EC'));
+      shelterRoof.position.set(2.15, 2.66, -0.85);
+      shelterRoof.rotation.x = 0.12;
+      shelterRoof.castShadow = true;
 
-    // Glass Gorengan Etalase + Stock-Driven Gorengan Items
-    const etalaseGlass = new THREE.Mesh(mats.box(1.18, 0.64, 0.68), mats.matGlassClear);
-    etalaseGlass.position.set(1.1, 1.54, 0.72);
-    const etalaseTray = new THREE.Mesh(mats.box(1.08, 0.04, 0.58), mats.matChrome);
-    etalaseTray.position.set(1.1, 1.25, 0.72);
-    warungGroup.add(etalaseGlass, etalaseTray);
+      // Prep crate & water bucket near back wall
+      const prepCrate = new THREE.Mesh(mats.box(1.1, 0.56, 0.65), mats.matWood);
+      prepCrate.position.set(1.6, 0.42, -1.78);
+      prepCrate.castShadow = true;
 
-    const visibleGorengan = Math.max(2, Math.round(stockFillRatio * 9));
-    addInstanced(
-      warungGroup,
-      mats.sphere(0.09, 7, 6),
-      mats.solid('#E58E1A', 0.62),
-      Array.from({ length: visibleGorengan }, (_, i) => ({
-        pos: [
-          0.74 + (i % 3) * 0.34,
-          1.34 + Math.floor(i / 3) * 0.12,
-          0.62 + (i % 2) * 0.18,
-        ] as [number, number, number],
-        scale: [1.25, 0.6, 0.95] as [number, number, number],
-      })),
-    );
+      const houseBoard = new THREE.Mesh(
+        mats.box(2.7, 0.55, 0.12),
+        mats.sign('home_yard_sign', state.businessName, 'HALAMAN PARKIR GEROBAK', '#175C48', '#FFFFFF', '#FDE047', {
+          forceRefresh: true,
+        }),
+      );
+      houseBoard.position.set(2.15, 2.78, 0.58);
 
-    // Blue Termos Es + Spigot + Cup Stack + Iconic Blue Kaleng Krupuk
-    const termos = new THREE.Mesh(mats.cyl(0.24, 0.22, 0.56, 12), mats.solid('#0284C7', 0.32, 0.12));
-    termos.position.set(2.15, 1.5, 0.68);
-    termos.castShadow = true;
-    const termosLid = new THREE.Mesh(mats.cyl(0.26, 0.26, 0.08, 12), mats.matWhite);
-    termosLid.position.set(2.15, 1.8, 0.68);
-    const spigot = new THREE.Mesh(mats.cyl(0.025, 0.025, 0.12, 6), mats.matChrome);
-    spigot.rotation.x = Math.PI / 2;
-    spigot.position.set(2.15, 1.34, 0.92);
-    const cupStack = new THREE.Mesh(mats.cyl(0.08, 0.068, 0.34, 10), mats.matWhite);
-    cupStack.position.set(2.55, 1.39, 0.82);
+      yardGroup.add(yardPad, parkMark, backWall, shelterRoof, prepCrate, houseBoard);
+      stageGroup.add(yardGroup);
 
-    const krupukTin = new THREE.Mesh(mats.box(0.34, 0.4, 0.34), mats.solid('#0EA5E9', 0.36, 0.38));
-    krupukTin.position.set(3.25, 1.43, 0.68);
-    krupukTin.castShadow = true;
-    const krupukWindow = new THREE.Mesh(mats.cyl(0.1, 0.1, 0.04, 12), mats.solid('#FEF3C7', 0.7));
-    krupukWindow.rotation.x = Math.PI / 2;
-    krupukWindow.position.set(3.25, 1.43, 0.86);
-    const krupukCap = new THREE.Mesh(mats.cyl(0.11, 0.11, 0.06, 10), mats.matChrome);
-    krupukCap.position.set(3.25, 1.66, 0.68);
-    warungGroup.add(termos, termosLid, spigot, cupStack, krupukTin, krupukWindow, krupukCap);
+      stallPositions.set('warkop', new THREE.Vector3(2.1, 1.4, 1.8));
+      juraganSlot = new THREE.Vector3(-2.7, 0.16, 0.85);
+      queueAnchors.push(
+        new THREE.Vector3(0.45, 0.14, 2.6),
+        new THREE.Vector3(2.1, 0.14, 3.4),
+        new THREE.Vector3(3.4, 0.14, 2.6),
+      );
+    } else {
+      // 2b. Classic attached Warung Samping Rumah (if mobileCartMode is toggled off)
+      const warungGroup = new THREE.Group();
+      warungGroup.name = 'warung_samping_rumah';
+      const warkopLv = state.stalls.warkop?.level ?? 1;
+      const upgradedLook = warkopLv >= 2 || state.lifeTier >= 1;
 
-    // Sembako Display Shelf Behind Counter (beras, mie, minyak boxes scaled by stockFillRatio)
-    addInstanced(warungGroup, mats.box(2.8, 0.06, 0.42), mats.matWoodDark, [
-      { pos: [2.0, 0.9, -2.85] },
-      { pos: [2.0, 1.5, -2.85] },
-      { pos: [2.0, 2.1, -2.85] },
-    ]);
-    const visibleSembako = Math.max(3, Math.round(stockFillRatio * 9));
-    const sembakoCols = ['#DC2626', '#F59E0B', '#16A34A', '#2563EB', '#EA580C'];
-    addInstanced(
-      warungGroup,
-      mats.box(0.36, 0.3, 0.3),
-      mats.solid('#FFFFFF', 0.55),
-      Array.from({ length: visibleSembako }, (_, i) => ({
-        pos: [0.95 + (i % 5) * 0.52, 1.08 + Math.floor(i / 5) * 0.6, -2.84] as [number, number, number],
-        color: sembakoCols[i % sembakoCols.length],
-      })),
-    );
+      const warungPick: Interactive3DPick = {
+        kind: 'stall',
+        id: 'warkop',
+        label: `🏡 ${state.businessName}`,
+        sublabel: 'Warung Samping Rumah • Klik kelola stok, harga & upgrade',
+      };
 
-    // Hanging Colorful Kopi & Teh Sachet Curtain + Chalkboard Menu + Warm Hanging Lamp
-    const sachetLine = new THREE.Mesh(mats.plane(1.45, 0.54), mats.matSachetRack);
-    sachetLine.position.set(2.45, 2.24, 0.72);
-    const lampCord = new THREE.Mesh(mats.cyl(0.014, 0.014, 0.32, 6), mats.matRubber);
-    lampCord.position.set(1.85, 2.52, 0.72);
-    const lampBulb = new THREE.Mesh(mats.sphere(0.095, 8, 8), mats.matLampBulb);
-    lampBulb.position.set(1.85, 2.32, 0.72);
-    const menuChalk = new THREE.Mesh(
-      mats.box(1.5, 0.85, 0.08),
-      mats.sign('warung_menu_board', 'MENU HARIAN', 'KOPI • GORENGAN • MIE • SEMBAKO', '#1E293B', '#F8FAFC', '#FDE047'),
-    );
-    menuChalk.position.set(3.65, 1.95, -3.0);
-    warungGroup.add(sachetLine, lampCord, lampBulb, menuChalk);
+      const warungFloor = new THREE.Mesh(mats.box(4.8, 0.18, 4.4), mats.matCeramicTile);
+      warungFloor.position.set(2.2, 0.09, -1.0);
+      warungFloor.receiveShadow = true;
+      const warungBackWall = new THREE.Mesh(mats.box(4.65, 2.55, 0.16), mats.matThemeWall);
+      warungBackWall.position.set(2.2, 1.44, -3.12);
+      warungBackWall.castShadow = true;
+      warungBackWall.receiveShadow = true;
+      warungGroup.add(warungFloor, warungBackWall);
 
-    // Warung Signboard (state.businessName — Rumah & Warung awal milik sendiri)
-    const warungSign = new THREE.Mesh(
-      mats.box(3.35, 0.68, 0.14),
-      mats.sign(
-        'warung_rumah_sign',
-        state.businessName,
-        'KOPI • GORENGAN • MIE • SEMBAKO',
-        upgradedLook ? '#1F5C4A' : '#B45309',
-        '#FFFFFF',
-        '#FDE047',
-        { forceRefresh: true },
-      ),
-    );
-    warungSign.position.set(2.2, 2.94, 1.38);
-    warungSign.castShadow = true;
-    registerPick(warungSign, warungPick);
-    warungGroup.add(warungSign);
+      addInstanced(
+        warungGroup,
+        mats.box(0.12, 2.65, 0.12),
+        mats.matWoodDark,
+        [
+          { pos: [4.42, 1.42, -3.05] },
+          { pos: [4.42, 1.42, 1.02] },
+          { pos: [2.15, 1.42, 1.02] },
+          { pos: [-0.08, 1.42, 1.02] },
+        ],
+        { castShadow: true },
+      );
 
-    // Wooden Warung Bench & Small Table on Front Right Apron (exact sit_chill calibration!)
-    const benchTop = new THREE.Mesh(mats.box(1.65, 0.06, 0.38), mats.matWood);
-    benchTop.position.set(3.65, 0.51, 2.52);
-    benchTop.castShadow = true;
-    addInstanced(
-      warungGroup,
-      mats.box(0.08, 0.39, 0.32),
-      mats.matWoodDark,
-      [
-        { pos: [2.98, 0.31, 2.52] },
-        { pos: [4.32, 0.31, 2.52] },
-      ],
-      { castShadow: true },
-    );
-    const sideTbl = new THREE.Mesh(mats.box(0.84, 0.06, 0.56), mats.matWood);
-    sideTbl.position.set(3.65, 0.84, 1.88);
-    sideTbl.castShadow = true;
-    const tblLeg = new THREE.Mesh(mats.cyl(0.045, 0.075, 0.72, 8), mats.matDarkMetal);
-    tblLeg.position.set(3.65, 0.48, 1.88);
-    const teaGlass = new THREE.Mesh(mats.cyl(0.052, 0.042, 0.14, 8), mats.matGlassClear);
-    teaGlass.position.set(3.52, 0.94, 1.88);
-    const snackPlate = new THREE.Mesh(mats.cyl(0.13, 0.1, 0.04, 10), mats.matWhite);
-    snackPlate.position.set(3.84, 0.89, 1.86);
-    warungGroup.add(benchTop, sideTbl, tblLeg, teaGlass, snackPlate);
+      const awningMat = mats.awning(upgradedLook ? '#D97706' : '#E07A3F', '#FFF8EC');
+      const warungRoof = new THREE.Mesh(mats.box(5.05, 0.14, 4.55), awningMat);
+      warungRoof.position.set(2.2, 2.86, -0.85);
+      warungRoof.rotation.x = 0.14;
+      warungRoof.castShadow = true;
+      registerPick(warungRoof, warungPick);
+      const valance = new THREE.Mesh(mats.box(5.05, 0.24, 0.06), awningMat);
+      valance.position.set(2.2, 2.48, 1.38);
+      warungGroup.add(warungRoof, valance);
 
-    // Physical Upgrade Props for Warkop Level 2..5
-    if (upgradedLook) {
-      const warungUpg = new THREE.Group();
-      warungUpg.name = 'upg_warkop_warung';
-      const ledBar = new THREE.Mesh(mats.box(4.2, 0.06, 0.06), mats.matLampBulb);
-      ledBar.position.set(2.2, 2.52, 1.28);
-      const extraJar = new THREE.Mesh(mats.cyl(0.12, 0.12, 0.3, 10), mats.matBrass);
-      extraJar.position.set(2.92, 1.38, 0.72);
-      warungUpg.add(ledBar, extraJar);
+      const counterBody = new THREE.Mesh(mats.box(3.85, 0.96, 0.86), mats.matWood);
+      counterBody.position.set(2.0, 0.66, 0.72);
+      counterBody.castShadow = true;
+      counterBody.receiveShadow = true;
+      registerPick(counterBody, warungPick);
+      const counterTop = new THREE.Mesh(mats.box(4.0, 0.1, 1.02), mats.matWoodDark);
+      counterTop.position.set(2.0, 1.18, 0.72);
+      counterTop.castShadow = true;
+      const counterHit = new THREE.Mesh(mats.box(4.4, 2.2, 1.4), sharedHitboxMat);
+      counterHit.position.set(2.0, 1.25, 0.72);
+      registerPick(counterHit, warungPick);
+      warungGroup.add(counterBody, counterTop, counterHit);
 
-      if (warkopLv >= 3) {
-        const lantern = new THREE.Mesh(mats.sphere(0.14, 8, 6), mats.matLampBulb);
-        lantern.position.set(4.15, 2.35, 1.25);
-        warungUpg.add(lantern);
-      }
-      if (warkopLv >= 4) {
-        const crest = new THREE.Mesh(mats.box(2.4, 0.15, 0.12), mats.matBrass);
-        crest.position.set(2.2, 3.36, 1.38);
-        warungUpg.add(crest);
-      }
-      if (warkopLv >= 5) {
-        for (const bx of [1.25, 2.2, 3.15]) {
-          const orb = new THREE.Mesh(mats.sphere(0.09, 8, 6), mats.matLampBulb);
-          orb.position.set(bx, 3.5, 1.38);
-          warungUpg.add(orb);
+      const etalaseGlass = new THREE.Mesh(mats.box(1.18, 0.64, 0.68), mats.matGlassClear);
+      etalaseGlass.position.set(1.1, 1.54, 0.72);
+      const etalaseTray = new THREE.Mesh(mats.box(1.08, 0.04, 0.58), mats.matChrome);
+      etalaseTray.position.set(1.1, 1.25, 0.72);
+      warungGroup.add(etalaseGlass, etalaseTray);
+
+      const visibleGorengan = Math.max(2, Math.round(stockFillRatio * 9));
+      addInstanced(
+        warungGroup,
+        mats.sphere(0.09, 7, 6),
+        mats.solid('#E58E1A', 0.62),
+        Array.from({ length: visibleGorengan }, (_, i) => ({
+          pos: [
+            0.74 + (i % 3) * 0.34,
+            1.34 + Math.floor(i / 3) * 0.12,
+            0.62 + (i % 2) * 0.18,
+          ] as [number, number, number],
+          scale: [1.25, 0.6, 0.95] as [number, number, number],
+        })),
+      );
+
+      const termos = new THREE.Mesh(mats.cyl(0.24, 0.22, 0.56, 12), mats.solid('#0284C7', 0.32, 0.12));
+      termos.position.set(2.15, 1.5, 0.68);
+      termos.castShadow = true;
+      const termosLid = new THREE.Mesh(mats.cyl(0.26, 0.26, 0.08, 12), mats.matWhite);
+      termosLid.position.set(2.15, 1.8, 0.68);
+      const spigot = new THREE.Mesh(mats.cyl(0.025, 0.025, 0.12, 6), mats.matChrome);
+      spigot.rotation.x = Math.PI / 2;
+      spigot.position.set(2.15, 1.34, 0.92);
+      const cupStack = new THREE.Mesh(mats.cyl(0.08, 0.068, 0.34, 10), mats.matWhite);
+      cupStack.position.set(2.55, 1.39, 0.82);
+
+      const krupukTin = new THREE.Mesh(mats.box(0.34, 0.4, 0.34), mats.solid('#0EA5E9', 0.36, 0.38));
+      krupukTin.position.set(3.25, 1.43, 0.68);
+      krupukTin.castShadow = true;
+      const krupukWindow = new THREE.Mesh(mats.cyl(0.1, 0.1, 0.04, 12), mats.solid('#FEF3C7', 0.7));
+      krupukWindow.rotation.x = Math.PI / 2;
+      krupukWindow.position.set(3.25, 1.43, 0.86);
+      const krupukCap = new THREE.Mesh(mats.cyl(0.11, 0.11, 0.06, 10), mats.matChrome);
+      krupukCap.position.set(3.25, 1.66, 0.68);
+      warungGroup.add(termos, termosLid, spigot, cupStack, krupukTin, krupukWindow, krupukCap);
+
+      addInstanced(warungGroup, mats.box(2.8, 0.06, 0.42), mats.matWoodDark, [
+        { pos: [2.0, 0.9, -2.85] },
+        { pos: [2.0, 1.5, -2.85] },
+        { pos: [2.0, 2.1, -2.85] },
+      ]);
+      const visibleSembako = Math.max(3, Math.round(stockFillRatio * 9));
+      const sembakoCols = ['#DC2626', '#F59E0B', '#16A34A', '#2563EB', '#EA580C'];
+      addInstanced(
+        warungGroup,
+        mats.box(0.36, 0.3, 0.3),
+        mats.solid('#FFFFFF', 0.55),
+        Array.from({ length: visibleSembako }, (_, i) => ({
+          pos: [0.95 + (i % 5) * 0.52, 1.08 + Math.floor(i / 5) * 0.6, -2.84] as [number, number, number],
+          color: sembakoCols[i % sembakoCols.length],
+        })),
+      );
+
+      const sachetLine = new THREE.Mesh(mats.plane(1.45, 0.54), mats.matSachetRack);
+      sachetLine.position.set(2.45, 2.24, 0.72);
+      const lampCord = new THREE.Mesh(mats.cyl(0.014, 0.014, 0.32, 6), mats.matRubber);
+      lampCord.position.set(1.85, 2.52, 0.72);
+      const lampBulb = new THREE.Mesh(mats.sphere(0.095, 8, 8), mats.matLampBulb);
+      lampBulb.position.set(1.85, 2.32, 0.72);
+      const menuChalk = new THREE.Mesh(
+        mats.box(1.5, 0.85, 0.08),
+        mats.sign('warung_menu_board', 'MENU HARIAN', 'KOPI • GORENGAN • MIE • SEMBAKO', '#1E293B', '#F8FAFC', '#FDE047'),
+      );
+      menuChalk.position.set(3.65, 1.95, -3.0);
+      warungGroup.add(sachetLine, lampCord, lampBulb, menuChalk);
+
+      const warungSign = new THREE.Mesh(
+        mats.box(3.35, 0.68, 0.14),
+        mats.sign(
+          'warung_rumah_sign',
+          state.businessName,
+          'KOPI • GORENGAN • MIE • SEMBAKO',
+          upgradedLook ? '#1F5C4A' : '#B45309',
+          '#FFFFFF',
+          '#FDE047',
+          { forceRefresh: true },
+        ),
+      );
+      warungSign.position.set(2.2, 2.94, 1.38);
+      warungSign.castShadow = true;
+      registerPick(warungSign, warungPick);
+      warungGroup.add(warungSign);
+
+      const benchTop = new THREE.Mesh(mats.box(1.65, 0.06, 0.38), mats.matWood);
+      benchTop.position.set(3.65, 0.51, 2.52);
+      benchTop.castShadow = true;
+      addInstanced(
+        warungGroup,
+        mats.box(0.08, 0.39, 0.32),
+        mats.matWoodDark,
+        [
+          { pos: [2.98, 0.31, 2.52] },
+          { pos: [4.32, 0.31, 2.52] },
+        ],
+        { castShadow: true },
+      );
+      const sideTbl = new THREE.Mesh(mats.box(0.84, 0.06, 0.56), mats.matWood);
+      sideTbl.position.set(3.65, 0.84, 1.88);
+      sideTbl.castShadow = true;
+      const tblLeg = new THREE.Mesh(mats.cyl(0.045, 0.075, 0.72, 8), mats.matDarkMetal);
+      tblLeg.position.set(3.65, 0.48, 1.88);
+      const teaGlass = new THREE.Mesh(mats.cyl(0.052, 0.042, 0.14, 8), mats.matGlassClear);
+      teaGlass.position.set(3.52, 0.94, 1.88);
+      const snackPlate = new THREE.Mesh(mats.cyl(0.13, 0.1, 0.04, 10), mats.matWhite);
+      snackPlate.position.set(3.84, 0.89, 1.86);
+      warungGroup.add(benchTop, sideTbl, tblLeg, teaGlass, snackPlate);
+
+      if (upgradedLook) {
+        const warungUpg = new THREE.Group();
+        warungUpg.name = 'upg_warkop_warung';
+        const ledBar = new THREE.Mesh(mats.box(4.2, 0.06, 0.06), mats.matLampBulb);
+        ledBar.position.set(2.2, 2.52, 1.28);
+        const extraJar = new THREE.Mesh(mats.cyl(0.12, 0.12, 0.3, 10), mats.matBrass);
+        extraJar.position.set(2.92, 1.38, 0.72);
+        warungUpg.add(ledBar, extraJar);
+
+        if (warkopLv >= 3) {
+          const lantern = new THREE.Mesh(mats.sphere(0.14, 8, 6), mats.matLampBulb);
+          lantern.position.set(4.15, 2.35, 1.25);
+          warungUpg.add(lantern);
         }
+        if (warkopLv >= 4) {
+          const crest = new THREE.Mesh(mats.box(2.4, 0.15, 0.12), mats.matBrass);
+          crest.position.set(2.2, 3.36, 1.38);
+          warungUpg.add(crest);
+        }
+        if (warkopLv >= 5) {
+          for (const bx of [1.25, 2.2, 3.15]) {
+            const orb = new THREE.Mesh(mats.sphere(0.09, 8, 6), mats.matLampBulb);
+            orb.position.set(bx, 3.5, 1.38);
+            warungUpg.add(orb);
+          }
+        }
+        warungGroup.add(warungUpg);
+        stallUpgradeGroups.set('warkop', warungUpg);
       }
-      warungGroup.add(warungUpg);
-      stallUpgradeGroups.set('warkop', warungUpg);
+
+      stageGroup.add(warungGroup);
+      stallPositions.set('warkop', new THREE.Vector3(2.0, 1.8, 1.35));
+      steamOrigins.push(new THREE.Vector3(1.1, 1.9, 0.72));
+      juraganSlot = new THREE.Vector3(2.0, 0.16, -0.35);
+      dinerSeats.push(makeSeatAnchor(0.14, 3.65, 2.52, Math.PI));
+
+      queueAnchors.push(
+        new THREE.Vector3(0.45, 0.14, 2.38),
+        new THREE.Vector3(1.85, 0.14, 2.48),
+        new THREE.Vector3(3.15, 0.14, 2.38),
+      );
     }
-
-    stageGroup.add(warungGroup);
-    stallPositions.set('warkop', new THREE.Vector3(2.0, 1.8, 1.35));
-    steamOrigins.push(new THREE.Vector3(1.1, 1.9, 0.72));
-    // Si Juragan stands cleanly behind the attached warung counter facing customers (+Z)
-    juraganSlot = new THREE.Vector3(2.0, 0.16, -0.35);
-    dinerSeats.push(makeSeatAnchor(0.14, 3.65, 2.52, Math.PI));
-
-    queueAnchors.push(
-      new THREE.Vector3(0.45, 0.14, 2.38),
-      new THREE.Vector3(1.85, 0.14, 2.48),
-      new THREE.Vector3(3.15, 0.14, 2.38),
-    );
   } else if (state.propertyStage === 1) {
     // ==================== STAGE 1: WARUNG TENDA ANAK KAMPUS ====================
     const pad = new THREE.Mesh(mats.box(12.0, 0.2, 9.6), mats.matCobble);

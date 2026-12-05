@@ -5,8 +5,8 @@
 use juragan_core::catalog::PRODUCTS;
 use juragan_core::world_sim::WorldSim;
 use juragan_core::{
-    ActiveCustomerOrder, BargainAction, DecorFeature, GameState, GameStore, GraphicsQuality,
-    MissionMetric, OutboxEvent, PengamenResponse, RushOrderKind, WeatherType,
+    ActiveCustomerOrder, BargainAction, CustomerType, DecorFeature, GameState, GameStore,
+    GraphicsQuality, MissionMetric, OutboxEvent, PengamenResponse, RushOrderKind, WeatherType,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -66,7 +66,7 @@ pub fn wasm_escape_html(text: &str) -> String {
 #[wasm_bindgen]
 pub struct WasmGameStore {
     inner: GameStore,
-    telemetry: [f64; 20],
+    telemetry: [f64; 22],
     order_progress: Vec<f32>,
 }
 
@@ -76,7 +76,7 @@ impl WasmGameStore {
     pub fn new(saved_json: Option<String>) -> Self {
         let mut s = Self {
             inner: GameStore::load_from_json_str(saved_json.as_deref()),
-            telemetry: [0.0; 20],
+            telemetry: [0.0; 22],
             order_progress: Vec::with_capacity(32),
         };
         s.refresh_telemetry();
@@ -111,6 +111,8 @@ impl WasmGameStore {
             WeatherType::Hot => 3.0,
         };
         self.telemetry[19] = traffic;
+        self.telemetry[20] = s.stamina;
+        self.telemetry[21] = f64::from(s.today_customers_served);
 
         self.order_progress.clear();
         for o in &s.active_orders {
@@ -257,6 +259,51 @@ impl WasmGameStore {
 
     pub fn serve_order(&mut self, order_id: &str) -> bool {
         self.inner.serve_order(order_id)
+    }
+
+    pub fn set_work_state(&mut self, next_state: &str) {
+        self.inner.set_work_state(next_state);
+    }
+
+    pub fn set_stamina(&mut self, val: f64) {
+        self.inner.set_stamina(val);
+        self.refresh_telemetry();
+    }
+
+    pub fn complete_morning_prep(&mut self) -> u32 {
+        self.inner.complete_morning_prep()
+    }
+
+    pub fn spawn_cart_customer_json(
+        &mut self,
+        customer_name: &str,
+        customer_type: &str,
+        max_concurrent: u32,
+        is_regular: bool,
+    ) -> String {
+        let ctype = parse_enum::<CustomerType>(customer_type).unwrap_or(CustomerType::Warga);
+        to_json(&self.inner.spawn_cart_customer(
+            customer_name,
+            ctype,
+            max_concurrent as usize,
+            is_regular,
+        ))
+    }
+
+    pub fn cancel_order_lost(&mut self, order_id: &str) -> bool {
+        self.inner.cancel_order_lost(order_id)
+    }
+
+    pub fn finish_day_with_traffic_json(
+        &mut self,
+        next_traffic_state: &str,
+        next_consecutive_slow: u8,
+    ) -> String {
+        to_json(
+            &self
+                .inner
+                .finish_day_with_traffic(next_traffic_state, next_consecutive_slow),
+        )
     }
 
     pub fn buyout_cart(&mut self) -> bool {

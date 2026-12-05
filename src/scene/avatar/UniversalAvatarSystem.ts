@@ -91,10 +91,12 @@ export class UniversalAvatarSystem {
 
     this.overlay = new AvatarOverlay(opts.overlayHost, this.input, {
       onToggleCamera: () => this.toggleCameraMode(),
-      onJump: () => this.locomotion.requestJump(),
+      onJump: () => this.handleSpaceOrJump(),
       onToggleCrouch: () => this.locomotion.toggleCrouch(),
       onRoll: () => this.locomotion.requestRoll(this.rig),
       onInteractOrEmote: () => this.triggerInteractOrEmote(),
+      onRingBell: () => this.triggerVendorBell(),
+      onToggleCart: () => this.adapter.onToggleCart?.(),
     });
 
     window.addEventListener('keydown', this.onKeyDown);
@@ -138,6 +140,30 @@ export class UniversalAvatarSystem {
     return next;
   }
 
+  public getPosition(): THREE.Vector3 {
+    return this.locomotion.position;
+  }
+
+  public getYaw(): number {
+    return this.locomotion.yaw;
+  }
+
+  public getCurrentSpeed(): number {
+    return this.locomotion.currentSpeed;
+  }
+
+  public teleport(x: number, z: number, yaw = 0, snapCamera = true) {
+    this.locomotion.teleport(x, z, yaw, this.adapter);
+    this.rig.root.position.copy(this.locomotion.position);
+    this.rig.root.rotation.y = this.locomotion.yaw;
+    if (snapCamera) {
+      this.cameraRig.setYawPitch(yaw + Math.PI, this.adapter.isIndoor?.() ? 0.2 : 0.34);
+      if (this.cameraRig.mode === 'tpp-follow') {
+        this.cameraRig.snapToTpp(this.locomotion.position);
+      }
+    }
+  }
+
   private syncOverlayImmediate() {
     this.overlay.sync(
       this.cameraRig.mode,
@@ -145,11 +171,34 @@ export class UniversalAvatarSystem {
       this.cameraRig.mode === 'tpp-follow' ? this.nearestTarget : null,
       this.locomotion.crouching,
       false,
+      this.adapter.getCartHudState?.() ?? null,
     );
   }
 
-  public triggerAction(kind: 'serve' | 'chat' | 'startle', customSpeech?: string) {
+  public triggerAction(kind: 'serve' | 'chat' | 'startle' | 'ring_bell' | 'wake_up', customSpeech?: string) {
     this.locomotion.triggerAction(kind, this.rig, customSpeech);
+  }
+
+  public triggerVendorBell(): boolean {
+    if (this.adapter.isInteractionBlocked()) return false;
+    const rung = this.adapter.onRingBell?.() ?? false;
+    if (rung) {
+      this.locomotion.triggerAction('ring_bell', this.rig, '🔔 Ting! Es & gorengan hangat!');
+    }
+    return rung;
+  }
+
+  private handleSpaceOrJump() {
+    if (this.adapter.isInteractionBlocked()) return;
+    if (this.adapter.isWakeUpLocked?.()) {
+      this.adapter.onMovementAttemptWhileLocked?.();
+      return;
+    }
+    if (this.adapter.isPushingCart?.()) {
+      this.triggerVendorBell();
+      return;
+    }
+    this.locomotion.requestJump();
   }
 
   public triggerInteractOrEmote() {
@@ -203,7 +252,8 @@ export class UniversalAvatarSystem {
       this.cameraRig.pointerLocked,
       this.nearestTarget,
       this.locomotion.crouching,
-      externalCameraActive,
+      externalCameraActive || blocked,
+      this.adapter.getCartHudState?.() ?? null,
     );
   }
 
@@ -272,7 +322,10 @@ export class UniversalAvatarSystem {
         break;
       case 'Space':
         e.preventDefault();
-        if (!e.repeat) this.locomotion.requestJump();
+        if (!e.repeat) this.handleSpaceOrJump();
+        break;
+      case 'KeyF':
+        if (!e.repeat) this.adapter.onToggleCart?.();
         break;
       case 'KeyC':
         if (!e.repeat) this.locomotion.toggleCrouch();

@@ -759,6 +759,21 @@ pub struct RivalTycoonDef {
     pub emoji: &'static str,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DailySummaryPayload {
+    pub day: u32,
+    pub month: u32,
+    pub traffic_state: String,
+    pub customers_served: u32,
+    pub customers_missed: u32,
+    pub gross_revenue: f64,
+    pub material_cost: f64,
+    pub upkeep_cost: f64,
+    pub net_profit: f64,
+    pub ending_cash: f64,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LeaderboardRow {
@@ -821,8 +836,18 @@ pub struct GameState {
     pub xp_to_next: u32,
     pub day: u32,
     pub month: u32,
-    pub hour: f64, // Single fair 1x real-time clock (7.0..22.0), NO speed multiplier!
+    pub hour: f64, // Single fair 1x real-time clock (6.0..18.0 mobile cart, 6.0..22.0 late game)
     pub weather: WeatherType,
+
+    // Map 1 Blueprint v1.1 — Grounded Morning Routine, Mobile Cart & Daily Traffic State
+    pub mobile_cart_mode: bool,
+    pub work_state: String,
+    pub daily_traffic_state: String,
+    pub consecutive_slow_days: u8,
+    pub morning_prep_done: bool,
+    pub stamina: f64,
+    pub today_customers_served: u32,
+    pub today_customers_missed: u32,
 
     // Organic Indonesian Life-Stage Progression (replaces Bab 0..5)
     pub life_stage: LifeStage,
@@ -898,15 +923,24 @@ pub struct GameState {
 impl Default for GameState {
     fn default() -> Self {
         Self {
-            business_name: "Warung Rumah Kalibaru".to_string(),
-            owner_title: "Pemilik Warung Rumahan".to_string(),
+            business_name: "Gerobak Kalibaru".to_string(),
+            owner_title: "Perintis Kalibaru".to_string(),
             level: 1,
             xp: 0,
             xp_to_next: 80,
             day: 1,
             month: 1,
-            hour: 7.0,
+            hour: 6.0,
             weather: WeatherType::Sunny,
+
+            mobile_cart_mode: true,
+            work_state: "BEDROOM_WAKEUP".to_string(),
+            daily_traffic_state: "SLOW".to_string(),
+            consecutive_slow_days: 1,
+            morning_prep_done: false,
+            stamina: 100.0,
+            today_customers_served: 0,
+            today_customers_missed: 0,
 
             life_stage: LifeStage::RumahWarungAwal,
             life_tier: 0,
