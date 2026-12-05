@@ -1,4 +1,4 @@
-import { sfx } from '../game/audio';
+import { sfx, type DialoguePersona } from '../game/audio';
 import type { GameStore } from '../game/store';
 import type {
   ActiveCustomerOrder,
@@ -9,7 +9,6 @@ import type {
   LifeStage,
   PlotBusinessState,
 } from '../game/types';
-import { voiceEngine, type VoicePersona } from '../game/voice';
 import { formatRp } from './format';
 
 export type CustomerReactionKind =
@@ -36,7 +35,7 @@ export interface DialogueSession {
   emoji: string;
   badge: string;
   text: string;
-  voicePersona: VoicePersona;
+  persona: DialoguePersona;
   choices: DialogueChoice[];
 }
 
@@ -94,7 +93,7 @@ interface NpcProfile {
   speaker: string;
   role: string;
   emoji: string;
-  voicePersona: VoicePersona;
+  persona: DialoguePersona;
   greetingsByStage: Record<LifeStage, string>;
   marketComment: (state?: GameState) => string;
   communityComment: string;
@@ -105,7 +104,7 @@ const NPC_PROFILES: Record<string, NpcProfile> = {
     speaker: 'Pak Harjo',
     role: 'Tetangga & Sesepuh Gang',
     emoji: '👴',
-    voicePersona: 'npc',
+    persona: 'npc',
     greetingsByStage: {
       rumah_warung_awal: 'Pagi Nak! Warung samping rumahmu kelihatan rapi nih. Kopi tubruknya sudah seduh?',
       warung_berkembang: 'Wah makin ramai saja teras warungmu! Tetangga sebelah pada senang belanja dekat rumah.',
@@ -122,7 +121,7 @@ const NPC_PROFILES: Record<string, NpcProfile> = {
     speaker: 'Bu Sari',
     role: 'Ketua RT Kalibaru',
     emoji: '👩‍💼',
-    voicePersona: 'npc',
+    persona: 'npc',
     greetingsByStage: {
       rumah_warung_awal: 'Selamat pagi Mas/Mbak! Bagus nih buka warung di samping rumah, warga jadi gampang cari kebutuhan.',
       warung_berkembang: 'Ibu-ibu arisan tadi muji warungmu lho! Bersih, ramah, dan harganya bersahabat.',
@@ -139,7 +138,7 @@ const NPC_PROFILES: Record<string, NpcProfile> = {
     speaker: 'Bang Jali',
     role: 'Peracik Kopi & Kuliner',
     emoji: '🧔',
-    voicePersona: 'npc',
+    persona: 'npc',
     greetingsByStage: {
       rumah_warung_awal: 'Pagi Bos! Kapan-kapan kalau antrean mulai panjang, ajak saya bantu racik kopi dan mie ya!',
       warung_berkembang: 'Kompor sudah siap ngebul terus Bos! Jangan sampai kehabisan stok pas jam makan siang.',
@@ -153,7 +152,7 @@ const NPC_PROFILES: Record<string, NpcProfile> = {
     speaker: 'Mbak Rara',
     role: 'Penggerak Ekonomi & Konten Lokal',
     emoji: '👧',
-    voicePersona: 'npc',
+    persona: 'npc',
     greetingsByStage: {
       rumah_warung_awal: 'Halo Kak! Keren banget merintis usaha dari rumah sendiri. Pelanggan kampus pasti suka nih!',
       warung_berkembang: 'Vibe warung rumahanmu lagi hits di kalangan mahasiswa dan driver ojol lho!',
@@ -167,7 +166,7 @@ const NPC_PROFILES: Record<string, NpcProfile> = {
     speaker: 'Bang Tigor',
     role: 'Penjaga Pengkolan Jalan',
     emoji: '🕶️',
-    voicePersona: 'npc',
+    persona: 'npc',
     greetingsByStage: {
       rumah_warung_awal: 'Siang Bos! Jalanan depan lagi ramai motor lewat, hati-hati kalau nyeberang!',
       warung_berkembang: 'Makin banyak motor parkir beli kopi nih Bos. Asal rapi, semua aman terkendali.',
@@ -230,14 +229,11 @@ export class DialogueController {
     return this.activeSession;
   }
 
-  public close(stopVoice = true): void {
+  public close(): void {
     this.activeSession = null;
     if (this.overlayEl) {
       this.overlayEl.hidden = true;
       this.overlayEl.innerHTML = '';
-    }
-    if (stopVoice) {
-      voiceEngine.stop();
     }
   }
 
@@ -247,7 +243,7 @@ export class DialogueController {
       clearTimeout(tid);
     }
     this.bubbleTimers.clear();
-    this.close(true);
+    this.close();
   }
 
   public openOrderDialogue(store: GameStore, order: ActiveCustomerOrder): DialogueSession {
@@ -275,7 +271,7 @@ export class DialogueController {
       emoji: order.emoji,
       badge: 'Pesanan Warung',
       text,
-      voicePersona: 'customer',
+      persona: 'customer',
       choices: [
         {
           id: 'serve',
@@ -286,12 +282,13 @@ export class DialogueController {
             if (ok) {
               if (store.state.soundEnabled) sfx.playCooking();
               this.showCustomerReaction('happy', order.customerName, order.productName);
-              this.close(false);
+              this.close();
             } else {
               if (store.state.soundEnabled) sfx.error();
               this.updateText(
                 'Stok barangnya lagi kosong nih! Cek menu Kasir atau kulakan di Grosir dulu ya.',
                 'player',
+                store.state.soundEnabled,
               );
             }
           },
@@ -303,14 +300,14 @@ export class DialogueController {
           onSelect: () => {
             const ok = store.approveKasbon(order.id);
             if (ok) {
-              if (store.state.soundEnabled) sfx.playKasbonNote();
               this.showCustomerReaction('kasbon', order.customerName, order.productName);
-              this.close(false);
+              this.close();
             } else {
               if (store.state.soundEnabled) sfx.error();
               this.updateText(
                 'Maaf, kasbon belum bisa dicatat (cek batas buku kasbon atau stok warung).',
                 'player',
+                store.state.soundEnabled,
               );
             }
           },
@@ -321,13 +318,9 @@ export class DialogueController {
           tone: 'neutral',
           onSelect: () => {
             if (store.state.soundEnabled) {
-              voiceEngine.speakIndonesian(
-                `Siap ${order.customerName}, tunggu sebentar ya pesanannya segera dibuat!`,
-                'player',
-                { interrupt: true },
-              );
+              sfx.playFarewell();
             }
-            this.close(false);
+            this.close();
           },
         },
       ],
@@ -350,7 +343,7 @@ export class DialogueController {
       emoji: order.emoji,
       badge: 'Tawar-Menawar',
       text: `${line} (Harga normal ${formatRp(order.unitPrice)} → Tawar ${formatRp(order.offeredPrice)})`,
-      voicePersona: 'customer',
+      persona: 'customer',
       choices: [
         {
           id: 'accept',
@@ -361,10 +354,10 @@ export class DialogueController {
             if (ok) {
               if (store.state.soundEnabled) sfx.playCooking();
               this.showCustomerReaction('bargain_win', order.customerName, order.productName);
-              this.close(false);
+              this.close();
             } else {
               if (store.state.soundEnabled) sfx.error();
-              this.close(true);
+              this.close();
             }
           },
         },
@@ -385,7 +378,7 @@ export class DialogueController {
             } else {
               this.showCustomerReaction('bargain_fail', order.customerName, order.productName);
             }
-            this.close(false);
+            this.close();
           },
         },
         {
@@ -395,13 +388,9 @@ export class DialogueController {
           onSelect: () => {
             store.respondToBargain(order.id, 'decline');
             if (store.state.soundEnabled) {
-              voiceEngine.speakIndonesian(
-                'Maaf ya, harga bahan lagi naik jadi masih harga pas dulu.',
-                'player',
-                { interrupt: true },
-              );
+              sfx.playRejectReaction();
             }
-            this.close(false);
+            this.close();
           },
         },
       ],
@@ -419,7 +408,7 @@ export class DialogueController {
       emoji: '📒',
       badge: 'Kasbon Warga',
       text: `Halo Juragan, kemarin saya ambil ${entry.productName} (${formatRp(entry.amount)}). Mau dibereskan sekarang atau besok?`,
-      voicePersona: 'customer',
+      persona: 'customer',
       choices: [
         {
           id: 'collect',
@@ -430,7 +419,7 @@ export class DialogueController {
             if (ok) {
               if (store.state.soundEnabled) sfx.playKasbonNote();
               this.showCustomerReaction('happy', entry.customerName, 'kasbon lunas');
-              this.close(false);
+              this.close();
             } else {
               if (store.state.soundEnabled) sfx.error();
               this.updateText(
@@ -447,13 +436,9 @@ export class DialogueController {
           tone: 'neutral',
           onSelect: () => {
             if (store.state.soundEnabled) {
-              voiceEngine.speakIndonesian(
-                `Santai ${entry.customerName}, dicatat dulu ya di buku kasbon.`,
-                'player',
-                { interrupt: true },
-              );
+              sfx.playFarewell();
             }
-            this.close(false);
+            this.close();
           },
         },
       ],
@@ -476,7 +461,7 @@ export class DialogueController {
       emoji: '🎸',
       badge: 'Pengamen Jalanan',
       text: songCopy.verse,
-      voicePersona: 'pengamen',
+      persona: 'pengamen',
       choices: [
         {
           id: 'tip_small',
@@ -485,9 +470,8 @@ export class DialogueController {
           onSelect: () => {
             const ok = store.respondToPengamen('tip_small');
             if (ok) {
-              if (store.state.soundEnabled) sfx.coin();
               this.showCustomerReaction('pengamen', pengamen.name, songCopy.tipSmallReply);
-              this.close(false);
+              this.close();
             } else {
               if (store.state.soundEnabled) sfx.error();
               this.updateText(
@@ -505,9 +489,8 @@ export class DialogueController {
           onSelect: () => {
             const ok = store.respondToPengamen('tip_generous');
             if (ok) {
-              if (store.state.soundEnabled) sfx.playPengamenStrum();
               this.showCustomerReaction('pengamen', pengamen.name, songCopy.tipGenerousReply);
-              this.close(false);
+              this.close();
             } else {
               if (store.state.soundEnabled) sfx.error();
               this.updateText(
@@ -525,9 +508,9 @@ export class DialogueController {
           onSelect: () => {
             store.respondToPengamen('decline');
             if (store.state.soundEnabled) {
-              voiceEngine.speakIndonesian(songCopy.declineReply, 'pengamen', { interrupt: true });
+              sfx.playFarewell();
             }
-            this.close(false);
+            this.close();
           },
         },
       ],
@@ -550,14 +533,14 @@ export class DialogueController {
       emoji: profile.emoji,
       badge: 'Obrolan Warga',
       text: greeting,
-      voicePersona: profile.voicePersona,
+      persona: profile.persona,
       choices: [
         {
           id: 'ask_market',
           label: 'Tanya Kabar Harga Pasar',
           tone: 'amber',
           onSelect: () => {
-            this.updateText(profile.marketComment(store?.state), profile.voicePersona, soundOn);
+            this.updateText(profile.marketComment(store?.state), profile.persona, soundOn);
           },
         },
         {
@@ -565,7 +548,7 @@ export class DialogueController {
           label: 'Ngobrol Soal Warga',
           tone: 'emerald',
           onSelect: () => {
-            this.updateText(profile.communityComment, profile.voicePersona, soundOn);
+            this.updateText(profile.communityComment, profile.persona, soundOn);
           },
         },
         {
@@ -574,13 +557,9 @@ export class DialogueController {
           tone: 'neutral',
           onSelect: () => {
             if (soundOn) {
-              voiceEngine.speakIndonesian(
-                `Makasih ${profile.speaker}, saya lanjut jaga warung dulu ya!`,
-                'player',
-                { interrupt: true },
-              );
+              sfx.playFarewell();
             }
-            this.close(false);
+            this.close();
           },
         },
       ],
@@ -606,7 +585,7 @@ export class DialogueController {
       emoji: plotDef.emoji,
       badge: 'Usaha Kavling',
       text: issueText,
-      voicePersona: 'npc',
+      persona: 'npc',
       choices: [
         {
           id: 'serve_plot',
@@ -647,10 +626,17 @@ export class DialogueController {
     detail = '',
   ): string {
     const text = this.pickReactionLine(kind, customerName, detail);
-    const persona: VoicePersona = kind === 'pengamen' ? 'pengamen' : 'customer';
     this.renderWorldBubble(customerName, text, 'reaction');
     if (sfx.enabled) {
-      voiceEngine.speakIndonesian(text, persona, { interrupt: false });
+      if (kind === 'pengamen') {
+        sfx.playPengamenStrum();
+      } else if (kind === 'kasbon') {
+        sfx.playKasbonNote();
+      } else if (kind === 'bargain_fail' || kind === 'annoyed') {
+        sfx.playRejectReaction();
+      } else {
+        sfx.playHappyReaction();
+      }
     }
     return text;
   }
@@ -800,13 +786,12 @@ export class DialogueController {
     this.activeSession = session;
     this.renderOverlay(session);
     if (soundEnabled) {
-      sfx.playDialoguePop();
-      voiceEngine.speakIndonesian(session.text, session.voicePersona, { interrupt: true });
+      sfx.playDialoguePop(session.persona);
     }
     return session;
   }
 
-  private updateText(nextText: string, persona: VoicePersona, soundEnabled = true): void {
+  private updateText(nextText: string, persona: DialoguePersona, soundEnabled = true): void {
     if (!this.activeSession) return;
     this.activeSession = { ...this.activeSession, text: nextText };
     if (this.overlayEl) {
@@ -814,7 +799,7 @@ export class DialogueController {
       if (textEl) textEl.textContent = nextText;
     }
     if (soundEnabled) {
-      voiceEngine.speakIndonesian(nextText, persona, { interrupt: true });
+      sfx.playDialoguePop(persona);
     }
   }
 

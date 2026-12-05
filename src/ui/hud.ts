@@ -13,7 +13,6 @@ import type {
   StoryChapter,
   WeatherType,
 } from '../game/types';
-import { voiceEngine } from '../game/voice';
 import type { CinematicUiSnapshot } from '../scene/cinematic/CinematicDirector';
 import type { GameScene3D, SceneDialogueCue } from '../scene/GameScene3D';
 import { dialogueController } from './dialogueController';
@@ -419,9 +418,11 @@ export class HudController {
       } else if (act === 'toggle-music') {
         const on = bgm.toggle();
         this.showToast(on ? '🎵 Musik latar Nusantara aktif' : '🔇 Musik latar dimatikan', 'info');
-      } else if (act === 'toggle-voice') {
-        const on = voiceEngine.toggle();
-        this.showToast(on ? '🗣️ Suara dialog Indonesia aktif' : '🔇 Suara dialog dimatikan', 'info');
+      } else if (act === 'toggle-sound') {
+        this.store.toggleSound();
+        const on = this.store.state.soundEnabled;
+        if (on) sfx.click();
+        this.showToast(on ? '🔊 Efek suara aktif' : '🔇 Efek suara dimatikan', 'info');
       }
       this.moreDialog.close();
       this.syncHud();
@@ -487,13 +488,6 @@ export class HudController {
     document.getElementById('btn-sound')?.addEventListener('click', () => {
       this.store.toggleSound();
       this.syncHud();
-    });
-
-    document.getElementById('btn-voice')?.addEventListener('click', () => {
-      const on = voiceEngine.toggle();
-      sfx.click();
-      this.syncHud();
-      this.showToast(on ? '🗣️ Suara dialog Indonesia aktif' : '🔇 Suara dialog mati', 'info');
     });
   }
 
@@ -776,12 +770,6 @@ export class HudController {
           this.syncHud();
           this.renderActivePanel(true);
           break;
-        case 'toggle-voice':
-          voiceEngine.toggle();
-          sfx.click();
-          this.syncHud();
-          this.renderActivePanel(true);
-          break;
         case 'reset-game':
           if (window.confirm('Yakin ulang merintis dari awal (Rumah & Warung — Rp 0)?')) {
             this.panelDialog.close();
@@ -855,7 +843,7 @@ export class HudController {
     } else if (cue.persona === 'customer') {
       dialogueController.showCustomerReaction('happy', cue.speakerName, cue.text);
     } else if (this.store.state.soundEnabled) {
-      voiceEngine.speakIndonesian(cue.text, cue.persona, { cooldownMs: 1400 });
+      sfx.playDialoguePop(cue.persona);
     }
   }
 
@@ -1072,13 +1060,6 @@ export class HudController {
       soundBtn.setAttribute('aria-pressed', String(s.soundEnabled));
     }
 
-    const voiceBtn = document.getElementById('btn-voice');
-    if (voiceBtn) {
-      voiceBtn.textContent = voiceEngine.enabled ? '🗣️' : '🔇';
-      voiceBtn.classList.toggle('is-on', voiceEngine.enabled);
-      voiceBtn.setAttribute('aria-pressed', String(voiceEngine.enabled));
-    }
-
     // Quick Menu live labels
     const flashText =
       s.flashSaleTimer > 0
@@ -1096,7 +1077,7 @@ export class HudController {
         : 'Kulakan Cepat';
     this.setText('more-restock-label', restockText);
     this.setText('more-music-label', bgm.enabled ? '🎵 Musik: Aktif' : '🔇 Musik: Mati');
-    this.setText('more-voice-label', voiceEngine.enabled ? '🗣️ Suara ID: Aktif' : '🔇 Suara ID: Mati');
+    this.setText('more-sound-label', s.soundEnabled ? '🔊 Efek Suara: Aktif' : '🔇 Efek Suara: Mati');
 
     const pengamenAlert = s.activePengamen?.active ? 1 : 0;
     const unresolvedEvents = this.store.getActiveDramaEvents().length + pengamenAlert;

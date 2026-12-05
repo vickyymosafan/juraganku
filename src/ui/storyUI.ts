@@ -1,7 +1,6 @@
-import { sfx } from '../game/audio';
+import { sfx, type DialoguePersona } from '../game/audio';
 import type { GameStore } from '../game/store';
 import type { StoryChapter } from '../game/types';
-import { voiceEngine, type VoicePersona } from '../game/voice';
 
 export type LifeBeatId =
   | 'rumah_warung_awal'
@@ -17,7 +16,7 @@ export interface LifeStoryLine {
   speaker: string;
   role: string;
   emoji: string;
-  voicePersona: VoicePersona;
+  persona: DialoguePersona;
   text: string;
 }
 
@@ -44,21 +43,21 @@ export const LIFE_STORY_BEATS: Record<LifeBeatId, LifeStoryBeatDef> = {
         speaker: 'Pak Harjo',
         role: 'Tetangga Depan Gang',
         emoji: '👴',
-        voicePersona: 'npc',
+        persona: 'npc',
         text: 'Pagi Nak! Alhamdulillah warung kecil di samping rumahmu sudah buka. Mulai dari kopi tubruk, gorengan, dan sembako eceran dulu ya!',
       },
       {
         speaker: 'Juragan Muda',
         role: 'Pemilik Rumah & Warung',
         emoji: '🧑',
-        voicePersona: 'player',
+        persona: 'player',
         text: 'Siap Pak Harjo! Hari ini aku merintis dari nol, melayani warga dengan ramah sambil memutar modal warung sedikit demi sedikit.',
       },
       {
         speaker: 'Pak Harjo',
         role: 'Tetangga Depan Gang',
         emoji: '👴',
-        voicePersona: 'npc',
+        persona: 'npc',
         text: 'Dekati pelanggan yang mengantre lalu tekan [E] untuk melayani. Jangan lupa cek kulakan grosir, tawar-menawar, dan buku kasbon!',
       },
     ],
@@ -73,21 +72,21 @@ export const LIFE_STORY_BEATS: Record<LifeBeatId, LifeStoryBeatDef> = {
         speaker: 'Bu Sari',
         role: 'Ketua RT Kalibaru',
         emoji: '👩‍💼',
-        voicePersona: 'npc',
+        persona: 'npc',
         text: 'Wah, warung samping rumahmu makin rapi dan ramai! Mahasiswa kos, warga, sampai driver ojol sekarang mampir tiap hari.',
       },
       {
         speaker: 'Juragan Muda',
         role: 'Pemilik Warung Berkembang',
         emoji: '🧑',
-        voicePersona: 'player',
+        persona: 'player',
         text: 'Terima kasih Bu RT! Pelan-pelan stok ditambah, pengamen jalanan juga disambut hangat supaya suasana warung tetap akrab.',
       },
       {
         speaker: 'Bu Sari',
         role: 'Ketua RT Kalibaru',
         emoji: '👩‍💼',
-        voicePersona: 'npc',
+        persona: 'npc',
         text: 'Kalau kas sudah cukup, kamu bisa mulai membuka kavling angkringan atau parkir resmi di sisi jalan Kalibaru!',
       },
     ],
@@ -102,21 +101,21 @@ export const LIFE_STORY_BEATS: Record<LifeBeatId, LifeStoryBeatDef> = {
         speaker: 'Bang Jali',
         role: 'Kepala Kru Kuliner',
         emoji: '🧔',
-        voicePersona: 'npc',
+        persona: 'npc',
         text: 'Bos, antrean makin padat! Sekarang kita bukan cuma jaga warung samping rumah, tapi juga mengelola kru dan unit usaha di kawasan.',
       },
       {
         speaker: 'Mbak Rara',
         role: 'Penggerak Ekonomi Lokal',
         emoji: '👧',
-        voicePersona: 'npc',
+        persona: 'npc',
         text: 'Setiap kavling punya stok, harga, kru, dan cerita warganya sendiri—dari pujasera akustik sampai toko kelontong modern!',
       },
       {
         speaker: 'Juragan Muda',
         role: 'Pengusaha Kawasan',
         emoji: '🧑',
-        voicePersona: 'player',
+        persona: 'player',
         text: 'Mantap! Kita jaga kualitas layanan, tempo pemasok, dan pembukuan biar seluruh usaha tetap sehat.',
       },
     ],
@@ -131,21 +130,21 @@ export const LIFE_STORY_BEATS: Record<LifeBeatId, LifeStoryBeatDef> = {
         speaker: 'Pak Harjo',
         role: 'Sesepuh Kalibaru',
         emoji: '👴',
-        voicePersona: 'npc',
+        persona: 'npc',
         text: 'Luar biasa! Dari rumah sederhana dan warung kecil di samping pagar, sekarang usaha rakyatmu menghidupkan seluruh Distrik Kalibaru.',
       },
       {
         speaker: 'Bu Sari',
         role: 'Ketua RT Kalibaru',
         emoji: '👩‍💼',
-        voicePersona: 'npc',
+        persona: 'npc',
         text: 'Kavling demi kavling aktif melayani warga, membuka lapangan kerja, dan menjadi kebanggaan satu kecamatan.',
       },
       {
         speaker: 'Juragan Muda',
         role: 'Juragan Kalibaru',
         emoji: '👑',
-        voicePersona: 'player',
+        persona: 'player',
         text: 'Semua berawal dari satu cangkir kopi di teras rumah. Ayo terus jaga amanah dan kerukunan bersama warga!',
       },
     ],
@@ -160,14 +159,14 @@ export const LIFE_STORY_BEATS: Record<LifeBeatId, LifeStoryBeatDef> = {
         speaker: 'Bu Sari',
         role: 'Tetangga Kalibaru',
         emoji: '👩‍💼',
-        voicePersona: 'customer',
+        persona: 'customer',
         text: 'Namanya belanja di warung tetangga, pasti ada yang menawar harga. Bisa diterima, ditawar tengah, atau tolak dengan sopan.',
       },
       {
         speaker: 'Juragan Muda',
         role: 'Pemilik Warung',
         emoji: '🧑',
-        voicePersona: 'player',
+        persona: 'player',
         text: 'Siap, yang penting margin tetap aman dan pelanggan pulang dengan senyum.',
       },
     ],
@@ -182,14 +181,14 @@ export const LIFE_STORY_BEATS: Record<LifeBeatId, LifeStoryBeatDef> = {
         speaker: 'Pak Harjo',
         role: 'Tetangga Depan Gang',
         emoji: '👴',
-        voicePersona: 'npc',
+        persona: 'npc',
         text: 'Tetangga kadang butuh kasbon sebelum gajian. Catat rapi di buku kasbon supaya modal warung tetap terkendali.',
       },
       {
         speaker: 'Juragan Muda',
         role: 'Pemilik Warung',
         emoji: '🧑',
-        voicePersona: 'player',
+        persona: 'player',
         text: 'Baik Pak Harjo, nanti saya tagih baik-baik saat jatuh tempo.',
       },
     ],
@@ -204,14 +203,14 @@ export const LIFE_STORY_BEATS: Record<LifeBeatId, LifeStoryBeatDef> = {
         speaker: 'Mas Udin',
         role: 'Pengamen Akustik',
         emoji: '🎸',
-        voicePersona: 'pengamen',
+        persona: 'pengamen',
         text: 'Permisi Juragan, numpang nyanyi lagu kampung sebentar di depan warung biar pembeli makin betah jajan!',
       },
       {
         speaker: 'Juragan Muda',
         role: 'Pemilik Warung',
         emoji: '🧑',
-        voicePersona: 'player',
+        persona: 'player',
         text: 'Silakan Bang, kalau rezeki lagi lancar pasti disisihkan uang receh buat apresiasi.',
       },
     ],
@@ -226,14 +225,14 @@ export const LIFE_STORY_BEATS: Record<LifeBeatId, LifeStoryBeatDef> = {
         speaker: 'Mbak Rara',
         role: 'Penggerak Ekonomi Lokal',
         emoji: '👧',
-        voicePersona: 'npc',
+        persona: 'npc',
         text: 'Selamat! Kavling pertamamu resmi beroperasi. Isi stok, atur harga jual, dan rekrut kru agar usahanya terus berputar.',
       },
       {
         speaker: 'Juragan Muda',
         role: 'Pengusaha Kalibaru',
         emoji: '🧑',
-        voicePersona: 'player',
+        persona: 'player',
         text: 'Ayo kita kembangkan pelan-pelan bersama warga sekitar!',
       },
     ],
@@ -252,7 +251,7 @@ const LEGACY_CHAPTER_TO_BEAT: Record<StoryChapter, LifeBeatId> = {
 /**
  * Interactive Continuous Life-Story Dialogue Director.
  * Guides the player from Rumah & Warung Samping Rumah to Juragan Kalibaru
- * with natural Indonesian dialogue lines and synchronized voice narration.
+ * with natural Indonesian dialogue lines and synchronized sound effects.
  */
 export class StoryUIController {
   private store: GameStore;
@@ -351,7 +350,6 @@ export class StoryUIController {
 
   public finish(): void {
     sfx.click();
-    voiceEngine.stop();
     if (this.activeBeat) {
       this.store.markBeatSeen(this.activeBeat.id);
       if (this.activeLegacyChapter !== null) {
@@ -393,7 +391,7 @@ export class StoryUIController {
     }
 
     if (this.store.state.soundEnabled) {
-      voiceEngine.speakIndonesian(line.text, line.voicePersona, { interrupt: true });
+      sfx.playDialoguePop(line.persona);
     }
   }
 }

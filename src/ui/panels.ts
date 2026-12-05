@@ -13,7 +13,6 @@ import {
 } from '../game/catalog';
 import type { GameStore } from '../game/store';
 import type { LifeStage, LifeTier, PanelId, WeatherType } from '../game/types';
-import { voiceEngine } from '../game/voice';
 import { escapeHtml, formatPct, formatRp, formatSignedRp } from './format';
 
 const LIFE_TIER_META: Record<
@@ -1334,9 +1333,6 @@ function renderMenuPanel(store: GameStore, fps: number): string {
         </button>
         <button type="button" class="btn btn-sm ${store.state.soundEnabled ? 'btn-primary' : ''}" data-action="toggle-sound">
           ${store.state.soundEnabled ? '🔊 Efek Suara: Aktif' : '🔇 Efek Suara: Mati'}
-        </button>
-        <button type="button" class="btn btn-sm ${voiceEngine.enabled ? 'btn-primary' : ''}" data-action="toggle-voice">
-          ${voiceEngine.enabled ? '🗣️ Suara Dialog ID: Aktif' : '🔇 Suara Dialog ID: Mati'}
         </button>
       </div>
       <div class="price-row" style="margin-top:10px;">

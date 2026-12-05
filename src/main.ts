@@ -1,9 +1,8 @@
 import './tailwind.css';
 import initWasm from './wasm_pkg/juragan_web_wasm';
-import { bgm } from './game/audio';
+import { bgm, sfx } from './game/audio';
 import { PresenceGuard } from './game/presence';
 import { GameStore } from './game/store';
-import { voiceEngine } from './game/voice';
 import { WasmMemoryViews } from './game/wasmMemory';
 import {
   MapSwitcherController,
@@ -153,7 +152,7 @@ async function bootstrap() {
           hud?.showDramaPopup(ev);
         }
         if (store.state.soundEnabled) {
-          voiceEngine.speakIndonesian(`${ev.title}. ${ev.body}`, 'npc', { cooldownMs: 2500 });
+          sfx.playDramaAlert();
         }
       },
       onWorldMutated: (reason) => {
@@ -203,7 +202,6 @@ async function bootstrap() {
       mapId: 'kalibaru',
       dispose: () => {
         dialogueController.dispose();
-        voiceEngine.stop();
         store.dispose();
         presence?.dispose();
         scene3d.dispose();

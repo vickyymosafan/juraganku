@@ -1,9 +1,10 @@
 const AUDIO_PREFS_KEY = 'juragan_kawasan_3d_audio_prefs_v1';
 
+export type DialoguePersona = 'player' | 'customer' | 'npc' | 'pengamen' | 'narrator';
+
 export interface AudioPrefs {
   musicEnabled: boolean;
   musicVolume: number;
-  voiceEnabled: boolean;
 }
 
 function loadAudioPrefs(): AudioPrefs {
@@ -17,13 +18,12 @@ function loadAudioPrefs(): AudioPrefs {
           typeof parsed.musicVolume === 'number' && Number.isFinite(parsed.musicVolume)
             ? Math.max(0, Math.min(1, parsed.musicVolume))
             : 0.45,
-        voiceEnabled: typeof parsed.voiceEnabled === 'boolean' ? parsed.voiceEnabled : true,
       };
     }
   } catch {
     // Ignore storage errors
   }
-  return { musicEnabled: true, musicVolume: 0.45, voiceEnabled: true };
+  return { musicEnabled: true, musicVolume: 0.45 };
 }
 
 function saveAudioPrefs(prefs: AudioPrefs) {
@@ -36,17 +36,6 @@ function saveAudioPrefs(prefs: AudioPrefs) {
 
 export function getAudioPrefs(): AudioPrefs {
   return loadAudioPrefs();
-}
-
-export function getVoiceEnabledPref(): boolean {
-  return loadAudioPrefs().voiceEnabled;
-}
-
-export function setVoiceEnabledPref(enabled: boolean): void {
-  const current = loadAudioPrefs();
-  current.voiceEnabled = Boolean(enabled);
-  saveAudioPrefs(current);
-  bgm.syncVoicePref(current.voiceEnabled);
 }
 
 let sharedCtx: AudioContext | null = null;
@@ -282,8 +271,52 @@ class SoundEngine {
     this.playTone(587.33, 0.095, 'triangle', 0.048, 0.095, 493.88);
   }
 
-  public playDialoguePop() {
-    this.playTone(480, 0.048, 'sine', 0.036, 0, 720);
+  public playDialoguePop(persona: DialoguePersona = 'customer') {
+    switch (persona) {
+      case 'player':
+        this.playTone(540, 0.055, 'sine', 0.038, 0, 780);
+        this.playTone(760, 0.06, 'triangle', 0.028, 0.045, 860);
+        return;
+      case 'npc':
+        this.playTone(392, 0.065, 'triangle', 0.04, 0, 494);
+        this.playTone(523.25, 0.075, 'sine', 0.03, 0.05);
+        return;
+      case 'pengamen':
+        this.playTone(293.66, 0.12, 'triangle', 0.038, 0);
+        this.playTone(392.0, 0.14, 'triangle', 0.035, 0.032);
+        this.playTone(493.88, 0.16, 'triangle', 0.032, 0.064);
+        return;
+      case 'narrator':
+        this.playTone(440, 0.07, 'sine', 0.034, 0, 523.25);
+        this.playTone(659.25, 0.1, 'sine', 0.028, 0.06);
+        return;
+      case 'customer':
+      default:
+        this.playTone(480, 0.048, 'sine', 0.036, 0, 720);
+        this.playTone(660, 0.055, 'triangle', 0.026, 0.042);
+    }
+  }
+
+  public playHappyReaction() {
+    this.playTone(659.25, 0.075, 'triangle', 0.048, 0);
+    this.playTone(880, 0.09, 'triangle', 0.052, 0.055);
+    this.playTone(1108.73, 0.14, 'sine', 0.046, 0.115);
+  }
+
+  public playRejectReaction() {
+    this.playTone(349.23, 0.085, 'triangle', 0.042, 0, 311.13);
+    this.playTone(293.66, 0.12, 'sine', 0.038, 0.08, 246.94);
+  }
+
+  public playFarewell() {
+    this.playTone(587.33, 0.065, 'sine', 0.036, 0);
+    this.playTone(493.88, 0.095, 'sine', 0.032, 0.055, 440);
+  }
+
+  public playDramaAlert() {
+    this.playTone(523.25, 0.08, 'triangle', 0.048, 0);
+    this.playTone(659.25, 0.08, 'triangle', 0.048, 0.075);
+    this.playTone(783.99, 0.14, 'sine', 0.052, 0.15);
   }
 
   public playKasbonNote() {
@@ -362,14 +395,9 @@ class CozyMusicEngine {
     window.addEventListener('keydown', unlock, { passive: true });
   }
 
-  public syncVoicePref(voiceEnabled: boolean) {
-    this.prefs.voiceEnabled = voiceEnabled;
-  }
-
   public toggle(): boolean {
     this.userUnlocked = true;
     this.prefs.musicEnabled = !this.prefs.musicEnabled;
-    this.prefs.voiceEnabled = loadAudioPrefs().voiceEnabled;
     saveAudioPrefs(this.prefs);
     if (this.prefs.musicEnabled && !this.paused) {
       this.startLoop();
@@ -382,7 +410,6 @@ class CozyMusicEngine {
   public setVolume(vol: number) {
     if (!Number.isFinite(vol)) return;
     this.prefs.musicVolume = Math.max(0, Math.min(1, vol));
-    this.prefs.voiceEnabled = loadAudioPrefs().voiceEnabled;
     saveAudioPrefs(this.prefs);
     this.syncMasterGain();
   }
